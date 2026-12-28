@@ -155,7 +155,7 @@
 
   window.tripScreens=page=>{
     const t=current,p=plan();
-    const data={id:t.id,title:t.title,plan:p.title,dayIndex,undo:!!undo.length,redo:!!redo.length};
+    const data={id:t.id,title:t.title,destination:t.destination,dateISO:T.plus(t.start,page==="day"?dayIndex:0),plan:p.title,dayIndex,undo:!!undo.length,redo:!!redo.length};
     if(page==='checks')return {...data,checks:p.checks,checked:p.checks.filter(c=>c.done).length};
     const s=T.analyze(p);
     if(page==='overview')return {...data,...overview(t,p,s)};

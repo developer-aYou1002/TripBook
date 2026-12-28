@@ -178,6 +178,7 @@ final class TripScreens {
         k.add(header,h,17);
         progress(header,(double)num("done")/Math.max(1,num("total")),0xFF75EAD7,0x44FFFFFF,8);
         k.tap(header,"editTrip:"+str("id")); k.add(root,header);
+        k.add(root,TravelTools.bar(k,str("destination"),str("dateISO")),10);
 
         JSONArray plans=array(d,"plans");
         LinearLayout tabs=k.row();
@@ -280,6 +281,7 @@ final class TripScreens {
         }
         if(tabs.length()<60)k.add(dates,iconButton("add","加一天","addDay",22,BLUE));
         strip(root,dates,num("dayIndex")*2,0);
+        k.add(root,TravelTools.bar(k,str("destination"),str("dateISO")),10);
         LinearLayout bar=k.row();
         k.add(bar,tool("clock",str("start")+" 出发","daySetup",BLUE));
         k.flex(bar,new View(k.ctx));history(bar);k.add(root,bar,5);
@@ -337,7 +339,7 @@ final class TripScreens {
             LinearLayout map=k.row();map.setMinimumHeight(dp(36));k.add(map,k.icon("pin",15,BLUE));k.gap(map,6);
             k.flex(map,clip(label(place,13,BLUE,false),2));
             k.add(map,k.icon("next",14,BLUE));
-            k.touch(map);map.setOnClickListener(v->map(place));k.add(box,map,1);
+            k.touch(map);map.setOnClickListener(v->TravelTools.place(k,str("destination"),place));k.add(box,map,1);
         }
         if(item.optBoolean("photo")){
             k.gap(box,9);photo(box,"item:"+id,154,title+" · 查看照片","zoom:"+index);

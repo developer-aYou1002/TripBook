@@ -32,8 +32,13 @@ final class TravelStore extends SQLiteOpenHelper {
     private static final int CHUNK = 256 * 1024;
     private static final String[] EMPTY = new String[0];
 
+    private final Context context;
     TravelStore(Context context) {
         super(context, "tripbook.db", null, 1);
+        this.context=context.getApplicationContext();
+    }
+    @Override public void onOpen(SQLiteDatabase db){
+        ChatArchive.attach(context,db);
     }
 
     @Override public void onConfigure(SQLiteDatabase db) {
@@ -123,7 +128,8 @@ final class TravelStore extends SQLiteOpenHelper {
     }
 
     /** Input is the validated 'values' property only. Reject partial, malformed or duplicate items atomically. */
-    synchronized void replace(String json) throws IOException {
+    void replace(String json) throws IOException {replace(json,null,null);}
+    synchronized void replace(String json,String chats,String hash) throws IOException {
         if (json==null || json.length()>LIBRARY_LIMIT) throw new IOException("整库文件太大");
         SQLiteDatabase db=getWritableDatabase();
         db.beginTransaction();
@@ -138,7 +144,8 @@ final class TravelStore extends SQLiteOpenHelper {
                 insert(db,k,b,checksum(b));
             }
             in.endObject();
-            if(seen.isEmpty()||in.peek()!=JsonToken.END_DOCUMENT)throw new IOException("无有效记录");
+            int threads=chats==null?0:ChatArchive.restore(db,chats,hash);
+            if((seen.isEmpty()&&threads==0)||in.peek()!=JsonToken.END_DOCUMENT)throw new IOException("无有效记录");
             db.setTransactionSuccessful();
         } finally { db.endTransaction(); }
     }
@@ -147,13 +154,14 @@ final class TravelStore extends SQLiteOpenHelper {
     synchronized void snapshot(File file) throws IOException {
         SimpleDateFormat iso=new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'",Locale.US);
         iso.setTimeZone(TimeZone.getTimeZone("UTC"));
-        SQLiteDatabase db=getReadableDatabase();
+        SQLiteDatabase db=getWritableDatabase();
+        db.beginTransaction();
         try(FileOutputStream out=new FileOutputStream(file);
             JsonWriter writer=new JsonWriter(new OutputStreamWriter(out,StandardCharsets.UTF_8));
             Cursor c=db.rawQuery("SELECT k,bytes,hash FROM records ORDER BY k",EMPTY)) {
             writer.beginObject();
             writer.name("format").value("tripbook-library");
-            writer.name("version").value(1);
+            writer.name("version").value(2);
             writer.name("saved").value(iso.format(new Date()));
             writer.name("values").beginObject();
             int count=0;
@@ -162,10 +170,13 @@ final class TravelStore extends SQLiteOpenHelper {
                 writer.name(k).value(readRecord(db,k,c.getInt(1),c.getString(2)));
                 count++;
             }
-            if (count==0) throw new IOException("请先保存至少一份旅行");
-            writer.endObject().endObject();
+            writer.endObject();
+            int chats=ChatArchive.write(db,writer);
+            if(count==0&&chats==0)throw new IOException("没有可备份的内容");
+            writer.endObject();
             writer.flush();
             if(file.length()>LIBRARY_LIMIT)throw new IOException("整库超过 64 MB，请先分别导出旅行");
-        }
+            db.setTransactionSuccessful();
+        }finally{db.endTransaction();}
     }
 }

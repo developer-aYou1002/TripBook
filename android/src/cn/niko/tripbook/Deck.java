@@ -216,10 +216,12 @@ final class Deck {
         LinearLayout root=k.col(),status=k.card();
         String folder=d.optString("folder"),backup=d.optString("backup");boolean failed=d.optBoolean("failed");
         k.add(status,k.text("本机旅行库",14,BLUE,true));k.add(status,k.text(d.optJSONArray("rows").length()+" 趟旅行  ·  "+d.optInt("plans")+" 套方案",21,INK,true),7);
-        k.add(status,k.text("行程与账本保存在手机上。换机、清除数据或卸载前，请先备份。",13,MUTED,false),8);
+        k.add(status,k.text("整库备份包含行程、账本和 AI 聊天记录。文件未加密，不含 API Key。",13,MUTED,false),8);
         k.add(root,status);
         LinearLayout ai=k.card();k.pad(ai,14,7);
         k.add(ai,line("spark","DeepSeek 设置",d.optBoolean("hasKey")?d.optString("model")+" · 密钥已保存":"设置密钥、模型和连接测试","aiSetup"));k.add(root,ai,11);
+        TextView maps=k.btn("高德地图与天气  ·  接口设置",null,false);
+        maps.setOnClickListener(v->TravelTools.settings(k));k.add(root,maps,10);
         k.add(root,h("文件夹备份"),19);
         LinearLayout storage=k.card();
         k.add(storage,k.text(folder.isEmpty()?"尚未选择备份文件夹":folder,15,INK,true));
@@ -231,10 +233,10 @@ final class Deck {
         }
         k.add(root,storage,10);
         LinearLayout files=k.card();k.pad(files,14,6);
-        k.add(files,line("archive","恢复整库备份","确认内容后替换本机记录","restore"));
+        k.add(files,line("archive","恢复整库备份","先核对旅行和聊天数量，再确认替换","restore"));
         k.add(files,line("import","导入旅行","JSON、ZIP、离线 HTML 或旧版南澳备份","import"));
         k.add(files,line("book","体验示例攻略","两天一夜 · 晴雨两种走法","example"));
         if(!d.optBoolean("hasIsland"))k.add(files,line("sunrise","恢复内置南澳攻略","","restoreIsland"));
-        k.add(files,line("info","关于旅行手记","2.3.0 · 使用说明与图片来源","about"));k.add(root,files,12);return root;
+        k.add(files,line("info","关于旅行手记","2.4.0 · 使用说明与图片来源","about"));k.add(root,files,12);return root;
     }
 }

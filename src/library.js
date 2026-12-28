@@ -71,17 +71,28 @@ function manageBook(id){
 function receive(textData){
  const incoming=T.parseImport(textData);
  if(incoming.format==='tripbook-library'){
-   check(incoming.version===1&&incoming.values&&typeof incoming.values==='object','备份版本不兼容');
+   check([1,2].includes(incoming.version)&&incoming.values&&typeof incoming.values==='object','备份版本不兼容');
    const records=Object.entries(incoming.values);
-   check(records.length,'备份里没有旅行记录，未覆盖本机');
+   const full=incoming.version===2;
+   let messages=0;
+   if(full){
+     check(Array.isArray(incoming.chats)&&typeof incoming.chatHash==='string'&&incoming.chatHash.length===44,'聊天备份不完整，未覆盖本机');
+     for(const t of incoming.chats){
+       check(Array.isArray(t)&&t.length===4&&typeof t[0]==='string'&&typeof t[1]==='string'&&Number.isSafeInteger(t[2])&&Array.isArray(t[3]),'对话格式错误');
+       for(const row of t[3])check(Array.isArray(row)&&row.length===2&&['user','assistant','note'].includes(row[0])&&typeof row[1]==='string','消息格式错误');
+       messages+=t[3].length;
+     }
+   }
+   check(records.length||(full&&incoming.chats.length),'备份里没有记录，未覆盖本机');
    const items=records.map(([key,raw])=>{
      const trip=normalize(T.parse(raw));check(key===prefix+trip.id,'旅行编号不匹配');return trip;
    });
-   const warning=`<p>备份中有 <b>${items.length} 次旅行</b>，本机现有 ${allTrips.size} 次。</p>${message('恢复会整体替换本机旅行库，包括已归档行程和账本。请先备份当前内容。',true)}${items.slice(0,10).map(t=>moneyline(t.title,t.start)).join('')}`;
+   const chatNotice=full?'将同时替换本机全部聊天。备份内有 '+incoming.chats.length+' 个会话，'+messages+' 条消息。':'这是旧版备份。本机聊天记录将保留。';
+   const warning=`<p>备份中有 <b>${items.length} 次旅行</b>，本机现有 ${allTrips.size} 次。</p>${message('恢复会整体替换本机旅行库，包括已归档行程和账本。'+chatNotice+'请先备份当前内容。',true)}${items.slice(0,10).map(t=>moneyline(t.title,t.start)).join('')}`;
    confirmAction('核对整库备份',warning,()=>{
      const values=Object.fromEntries(items.map(t=>[prefix+t.id,JSON.stringify(t)]));
-     check(N&&N.replaceAll(JSON.stringify(values)),'未能恢复，原有资料已保留');
-     window.libraryError=false;allTrips.clear();items.forEach(t=>allTrips.set(t.id,t));archive=false;current=null;go('home');toast('已恢复 '+items.length+' 次旅行');
+     check(N&&(full?N.restoreLibrary(JSON.stringify(values),JSON.stringify(incoming.chats),incoming.chatHash):N.replaceAll(JSON.stringify(values))),'校验或恢复失败，原有资料已保留');
+     window.libraryError=false;allTrips.clear();items.forEach(t=>allTrips.set(t.id,t));archive=false;current=null;go('home');toast('已恢复 '+items.length+' 次旅行'+(full?'、'+incoming.chats.length+' 个会话':''));
    },'确认替换',true);return;
  }
  const t=incoming,s=stats(t);
@@ -95,10 +106,10 @@ function folderText(){
 }
 function filesPage(){
  return sectionTop('资料与备份')+
- `<article class="card summary"><span class="tag">本机存储</span><h2 style="margin:14px 0 6px">${allTrips.size} 次旅行 · ${portfolio().reduce((a,t)=>a+stats(t).plans,0)} 套方案</h2>${hint('行程与账本保存在本机。使用 AI 时，所选内容将发送给 DeepSeek。卸载或清除数据前请把备份存到独立文件夹。')}</article>`+
+ `<article class="card summary"><span class="tag">本机存储</span><h2 style="margin:14px 0 6px">${allTrips.size} 次旅行 · ${portfolio().reduce((a,t)=>a+stats(t).plans,0)} 套方案</h2>${hint('行程与账本保存在本机。整库备份含 AI 聊天记录。卸载或清除数据前请把备份存到独立文件夹。')}</article>`+
  (AI.enabled()?'<article class="card menu">'+menu('aiSetup','spark','DeepSeek 设置',DS.hasKey()?'密钥已保存 · '+DS.choices[DS.model()]:'添加 API Key、选择模型和测试连接')+'</article>':'')+heading('文件夹备份')+`<article class="card"><div id="folderState">${folderText()}</div><div class="actions">${btn('folder',N?.folder()?'更换文件夹':'授权文件夹','secondary','folder')}${btn('backup','立即备份','primary','export')}</div>${hint('授权后，修改会自动写入文件夹，保留最近 3 份自动副本。手动备份单独保留。')}${N?.folder()?btn('unlink','解除文件夹授权','minibtn plain'):''}</article>`+
  `<article class="card menu">${menu('restore','archive','从备份恢复','先核对旅行清单，再替换本机记录')}${menu('import','import','导入单次攻略','支持旅行手记 JSON、ZIP、带数据的 HTML 和旧版南澳备份')}${menu('example','copy','体验示例攻略','两天一夜 · 晴天与雨天路线，地点为虚构')}${!allTrips.has('nanao')?menu('restoreIsland','trips','恢复内置南澳攻略'):''}</article>`+
- `<article class="card menu">${menu('about','info','旅行手记　2.3.0','使用说明与图片来源')}</article>`;
+ `<article class="card menu">${menu('about','info','旅行手记　2.4.0','使用说明与图片来源')}</article>`;
 }
 function getFile(restore=false){
  if(N)return restore?N.restore():N.importFile();
@@ -132,7 +143,7 @@ Object.assign(actions,{
  folder:()=>N?N.chooseFolder():toast('请在安卓应用中选择文件夹'),
  backup:()=>{if(N?.folder())N.backup();else actions.folder()},
  unlink:()=>confirmAction('解除备份授权',message('停止自动备份，手机里已有的文件会保留。'),()=>{hide();N.clearFolder();render()},'解除'),
- about:()=>modal('旅行手记 · 2.3',hint('安卓本机版 · DeepSeek 可选。新建、复制或导入攻略，支持多方案、锁时、分段交通与 AA。攻略中的时间和预算为出发前估算。离线时地图跳转和实时查询不可用。')+message('本机数据库和备份文件未另行加密，含行程和消费明细。请不要将私人文件交给不信任的人。独立备份保存在同一手机，换机前请另行复制。')+
+ about:()=>modal('旅行手记 · 2.4',hint('安卓本机版 · DeepSeek 可选。新建、复制或导入攻略，支持多方案、锁时、分段交通与 AA。攻略中的时间和预算为出发前估算。离线时地图跳转和实时查询不可用。')+message('本机数据库和备份文件未另行加密，含行程、消费明细和聊天记录。请不要将私人文件交给不信任的人。独立备份保存在同一手机，换机前请另行复制。')+
  hint('文件限额：单旅行建议小于 18 MB，整库备份不超过 64 MB。照片如需长期保留，请另存原件。')+
  '<hr><p>封面摄影</p><p class="hint">三囱崖灯塔 · Dust Chan 塵寞賢<br>汕头小公园 · Sgnpkd<br>青澳湾 · 燕难飞</p><p class="hint">图片来自 Wikimedia Commons，按 CC BY-SA 4.0 或 3.0 许可裁切。完整来源与授权链接见南澳攻略首页。</p>'),
  undo:()=>replayStep(undo,redo),redo:()=>replayStep(redo,undo)

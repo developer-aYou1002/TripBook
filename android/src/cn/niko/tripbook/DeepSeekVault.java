@@ -21,14 +21,16 @@ import javax.crypto.spec.GCMParameterSpec;
  */
 final class DeepSeekVault {
     private static final String STORE="AndroidKeyStore";
-    private static final String ALIAS="cn.niko.tripbook.deepseek.v1";
+    private final String ALIAS;
     private static final String FIELD="sealed";
     private static final String CIPHER="AES/GCM/NoPadding";
     private static final int IV_BYTES=12;
     private final SharedPreferences prefs;
 
-    DeepSeekVault(Context context){
-        prefs=context.getSharedPreferences("deepseek.private",Context.MODE_PRIVATE);
+    DeepSeekVault(Context context){this(context,false);}
+    DeepSeekVault(Context context,boolean maps){
+        ALIAS=maps?"cn.niko.tripbook.amap.v1":"cn.niko.tripbook.deepseek.v1";
+        prefs=context.getSharedPreferences(maps?"amap.private":"deepseek.private",Context.MODE_PRIVATE);
     }
     boolean hasKey(){return prefs.contains(FIELD);}
     private static KeyStore store() throws Exception{
@@ -36,7 +38,7 @@ final class DeepSeekVault {
         ks.load(null);
         return ks;
     }
-    private static SecretKey localKey(boolean create) throws Exception{
+    private SecretKey localKey(boolean create) throws Exception{
         KeyStore ks=store();
         if(ks.containsAlias(ALIAS))return (SecretKey)ks.getKey(ALIAS,null);
         if(!create)throw new GeneralSecurityException();

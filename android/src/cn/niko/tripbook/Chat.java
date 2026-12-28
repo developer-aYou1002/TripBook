@@ -47,7 +47,7 @@ final class Chat {
         });
     }
     private void toast(String message){Toast.makeText(ctx,message,Toast.LENGTH_SHORT).show();}
-    void open(){
+    void open(String draft){
         if(screen!=null)return;
         generation++;
         port("read","{}",data->{
@@ -55,6 +55,7 @@ final class Chat {
             ArrayList<String[]> threads=db.threads(scope);
             thread=threads.isEmpty()?0:Long.parseLong(threads.get(0)[0]);
             build();
+            if(!draft.isEmpty()){editor.setText(draft);editor.setSelection(editor.length());}
         });
     }
     private boolean general(){return "general".equals(scope);}
@@ -92,7 +93,7 @@ final class Chat {
     }
     private void privacy(){
         AlertDialog.Builder b=new AlertDialog.Builder(ctx).setTitle("DeepSeek · 本机会话")
-          .setMessage(disclosure()+"\n\n聊天记录单独保存在本机，不随旅行文件备份或导出。清除应用数据或卸载会删除记录。请勿在聊天中填写密钥、证件号等敏感信息。")
+          .setMessage(disclosure()+"\n\n聊天记录随整库文件夹备份保存，单次攻略导出不含聊天。备份文件未加密，请妥善保管。清除应用数据或卸载会删除记录。请勿在聊天中填写密钥、证件号等敏感信息。")
           .setPositiveButton("知道了",null);
         if(general())b.setNeutralButton("模型与密钥",(d,i)->{if(idle()){close();k.act("aiSetup");}});
         else b.setNeutralButton("配置密钥",(d,i)->{if(idle())web.evaluateJavascript("DS.editKey()",null);});

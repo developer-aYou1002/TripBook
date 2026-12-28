@@ -50,7 +50,7 @@ final class Pocket {
     private static String quote(String s){return JSONObject.quote(s).replace("\u2028","\\u2028").replace("\u2029","\\u2029");}
     void command(String action,JSONObject data){
         if(dead||action==null||action.isEmpty())return;
-        if(action.equals("chat")){if(chat==null)chat=new Chat(k,web,(FrameLayout)root.getParent());chat.open();return;}
+        if(action.equals("chat")){if(chat==null)chat=new Chat(k,web,(FrameLayout)root.getParent());chat.open(data==null?"":data.optString("draft"));return;}
         if(action.equals("new")){NewTravel.show(k);return;}
         if(action.equals("ledgerTools")||action.equals("quick")||action.equals("search")||action.startsWith("more:")){
             deck.menu(action,state);return;

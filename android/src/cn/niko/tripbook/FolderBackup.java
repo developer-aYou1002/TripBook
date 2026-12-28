@@ -204,7 +204,7 @@ final class FolderBackup {
             }
             prefs.edit().remove("error").apply();
             tell("folder",folder());
-            if(explicit)tell("message","整库已备份到「"+folder()+"」。");
+            if(explicit)tell("message","旅行和聊天记录已备份到「"+folder()+"」。");
         }catch(Exception e){
             String msg=e.getMessage();
             String reason=msg!=null&&msg.startsWith("整库超过")?msg:"请确认剩余空间和文件夹权限后重试。";

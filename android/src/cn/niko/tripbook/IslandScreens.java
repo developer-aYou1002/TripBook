@@ -199,6 +199,7 @@ final class IslandScreens {
         }
         tool(tools,"swap","分段交通","transit",GREEN);
         tool(tools,"clock","延误试算","trial",ORANGE);k.add(root,tools,10);
+        k.add(root,TravelTools.bar(k,"A".equals(s("active"))?"南澳县":"汕头市","2027-01-01"),10);
         now();
         LinearLayout heading=k.row();
         k.flex(heading,k.text("两日行程",18,INK,true));
@@ -236,6 +237,7 @@ final class IslandScreens {
         else tool(tools,"clock","延误试算","trial",ORANGE);
         k.add(root,tools,10);
 
+        k.add(root,TravelTools.bar(k,index==0&&"B".equals(s("active"))?"汕头市":"南澳县",index==0?"2027-01-01":"2027-01-02"),10);
         String transit=day.optString("transit");
         if (!transit.isEmpty()) {
             LinearLayout strip=k.row();k.pad(strip,12,12);k.bg(strip,SKY,13);

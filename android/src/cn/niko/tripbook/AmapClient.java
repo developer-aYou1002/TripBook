@@ -1,0 +1,82 @@
+package cn.niko.tripbook;
+import android.net.Uri;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import org.json.*;
+import java.io.*;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.util.Locale;
+import javax.net.ssl.HttpsURLConnection;
+
+/** Native opt-in queries. Never put the key in a map intent, exception or travel file. */
+final class AmapClient {
+    static final class Problem extends Exception { Problem(String s){super(s);} }
+    private final String key;
+    AmapClient(String key){this.key=key;}
+    private byte[] fetch(String path,String... params)throws Exception{
+        Uri.Builder url=Uri.parse("https://restapi.amap.com/v3/"+path).buildUpon();
+        for(int i=0;i<params.length;i+=2)if(!params[i+1].isEmpty())url.appendQueryParameter(params[i],params[i+1]);
+        HttpsURLConnection connection=(HttpsURLConnection)new URL(url.appendQueryParameter("key",key).build().toString()).openConnection();
+        connection.setConnectTimeout(8000);connection.setReadTimeout(12000);
+        connection.setUseCaches(false);connection.setInstanceFollowRedirects(false);
+        try{
+            if(connection.getResponseCode()!=200)throw new Problem("高德服务暂不可用，请检查网络和接口权限。");
+            try(InputStream in=connection.getInputStream();ByteArrayOutputStream b=new ByteArrayOutputStream()){
+                TripFiles.copy(in,b,2*1024*1024);return b.toByteArray();
+            }
+        }finally{connection.disconnect();}
+    }
+    static String field(JSONObject o,String k){
+        Object v=o.opt(k);return v instanceof String||v instanceof Number?v.toString():"";
+    }
+    static JSONObject parse(String text)throws Exception{
+        JSONObject json=new JSONObject(text);
+        if(!"1".equals(json.optString("status"))){
+            String code=json.optString("infocode","");
+            if(!code.matches("[0-9]{5}"))code="未知";
+            throw new Problem("高德未接受查询（"+code+"）。请核对 Web 服务 Key、接口权限与配额。");
+        }
+        return json;
+    }
+    private JSONObject get(String path,String... params)throws Exception{
+        String raw=new String(fetch(path,params),StandardCharsets.UTF_8);
+        if(raw.contains(key))throw new IOException();
+        return parse(raw);
+    }
+    private static JSONObject first(JSONObject r,String field)throws Exception{
+        JSONArray a=r.optJSONArray(field);
+        if(a==null||a.length()==0)throw new Problem("没有匹配的地区或天气，请尝试省、市、区县全称。");
+        return a.getJSONObject(0);
+    }
+    JSONObject[] weather(String city)throws Exception{
+        String code=city;
+        if(!code.matches("[0-9]{6}")){
+            JSONObject region=first(get("geocode/geo","address",city),"geocodes");
+            code=field(region,"adcode");
+        }
+        if(!code.matches("[0-9]{6}"))throw new Problem("无法识别该地区，请填写国内城市或区县全称。");
+        JSONObject live=first(get("weather/weatherInfo","city",code,"extensions","base"),"lives");
+        JSONObject forecast=null;
+        try{forecast=first(get("weather/weatherInfo","city",code,"extensions","all"),"forecasts");}catch(Exception unavailable){}
+        return new JSONObject[]{live,forecast};
+    }
+    JSONArray places(String city,String keyword)throws Exception{
+        JSONArray rows=get("place/text","city",city,"keywords",keyword,"extensions","base","offset","5","page","1").optJSONArray("pois");
+        if(rows==null||rows.length()==0)throw new Problem("没有匹配地点，请换一个关键词或补充城市。");
+        return rows;
+    }
+    static String coordinates(String value){
+        if(!value.matches("-?[0-9]{1,3}(\\.[0-9]+)?,-?[0-9]{1,2}(\\.[0-9]+)?"))return "";
+        String[] xy=value.split(",");
+        double x=Double.parseDouble(xy[0]),y=Double.parseDouble(xy[1]);
+        return Math.abs(x)>180||Math.abs(y)>90?"":String.format(Locale.US,"%.6f,%.6f",x,y);
+    }
+    Bitmap preview(String pos)throws Exception{
+        byte[] img=fetch("staticmap","location",pos,"zoom","15","size","680*400","markers","mid,,A:"+pos);
+        BitmapFactory.Options o=new BitmapFactory.Options();o.inJustDecodeBounds=true;
+        BitmapFactory.decodeByteArray(img,0,img.length,o);
+        if(o.outWidth<1||o.outHeight<1||o.outWidth>1500||o.outHeight>1500)throw new Problem("地图预览不可用，可直接打开高德查看。");
+        return BitmapFactory.decodeByteArray(img,0,img.length);
+    }
+}

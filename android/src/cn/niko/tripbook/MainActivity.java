@@ -404,6 +404,11 @@ public final class MainActivity extends Activity {
             try{data.store.replace(valuesJson);data.changed();return true;}
             catch(Exception e){event("message","恢复失败，数据库未替换。");return false;}
         }
+        @JavascriptInterface public boolean restoreLibrary(String values,String chats,String hash){
+            if(chats==null||hash==null)return false;
+            try{data.store.replace(values,chats,hash);data.changed();return true;}
+            catch(Exception e){return false;}
+        }
         @JavascriptInterface public String folder(){return data.folder();}
         @JavascriptInterface public boolean backupFailed(){return data.failed();}
         @JavascriptInterface public String lastBackup(){return data.last();}
