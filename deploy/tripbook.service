@@ -1,0 +1,31 @@
+[Unit]
+Description=TripBook private trip sync
+After=network.target
+
+[Service]
+Type=simple
+User=tripbook
+Group=tripbook
+StateDirectory=tripbook
+StateDirectoryMode=0700
+WorkingDirectory=/var/lib/tripbook
+EnvironmentFile=/etc/tripbook/server.env
+Environment=TRIPBOOK_DB=/var/lib/tripbook/tripbook.db TRIPBOOK_PORT=8787
+ExecStart=/usr/local/bin/tripbook-server
+Restart=on-failure
+RestartSec=5s
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_UNIX
+LimitCORE=0
+
+[Install]
+WantedBy=multi-user.target

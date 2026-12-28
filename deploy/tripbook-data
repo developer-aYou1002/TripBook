@@ -1,0 +1,56 @@
+#!/bin/bash
+# All SQLite operations run as the service user, including validation of a restored copy.
+set -euo pipefail
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+umask 077
+fail() { echo "$*" >&2; exit 1; }
+[[ $EUID == 0 ]] || fail '请使用 sudo tripbook-data'
+case "${1:-}" in
+    backup) [[ $# == 1 ]] || fail '用法：tripbook-data backup' ;;
+    restore) [[ $# == 3 && $2 == /* && $3 == --replace ]] || fail '请提供备份目录的绝对路径并显式指定 --replace' ;;
+    *) fail '用法：tripbook-data backup 或 tripbook-data restore /备份目录 --replace' ;;
+esac
+cd /var/lib/tripbook
+db=/var/lib/tripbook/tripbook.db
+worker() { runuser -u tripbook -- "$@"; }
+job=$(worker mktemp -d /var/lib/tripbook/.data.XXXXXXXX)
+trap 'worker rm -rf "$job"' EXIT
+verify() {
+    local result
+    result=$(worker sqlite3 -bail -readonly "$1" "PRAGMA trusted_schema=OFF; PRAGMA integrity_check;
+        PRAGMA foreign_key_check;
+        SELECT count(*) FROM sqlite_schema WHERE type='table' AND name IN ('devices','rooms','invites');")
+    [[ "$result" == $'ok\n3' ]] || fail 'SQLite 完整性、外键或数据表不符合要求'
+}
+backup() {
+    local dir
+    [[ -s $db ]] || fail '找不到数据库，请先启动服务'
+    worker sqlite3 -bail -readonly "$db" ".timeout 5000" ".backup $job/copy.db"
+    verify "$job/copy.db"
+    install -d -o root -g root -m 0700 /var/backups/tripbook
+    dir=$(mktemp -d "/var/backups/tripbook/$(date -u +%Y%m%dT%H%M%SZ).XXXXXXXX")
+    worker cat "$job/copy.db" > "$dir/tripbook.db"
+    (cd "$dir" && sha256sum tripbook.db > SHA256SUMS)
+    echo "备份完成：$dir"
+}
+if [[ $1 == backup ]]; then backup; exit; fi
+[[ $(systemctl show -p ActiveState --value tripbook.service) == inactive ]] || fail '请先停止 tripbook.service'
+[[ -f $2/tripbook.db && -f $2/SHA256SUMS ]] || fail '备份目录缺少数据库或校验文件'
+worker tee "$job/restore.db" >/dev/null < "$2/tripbook.db"
+expected=$(cat "$2/SHA256SUMS")
+digest=$(worker sha256sum "$job/restore.db" | cut -c1-64)
+[[ "$digest  tripbook.db" == "$expected" ]] || fail '备份 SHA-256 校验失败'
+verify "$job/restore.db"
+[[ ! -s $db ]] || backup
+# Never restore spent invitations or grant access again to revoked guests.
+# Advance the generation to prevent stale clients treating a rollback as unchanged.
+worker sqlite3 -bail "$job/restore.db" "PRAGMA trusted_schema=OFF; PRAGMA foreign_keys=ON;
+    BEGIN IMMEDIATE;
+    DELETE FROM invites;
+    DELETE FROM devices WHERE owner=0;
+    UPDATE rooms SET revision=max(revision+1,$(date +%s%3N));
+    COMMIT;"
+verify "$job/restore.db"
+worker sqlite3 -bail "$db" ".restore $job/restore.db"
+verify "$db"
+echo '恢复完成。服务仍处于停止状态，启动后请主人重新邀请同行人。'
