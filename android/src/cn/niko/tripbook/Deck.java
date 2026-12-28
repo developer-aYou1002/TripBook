@@ -218,6 +218,9 @@ final class Deck {
         k.add(status,k.text("本机旅行库",14,BLUE,true));k.add(status,k.text(d.optJSONArray("rows").length()+" 趟旅行  ·  "+d.optInt("plans")+" 套方案",21,INK,true),7);
         k.add(status,k.text("整库备份包含行程、账本和 AI 聊天记录。文件未加密，不含 API Key。",13,MUTED,false),8);
         k.add(root,status);
+        LinearLayout sharing=k.card();k.pad(sharing,14,7);
+        k.add(sharing,line("swap","同行同步","私人服务器 · 分享一趟旅行或凭码加入","sync"));
+        k.add(root,sharing,11);
         LinearLayout ai=k.card();k.pad(ai,14,7);
         k.add(ai,line("spark","DeepSeek 设置",d.optBoolean("hasKey")?d.optString("model")+" · 密钥已保存":"设置密钥、模型和连接测试","aiSetup"));k.add(root,ai,11);
         TextView maps=k.btn("高德地图与天气  ·  接口设置",null,false);

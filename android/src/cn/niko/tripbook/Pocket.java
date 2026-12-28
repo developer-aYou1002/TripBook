@@ -27,6 +27,7 @@ final class Pocket {
     private boolean modal,dead;
     private final NativePanels panels;
     private Chat chat;
+    boolean syncReady(){return !dead&&!modal&&(chat==null||!chat.visible());}
     boolean chatBack(){return chat!=null&&chat.back();}
     private int photoVersion;
     private int generation;
@@ -51,6 +52,7 @@ final class Pocket {
     void command(String action,JSONObject data){
         if(dead||action==null||action.isEmpty())return;
         if(action.equals("chat")){if(chat==null)chat=new Chat(k,web,(FrameLayout)root.getParent());chat.open(data==null?"":data.optString("draft"));return;}
+        if(action.equals("sync")){((MainActivity)ctx).showSync(state.optJSONArray("rows"));return;}
         if(action.equals("new")){NewTravel.show(k);return;}
         if(action.equals("ledgerTools")||action.equals("quick")||action.equals("search")||action.startsWith("more:")){
             deck.menu(action,state);return;

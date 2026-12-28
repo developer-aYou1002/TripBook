@@ -393,6 +393,7 @@ final class Chat {
         generation++;if(request!=null){request.cancel();request=null;}
         busy(false);finishNote("已停止生成，未执行任何修改。");
     }
+    boolean visible(){return screen!=null;}
     boolean back(){
         if(screen==null)return false;
         if(applying)return true;

@@ -25,6 +25,7 @@ import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 import android.widget.TextView;
 import android.widget.Toast;
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.ByteArrayInputStream;
@@ -34,7 +35,7 @@ import java.util.Locale;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 
-/** WebView stays offline. Only the native DeepSeek client can make planning requests. */
+/** WebView stays offline. Network clients and credentials stay on the native side. */
 public final class MainActivity extends Activity {
     private static final String HOST="appassets.androidplatform.net";
     private static final String HOME="https://"+HOST+"/index.html";
@@ -44,6 +45,8 @@ public final class MainActivity extends Activity {
     private DeepSeekClient planner;
     private WebView web;
     private Pocket pocket;
+    private SyncManager sync;
+    private final ConcurrentHashMap<Integer,String> syncResults=new ConcurrentHashMap<>();
     private TextView loading;
     private long targetForm;
     private int pending;
@@ -92,6 +95,7 @@ public final class MainActivity extends Activity {
             web.setFocusable(false);web.setVisibility(View.INVISIBLE);
             frame.addView(web,1,1);
             pocket=new Pocket(this,frame,web);
+            sync=new SyncManager(this,data.store);
             web.loadUrl(HOME);
         }catch(RuntimeException error){
             loading.setTextSize(16);
@@ -244,11 +248,42 @@ public final class MainActivity extends Activity {
         super.onConfigurationChanged(c);
         if(pocket!=null)pocket.resize();
     }
+    void showSync(JSONArray rows){if(sync!=null)sync.panel.open(rows);}
+    String islandId(){
+        Uri uri=Uri.parse(String.valueOf(web.getUrl()));
+        return "/nanao.html".equals(uri.getPath())?uri.getQueryParameter("id"):null;
+    }
+    boolean readyForSharing(boolean auto){
+        return plannerPage()&&loading.getVisibility()!=View.VISIBLE&&pocket.syncReady()
+            &&(!auto||hasWindowFocus());
+    }
+    // Pass large payloads via temporary Native.part slots. Only normalized travel data,
+    // never the server address, invite, device token or administrator key, enters JS.
+    void evalSync(String method,Object[] args,java.util.function.Consumer<String> callback){
+        if(!method.matches("snapshot|plan|apply")){callback.accept(null);return;}
+        int token=nextToken.incrementAndGet();
+        JSONArray list=new JSONArray();
+        for(Object a:args)list.put(a);
+        String payload=list.toString();
+        inbox.put(token,payload);syncResults.put(token,"");
+        String js="(()=>{try{const s=window.tripSync;if(!s)return;let a=[];for(let i=0;i<"+payload.length()+
+            ";i+=131072)a.push(Native.part("+token+",i));const args=JSON.parse(a.join(''));if(!s.safe(args[0]))return;"+
+            "Native.syncResult("+token+",s."+method+"(...args));}catch(e){Native.syncResult("+token+
+            ",'!'+String(e.message||'无法应用共享数据').slice(0,110))}})()";
+        web.evaluateJavascript(js,result->{inbox.remove(token);callback.accept(syncResults.remove(token));});
+    }
+    @Override protected void onStart(){
+        super.onStart();
+        if(sync!=null)sync.foreground(true);
+    }
     @Override protected void onStop(){
+        if(sync!=null)sync.foreground(false);
         super.onStop();
         if(data!=null)data.flushOnStop();
     }
     @Override protected void onDestroy(){
+        if(sync!=null)sync.close();
+        syncResults.clear();
         if(pocket!=null)pocket.close();
         if(planner!=null)planner.close();
         if(web!=null){
@@ -432,6 +467,9 @@ public final class MainActivity extends Activity {
         @JavascriptInterface public void importFile(){runOnUiThread(()->pick(IMPORT));}
         @JavascriptInterface public void restore(){runOnUiThread(()->pick(RESTORE));}
         @JavascriptInterface public void exit(){runOnUiThread(()->finish());}
+        @JavascriptInterface public void syncResult(int token,String value){
+            if(value!=null&&value.length()<=16*1024*1024)syncResults.replace(token,value);
+        }
         @JavascriptInterface public String part(int token,int offset){
             String value=inbox.get(token);
             if(value==null||offset<0||offset>=value.length())return "";

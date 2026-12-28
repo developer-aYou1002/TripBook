@@ -1,0 +1,141 @@
+package cn.niko.tripbook;
+
+import android.os.Handler;
+import android.os.Looper;
+import android.widget.Toast;
+import org.json.*;
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.function.Consumer;
+import javax.net.ssl.SSLException;
+
+/** One foreground scheduler for the app. Android owns transport, authorization and retry state. */
+final class SyncManager {
+    interface Task<T>{T run() throws Exception;}
+    static final class Deferred extends Exception {}
+    final SyncLinks links;
+    private final MainActivity activity;
+    private final Handler main=new Handler(Looper.getMainLooper());
+    private final ExecutorService worker=Executors.newSingleThreadExecutor();
+    private final Map<String,String> notices=new ConcurrentHashMap<>();
+    private final Set<String> blocked=new HashSet<>(); // worker thread only
+    private boolean polling;
+    private volatile boolean active,closed;
+    SyncPanel panel;
+    private final Runnable poll=new Runnable(){
+        @Override public void run(){
+            if(closed||!active)return;
+            main.postDelayed(this,10000);
+            if(polling||panel.showing()||!activity.readyForSharing(true))return;
+            polling=true;
+            String island=activity.islandId();
+            worker.execute(()->{
+                try{
+                    for(JSONObject item:links.list()){
+                        String uid=item.getString("uid");
+                        if(!active||closed)break;
+                        if(!item.optBoolean("valid")||!item.optBoolean("auto")||blocked.contains(uid)
+                            ||(island!=null&&!island.equals(item.optString("id"))))continue;
+                        try{
+                            String outcome=sync(uid,true,null,false);
+                            if(!outcome.equals("双方已同步"))tell(outcome+" · "+item.optString("title"));
+                        }catch(Deferred e){break;}
+                        catch(Exception e){
+                            String before=notices.put(uid,reason(e));
+                            if(e instanceof SyncSession.Conflict || (e instanceof SyncTransport.Failure &&
+                                    ((SyncTransport.Failure)e).status==401)) {
+                                blocked.add(uid);
+                                tell("「"+item.optString("title")+"」同步已暂停，请到「我的 → 同行同步」处理。");
+                            }else if(before==null||!before.equals(reason(e)))tell("同步未完成，保留本机修改，稍后自动重试。");
+                        }
+                    }
+                }catch(Exception ignored){/* The manual panel reports local database errors. */}
+                finally{main.post(()->polling=false);}
+            });
+        }
+    };
+    SyncManager(MainActivity activity,TravelStore store){
+        this.activity=activity;links=new SyncLinks(activity,store);
+        panel=new SyncPanel(activity,this);
+    }
+    void foreground(boolean value){
+        active=value;main.removeCallbacks(poll);
+        if(value&&!closed)main.postDelayed(poll,1800);
+    }
+    void close(){closed=true;foreground(false);panel.close();worker.shutdown();}
+    private void tell(String text){main.post(()->{if(active&&!closed)Toast.makeText(activity,text,Toast.LENGTH_SHORT).show();});}
+    static String reason(Exception e){
+        if(e instanceof SyncSession.Conflict)return "双方修改冲突，请点「立即同步」处理。";
+        if(e instanceof SyncTransport.Failure)return e.getMessage();
+        if(e instanceof Deferred)return "请完成编辑并返回旅行库，再重新同步。";
+        if(e instanceof SSLException)return "HTTPS 证书校验或握手失败，请检查证书是否匹配域名或 IP。";
+        if(e instanceof java.security.GeneralSecurityException)return "本机设备密钥不可用，请重新授权。";
+        if(e instanceof java.io.IOException||e instanceof TimeoutException)return "无法连接或请求超时，请核对地址和网络。";
+        if(e instanceof JSONException)return "收到的数据不符合协议，请检查服务版本。";
+        return "未能完成同步，请检查设备存储或授权。";
+    }
+    String notice(String uid){return notices.get(uid);}
+    <T> void submit(Task<T> task,Consumer<T> success,Consumer<Exception> fail){
+        worker.execute(()->{
+            try{
+                if(!active||closed)throw new Deferred();
+                T result=task.run();
+                main.post(()->{if(!closed)success.accept(result);});
+            }catch(Exception e){main.post(()->{if(!closed)fail.accept(e);});}
+        });
+    }
+    private SyncSession.Engine engine(String uid,boolean auto){
+        return new SyncSession.Engine(){
+            public void check()throws Exception{
+                if(!active||closed||(!uid.isEmpty()&&!links.valid(uid)))throw new Deferred();
+            }
+            public String call(String method,Object... args)throws Exception{
+                check();
+                CompletableFuture<String> output=new CompletableFuture<>();
+                main.post(()->{
+                    if(closed||!active||!activity.readyForSharing(auto)){output.complete(null);return;}
+                    activity.evalSync(method,args,output::complete);
+                });
+                String text=output.get(20,TimeUnit.SECONDS);
+                if(text==null||text.isEmpty())throw new Deferred();
+                if(text.startsWith("!"))throw new SyncTransport.Failure(0,text.substring(1));
+                return text;
+            }
+        };
+    }
+    JSONObject connect(String addr,String device,String local,String credential)throws Exception{
+        for(JSONObject m:links.list())if(!local.isEmpty()&&local.equals(m.getString("id"))&&m.optBoolean("valid"))
+            throw new SyncTransport.Failure(0,"这趟旅行已共享。");
+        SyncTransport api=new SyncTransport(addr);
+        JSONObject state=SyncSession.link(api,device,local,credential,engine("",false));
+        String token=state.getString("token");
+        try{links.register(state);}
+        catch(Exception e){
+            // Roll back only the just-created link or membership, never an existing room.
+            try{api.manage(token,"leave",null);}catch(Exception ignored){}
+            throw e;
+        }
+        return state;
+    }
+    String sync(String uid,boolean auto,SyncSession.Conflict resolution,boolean useLocal)throws Exception{
+        JSONObject state=links.load(uid);
+        long initial=state.getLong("revision");
+        SyncSession s=new SyncSession(state,links.token(uid),engine(uid,auto));
+        String result;
+        if(resolution!=null){
+            s.resolve(resolution,useLocal);
+            result="已同步所选版本，另一版已存入已归档旅行。";
+        }else result=s.sync();
+        if(initial!=state.getLong("revision"))links.save(state,false);
+        notices.remove(uid);blocked.remove(uid);
+        return result;
+    }
+    JSONObject manage(JSONObject m,String action,String id)throws Exception{
+        String uid=m.getString("uid");
+        SyncTransport api=new SyncTransport(m.getString("origin"));
+        JSONObject data=id==null?null:new JSONObject().put("id",id);
+        JSONObject result=api.manage(links.token(uid),action,data);
+        if(action.equals("leave")&&result.getBoolean("ok"))links.forget(uid);
+        return result;
+    }
+}
