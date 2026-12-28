@@ -116,7 +116,7 @@
    return rows.filter((r,i)=>i>last&&Object.hasOwn(limits,r.key)&&!protectedRow(r)&&!r.override&&r.mode==='auto'&&r.duration>0&&
      (!editFor(r.key).title||r.title===itemMeta(r.key).title));
  }
- window.islandAdvisor={limits,flexible,proposal};
+ window.islandAdvisor={limits,flexible,proposal,inspect,protectedRow};
  function toggle(label,meta,checked){
    const l=make('label','','na-choice'),input=make('input');input.type='checkbox';input.checked=checked;
    l.append(input,make('span',label));if(meta)l.append(make('small',meta));return {l,input};

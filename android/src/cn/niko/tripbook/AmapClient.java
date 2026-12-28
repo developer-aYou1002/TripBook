@@ -14,8 +14,11 @@ final class AmapClient {
     static final class Problem extends Exception { Problem(String s){super(s);} }
     private final String key;
     AmapClient(String key){this.key=key;}
+    interface Meter { void before() throws Exception; }
+    Meter meter;
     private byte[] fetch(String path,String... params)throws Exception{
-        Uri.Builder url=Uri.parse("https://restapi.amap.com/v3/"+path).buildUpon();
+        if(meter!=null)meter.before();
+        Uri.Builder url=Uri.parse("https://restapi.amap.com/"+(path.startsWith("direction/")?"v5/":"v3/")+path).buildUpon();
         for(int i=0;i<params.length;i+=2)if(!params[i+1].isEmpty())url.appendQueryParameter(params[i],params[i+1]);
         HttpsURLConnection connection=(HttpsURLConnection)new URL(url.appendQueryParameter("key",key).build().toString()).openConnection();
         connection.setConnectTimeout(8000);connection.setReadTimeout(12000);
@@ -72,8 +75,37 @@ final class AmapClient {
         double x=Double.parseDouble(xy[0]),y=Double.parseDouble(xy[1]);
         return Math.abs(x)>180||Math.abs(y)>90?"":String.format(Locale.US,"%.6f,%.6f",x,y);
     }
+    JSONObject route(String from,String to,String city1,String city2,String mode)throws Exception{
+        boolean bus=mode.equals("transit");
+        if(!mode.matches("transit|walking|driving|bicycling|electrobike"))throw new Problem("不支持该交通方式");
+        if(bus&&(city1.isEmpty()||city2.isEmpty()))throw new Problem("缺少公交城市编码");
+        JSONObject data=get("direction/"+(bus?"transit/integrated":mode),"origin",from,"destination",to,"show_fields","cost",
+            "city1",bus?city1:"","city2",bus?city2:"");
+        return metrics(data,bus);
+    }
+    static JSONObject metrics(JSONObject data,boolean bus)throws Exception{
+        JSONObject route=data.getJSONObject("route"),path=firstRoute(route,bus);
+        JSONObject costs=path.optJSONObject("cost");
+        int seconds=costs==null?path.optInt("duration",-1):costs.optInt("duration",-1);
+        int distance=path.optInt("distance",-1);
+        if(seconds<=0||distance<=0)throw new Problem("缺少距离或时间");
+        JSONObject result=new JSONObject().put("meters",distance).put("minutes",(seconds+59L)/60L);
+        if(!bus&&route.optDouble("taxi_cost",0)>0)result.put("taxiEstimate",route.optDouble("taxi_cost"));
+        return result;
+    }
+    private static JSONObject firstRoute(JSONObject route,boolean bus)throws Problem{
+        JSONArray a=route.optJSONArray(bus?"transits":"paths");
+        if(a==null||a.length()==0||a.optJSONObject(0)==null)throw new Problem("未找到路线");
+        return a.optJSONObject(0);
+    }
+    Bitmap overview(String markers)throws Exception{
+        return bitmap(fetch("staticmap","size","800*620","markers",markers));
+    }
     Bitmap preview(String pos)throws Exception{
         byte[] img=fetch("staticmap","location",pos,"zoom","15","size","680*400","markers","mid,,A:"+pos);
+        return bitmap(img);
+    }
+    private Bitmap bitmap(byte[] img)throws Exception{
         BitmapFactory.Options o=new BitmapFactory.Options();o.inJustDecodeBounds=true;
         BitmapFactory.decodeByteArray(img,0,img.length,o);
         if(o.outWidth<1||o.outHeight<1||o.outWidth>1500||o.outHeight>1500)throw new Problem("地图预览不可用，可直接打开高德查看。");

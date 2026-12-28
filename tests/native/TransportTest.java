@@ -108,6 +108,27 @@ public final class TransportTest {
         for(String invalid:new String[]{chunk,chunk+end.replace("stop","length"),chunk+"data: [DONE]\n",chunk.replace("南澳🏝️",KEY)+end}){
             response=invalid;check(!new DeepSeekTransport().chat(KEY,model,history,x->{}).ok,"reject incomplete or unsafe response");
         }
+        JSONObject one=new JSONObject().put("index",0).put("id","abc").put("type","function").put("function",new JSONObject().put("name","amap_weather").put("arguments","{\"city\":"));
+        JSONObject two=new JSONObject().put("index",0).put("function",new JSONObject().put("arguments","\"汕头\"}"));
+        StringBuilder wire=new StringBuilder();
+        for(JSONObject part:new JSONObject[]{one,two}){
+            JSONObject delta=new JSONObject().put("tool_calls",new JSONArray().put(part));
+            wire.append("data: ").append(new JSONObject().put("choices",new JSONArray().put(new JSONObject().put("delta",delta)))).append("\n\n");
+        }
+        response=wire.toString()+end.replace("stop","tool_calls");
+        DeepSeekTransport.Tools tools=new DeepSeekTransport.Tools(){
+            public JSONArray schemas(){return new JSONArray();}
+            public String invoke(String name,JSONObject args)throws Exception{
+                check(name.equals("amap_weather")&&args.getString("city").equals("汕头"),"fragmented function arguments");
+                response=chunk+end;return "晴";
+            }
+        };
+        JSONArray turns25=new JSONArray(history.toString());
+        DeepSeekTransport.Result multi=new DeepSeekTransport().assist(KEY,model,turns25,x->{},tools);
+        check(multi.ok&&turns25.length()==3&&turns25.getJSONObject(2).getString("tool_call_id").equals("abc"),"paired call id");
+        check(new JSONObject(stub.sent.toString("UTF-8")).getJSONArray("messages").getJSONObject(2).getString("content").equals("晴"),"result sent");
+        response=wire.toString();
+        check(!new DeepSeekTransport().assist(KEY,model,history,x->{},tools).ok,"reject unfinished tools");
         check(DeepSeekTransport.valid(model,SYS,USER,65536),"max accepted");
         check(!DeepSeekTransport.valid(model,SYS,USER,65537),"excessive tokens");
         check(!DeepSeekTransport.valid(model,SYS,USER,0),"zero tokens");

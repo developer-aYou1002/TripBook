@@ -28,9 +28,72 @@ final class Chat {
     private int generation;
     private boolean busy,confirming,applying;
     private DeepSeekTransport request;
+    private final android.content.SharedPreferences settings;
+    private final DeepSeekVault amap;
+    private TextView services;
+    private JSONObject proposal;
+    private int reserve;
+    private boolean connected(){return settings.getBoolean("enabled",false)&&amap.hasKey();}
+    private void updateService(){
+        if(services!=null){
+            services.setText(connected()?"高德联查 ✓":"高德联查");
+            services.setTextColor(connected()?GREEN:BLUE);
+        }
+    }
+    private void configure(){
+        if(!idle())return;
+        LinearLayout panel=k.col();
+        k.add(panel,k.text("天气、地点与路线",19,INK,true));
+        k.add(panel,k.text("开启后，助手按问题自动查询。公共地名、城市和线路坐标会发送给高德，查询结果会返回给 DeepSeek。请勿输入私人地址。两个平台均可能计费。",14,MUTED,false),8);
+        k.add(panel,k.text("每条消息最多 3 轮工具查询、24 次高德请求。同一条消息内复用相同结果。地图预览另计。",13,MUTED,false),10);
+        k.add(panel,k.text("本次打开助手期间的到站预留下限",15,INK,true),18);
+        RadioGroup group=new RadioGroup(ctx);
+        int[] mins={0,60,90,120};String[] choices={"沿用当前行程","至少 60 分钟","至少 90 分钟","至少 120 分钟"};
+        for(int i=0;i<mins.length;i++){
+            RadioButton r=new RadioButton(ctx);r.setId(101+i);r.setText(choices[i]);r.setTextColor(INK);r.setTextSize(14);group.addView(r);
+            if(mins[i]==reserve)group.check(101+i);
+        }
+        k.add(panel,group,5);k.add(panel,k.text("始终保留原行程中更长的缓冲时间。",13,GREEN,false),4);
+        k.add(panel,button(amap.hasKey()?"管理高德 Web 服务 Key":"先配置高德 Web 服务 Key",()->TravelTools.settings(k)),5);
+        LinearLayout footer=k.row();
+        TextView off=k.btn("关闭联查",null,false),on=k.btn("同意并开启",null,true);
+        k.flex(footer,off);k.gap(footer,8);k.flex(footer,on);
+        Dialog dlg=NativePanels.local(k,"智能规划设置",panel,footer);
+        for(TextView b:new TextView[]{on,off})b.setOnClickListener(v->{
+            if(b==on&&!amap.hasKey()){TravelTools.settings(k);return;}
+            reserve=mins[group.getCheckedRadioButtonId()-101];
+            settings.edit().putBoolean("enabled",b==on).apply();updateService();dlg.dismiss();
+            toast(b==on?"已开启，发送问题时按需查询":"已关闭自动查询");
+        });
+    }
+    private void map(SmartTools.Trace trace){
+        LinearLayout body=k.col();
+        TextView status=k.text("正在加载高德地图…",14,MUTED,false);k.add(body,status);
+        ImageView image=new ImageView(ctx);image.setAdjustViewBounds(true);image.setContentDescription(trace.title);k.add(body,image);
+        k.add(body,k.text(trace.legend,15,INK,true),12);
+        k.add(body,k.text("标记按查询顺序排列，实际路线以导航为准。",13,MUTED,false),8);
+        Dialog dlg=NativePanels.local(k,trace.title,body,null);
+        new Thread(()->{
+            try{
+                Bitmap bitmap=new AmapClient(amap.read()).overview(trace.markers);
+                ctx.runOnUiThread(()->{if(dlg.isShowing()){status.setVisibility(View.GONE);image.setImageBitmap(bitmap);}});
+            }catch(Exception ex){ctx.runOnUiThread(()->status.setText("地图不可用，请核对高德权限或配额。"));}
+        },"route-map").start();
+    }
+    private void facts(SmartTools tools){
+        if(tools==null||tools.tools==0)return;
+        String summary="高德 · "+tools.count+" 次请求 · 复用 "+tools.hits+" 次";
+        LinearLayout card=k.card();TextView text=k.text(tools.details.toString().trim(),14,INK,false);text.setTextIsSelectable(true);text.setVisibility(View.GONE);
+        TextView toggle=button(summary+"  ▾",()->{});toggle.setOnClickListener(v->{boolean expanded=text.getVisibility()==View.VISIBLE;text.setVisibility(expanded?View.GONE:View.VISIBLE);toggle.setText(summary+(expanded?"  ▾":"  ▴"));});
+        k.add(card,toggle);k.add(card,text);
+        for(SmartTools.Trace trace:tools.traces)k.add(card,button(trace.title+" · 查看点位图",()->map(trace)),4);
+        if(tools.missing)k.add(card,k.text("部分路线未查到，请核对后再出发。",13,RED,true),4);
+        k.add(feed,card,12);append("note",summary+"\n"+tools.details.toString().trim());
+    }
     private static final String TAG="@@TRIP@@";
     Chat(Kit kit,WebView w,FrameLayout h){
         k=kit;ctx=k.ctx;web=w;host=h;
+        settings=ctx.getSharedPreferences("smart.planner",0);amap=new DeepSeekVault(ctx.getApplicationContext(),true);
         db=new ChatBook(ctx.getApplicationContext());vault=new DeepSeekVault(ctx.getApplicationContext());
     }
     interface Reply{void receive(JSONObject data)throws Exception;}
@@ -75,13 +138,14 @@ final class Chat {
         LinearLayout tools=k.row();k.pad(tools,14,0);
         TextView context=k.one((general()?"":"关联  ")+label,13,GREEN,true);
         context.setOnClickListener(v->privacy());k.flex(tools,context);
+        services=button("高德联查",this::configure);updateService();k.add(tools,services);
         k.add(tools,button(general()?"表单规划":"查看行程",()->{if(idle()){close();if(general())k.act("ai");}}));
         k.add(screen,tools);
         scroll=new ScrollView(ctx);scroll.setVerticalScrollBarEnabled(false);
         feed=k.col();k.pad(feed,15,10);scroll.addView(feed,MATCH,WRAP);
         screen.addView(scroll,new LinearLayout.LayoutParams(MATCH,0,1));
         footer=k.col();footer.setBackgroundColor(WHITE);k.pad(footer,12,7);
-        LinearLayout line=k.row();editor=new EditText(ctx);editor.setHint("问路线、调行程、记一笔…");editor.setTextSize(16);editor.setTextColor(INK);
+        LinearLayout line=k.row();editor=new EditText(ctx);editor.setHint("查天气、优化路线、记账…");editor.setTextSize(16);editor.setTextColor(INK);
         editor.setMaxLines(4);editor.setMinHeight(k.dp(46));editor.setFilters(new InputFilter[]{new InputFilter.LengthFilter(4000)});
         editor.setBackground(k.shape(BG,15));k.pad(editor,12,10);k.flex(line,editor);k.gap(line,8);
         send=primary("发送",()->{if(busy)stop();else submit();});k.add(line,send);k.add(footer,line);
@@ -100,7 +164,7 @@ final class Chat {
         b.show();
     }
     private String disclosure(){
-        return "发送时将问题和最近最多 16 条对话"+(general()?"":"、本方案的行程标题、时间、交通选项、预算及分类支出汇总")+"提交给 DeepSeek，可能产生 API 费用。照片、账目备注及同行人姓名字段不发送。";
+        return "发送时将问题和最近最多 16 条对话"+(general()?"":"、本方案的行程标题、时间、交通选项、预算及分类支出汇总")+"提交给 DeepSeek，可能产生 API 费用。开启联查时，高德会接收查询条件，DeepSeek 会接收查询结果。照片、账目备注及同行人姓名字段不发送。";
     }
     private void display(){
         feed.removeAllViews();editor.setText("");
@@ -110,11 +174,11 @@ final class Chat {
             hero.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{0xffe0eeff,0xffe0f6f2}));
             ((GradientDrawable)hero.getBackground()).setCornerRadius(k.dp(22));k.pad(hero,19,19);
             k.add(hero,k.icon("spark",30,BLUE));
-            k.add(hero,k.text(general()?"下一站，想去哪里？":"一起看看这趟行程",22,INK,true),14);
-            k.add(hero,k.text(general()?"聊聊目的地，或告诉我日期和人数，生成一份可编辑的旅行。":"根据当前方案检查时间、调整安排或记账。每次改动都由你确认。",14,0xff375671,false),8);
+            k.add(hero,k.text(general()?"下一站，想去哪里？":"一起优化这趟行程",22,INK,true),14);
+            k.add(hero,k.text(general()?"聊聊目的地，或告诉我日期和人数，生成一份可编辑的旅行。":"开启高德联查，可按天气与交通调整行程。每次改动都由你确认。",14,0xff375671,false),8);
             k.add(feed,hero);
             k.add(feed,k.text("试试这样问",13,MUTED,true),20);
-            String[] prompts=general()?new String[]{"从深圳出发，周末两天去哪看海？","帮我新建一次旅行，出发日期是","两个人出发，怎么分配交通和住宿预算？"}:new String[]{"检查返程时间，哪里容易耽误？","把第一天的午饭时间缩短 10 分钟","记一笔，第一天午饭 128 元，我付的","按类别分析目前的花费"};
+            String[] prompts=general()?new String[]{"从深圳出发，周末两天去哪看海？","帮我新建一次旅行，出发日期是","两个人出发，怎么分配交通和住宿预算？"}:new String[]{"查天气和交通，优化路线并保留返程时间","我比计划晚了 30 分钟，帮我重排剩余行程","把第一天的午饭时间缩短 10 分钟","记一笔，第一天午饭 128 元，我付的","按类别分析目前的花费"};
             for(String prompt:prompts){
                 TextView chip=button(prompt,()->{editor.setText(prompt);editor.setSelection(prompt.length());editor.requestFocus();});
                 chip.setGravity(Gravity.START);chip.setTextColor(INK);k.bg(chip,WHITE,14);k.pad(chip,14,13);k.add(feed,chip,8);
@@ -217,7 +281,10 @@ final class Chat {
     private void submit(){
         String question=editor.getText().toString().trim();if(question.isEmpty()||!idle())return;
         if(!vault.hasKey()){privacy();return;}
-        if(question.matches("(?s).*sk-[a-zA-Z0-9_-]{16,}.*")){toast("请勿在对话中发送密钥");return;}
+        if(amap.hasKey()&&!settings.contains("enabled")){
+            configure();toast("首次使用，请先选择是否开启高德联查，再发送问题");return;
+        }
+        if(question.matches("(?s).*[0-9A-Fa-f]{32}.*")||question.matches("(?s).*sk-[a-zA-Z0-9_-]{16,}.*")){toast("请勿在对话中发送密钥");return;}
         if(thread==0)new AlertDialog.Builder(ctx).setTitle("在此会话中使用 DeepSeek？").setMessage(disclosure()).setNegativeButton("取消",null).setPositiveButton("同意并发送",(d,i)->start(question)).show();
         else start(question);
     }
@@ -228,37 +295,47 @@ final class Chat {
             if(!scope.equals(data.getString("scope"))){fail("方案已变化，请重新打开助手。");return;}
             model=data.getString("model");
             JSONArray prompt=db.prompt(thread,data.optJSONObject("context"),q);
+            boolean enabled=connected();
+            JSONObject system=prompt.getJSONObject(0);
+            system.put("content",system.getString("content")+"\n"+(enabled?SmartTools.RULES:"本轮没有开启高德联查，不得声称已查询。")+(reserve==0?"":"有返程时本次到站至少预留 "+reserve+" 分钟，不能缩短已有缓冲。"));
             if(thread==0){feed.removeAllViews();heading.setText(q);}
             append("user",q);bubble("user",q);editor.setText("");
             TextView live=bubble("assistant","正在连接…");bottom();
             DeepSeekTransport job=new DeepSeekTransport();request=job;
             new Thread(()->{
                 DeepSeekTransport.Result result;
+                SmartTools session=null;
                 try{
-                    result=job.chat(vault.read(),model,prompt,text->ctx.runOnUiThread(()->{
+                    if(enabled)session=new SmartTools(amap.read(),job,step->ctx.runOnUiThread(()->{if(request==job){live.setText(step);bottom();}}));
+                    result=job.assist(vault.read(),model,prompt,text->ctx.runOnUiThread(()->{
                         if(request!=job)return;
                         boolean follow=feed.getHeight()-scroll.getHeight()-scroll.getScrollY()<k.dp(70);
                         int end=text.indexOf("@@");live.setText(end<0?text:text.substring(0,end)+"\n正在整理建议…");if(follow)bottom();
-                    }));
-                }catch(Exception e){result=DeepSeekTransport.Result.fail("请检查 DeepSeek 密钥。");}
+                    }),session);
+                }catch(Exception e){result=DeepSeekTransport.Result.fail("请检查密钥配置，或缩小查询范围后重试。");}
+                final SmartTools used=session;
                 final DeepSeekTransport.Result response=result;
-                ctx.runOnUiThread(()->{if(request==job){request=null;finish(response,live,q);}});
+                ctx.runOnUiThread(()->{if(request==job){request=null;finish(response,live,q,used);}});
             },"trip-chat").start();
         });
     }
-    private void finish(DeepSeekTransport.Result result,TextView live,String question){
+    private void finish(DeepSeekTransport.Result result,TextView live,String question,SmartTools tools){
         busy(false);
         if(!result.ok){
+            facts(tools);
             live.setText(result.message);append("note",result.message);
             k.add(feed,button("重新填入问题",()->editor.setText(question)));bottom();return;
         }
         String[] parts=result.content.split(TAG,2);
         String answer=parts[0].trim();if(answer.isEmpty())answer="请核对以下建议。";
-        live.setText(styled(answer));tables(live,answer);append("assistant",answer);bottom();
+        live.setText(styled(answer));tables(live,answer);append("assistant",answer);facts(tools);bottom();
         if(parts.length==1)return;
         try{
             String raw=parts[1].trim().replaceFirst("^"+fence()+"(json)?","").replaceFirst(fence()+"$","").trim();
             JSONObject x=new JSONObject(raw);confirming=true;
+            x.remove("_legs");x.put("_missing",tools!=null&&tools.missing);x.put("_reserve",reserve);
+            if(tools!=null)x.put("_legs",tools.legs);
+            proposal=x;
             port("preview",x.toString(),this::preview);
         }catch(Exception e){fail("未识别完整建议，未更改数据。");}
     }
@@ -269,6 +346,10 @@ final class Chat {
         k.add(card,k.text("待确认  /  "+action,17,BLUE,true));
         k.add(card,k.text(label,13,MUTED,false),6);
         TextView body=k.text(detail,15,INK,false);body.setLineSpacing(k.dp(4),1.08f);k.add(card,body,12);
+        JSONArray selection=data.optJSONArray("options");
+        if(selection!=null&&selection.length()>0){
+            k.add(card,button("选择要采纳的调整 · 重新核对",()->choose(selection,card)),8);
+        }
         LinearLayout row=k.row();TextView no=button("放弃",()->{});
         TextView yes=primary("确认"+action,()->{});
         k.flex(row,no);k.flex(row,yes);k.add(card,row,13);k.add(feed,card,10);
@@ -282,6 +363,24 @@ final class Chat {
             });
         });
         scroll.post(()->{if(scroll!=null)scroll.scrollTo(0,Math.max(0,Math.min(card.getTop()-k.dp(8),feed.getHeight()-scroll.getHeight())));});
+    }
+    private void choose(JSONArray selection,LinearLayout card){
+        boolean[] keep=new boolean[selection.length()];
+        String[] names=new String[keep.length];
+        for(int i=0;i<keep.length;i++){names[i]=selection.optString(i);keep[i]=true;}
+        new AlertDialog.Builder(ctx).setTitle("选择调整 · 顺序与续排整体保留")
+            .setMultiChoiceItems(names,keep,(d,i,v)->keep[i]=v).setNegativeButton("取消",null)
+            .setPositiveButton("重新预览",(d,i)->{
+                try{
+                    JSONObject reduced=new JSONObject(proposal.toString());
+                    JSONArray changes=proposal.getJSONArray("changes"),selected=new JSONArray();
+                    for(int j=0;j<keep.length;j++)if(keep[j])selected.put(changes.get(j));
+                    if(selected.length()==0&&!proposal.has("order")&&!proposal.has("resume")&&!proposal.has("buffer")){toast("请至少保留一项调整");return;}
+                    reduced.put("changes",selected);applying=true;card.setEnabled(false);
+                    for(int n=0;n<card.getChildCount();n++)card.getChildAt(n).setVisibility(View.GONE);
+                    port("preview",reduced.toString(),value->{applying=false;proposal=reduced;feed.removeView(card);preview(value);});
+                }catch(Exception ex){fail("无法重新预览，请重新提问。");}
+            }).show();
     }
     private void finishNote(String message){
         applying=confirming=false;append("note",message);bubble("note",message);bottom();
@@ -307,7 +406,7 @@ final class Chat {
             ((InputMethodManager)ctx.getSystemService(Activity.INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(screen.getWindowToken(),0);
             host.removeView(screen);screen=feed=footer=null;scroll=null;editor=null;heading=send=null;
         }
-        applying=busy=confirming=false;
+        proposal=null;services=null;reserve=0;applying=busy=confirming=false;
     }
     void destroy(){close();db.close();}
 }

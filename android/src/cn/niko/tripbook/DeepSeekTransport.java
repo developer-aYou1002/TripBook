@@ -100,7 +100,57 @@ final class DeepSeekTransport {
     }
 
     interface Sink { void update(String text); }
+    interface Tools {
+        JSONArray schemas() throws JSONException;
+        String invoke(String name,JSONObject args) throws Exception;
+    }
+    private JSONArray calls;
     private JSONObject streamBody;
+    Result assist(String key,String model,JSONArray messages,Sink sink,Tools tools)throws JSONException{
+        if(tools==null)return chat(key,model,messages,sink);
+        this.sink=sink;
+        java.util.HashSet<String> seen=new java.util.HashSet<>();
+        for(int round=0;round<=3;round++){
+            if(stopped)return Result.fail("已停止");
+            if(!valid(model,"assistant",messages.toString(),8192))return Result.fail("本轮查询数据太多，请缩小范围。");
+            calls=new JSONArray();
+            streamBody=body(model,"","",8192).put("messages",messages).put("stream",true);
+            streamBody.remove("response_format");
+            if(round<3)streamBody.put("tools",tools.schemas());
+            Result r=run(key,model,"","",8192,false);
+            if(!r.ok||calls.length()==0)return r;
+            if(round==3)return Result.fail("查询轮次过多，请缩小范围。");
+            messages.put(new JSONObject().put("role","assistant").put("content",r.content).put("tool_calls",calls));
+            for(int i=0;i<calls.length();i++){
+                if(stopped)return Result.fail("已停止");
+                JSONObject call=calls.getJSONObject(i),f=call.getJSONObject("function");
+                String id=call.getString("id");
+                if(id.isEmpty()||!seen.add(id))return Result.fail("工具调用编号无效。");
+                String output;
+                try{output=tools.invoke(f.getString("name"),new JSONObject(f.getString("arguments")));}
+                catch(Exception bad){output="查询未成功，不得假设结果。";}
+                if(output.contains(key))return Result.fail("工具返回内容异常");
+                messages.put(new JSONObject().put("role","tool").put("tool_call_id",id).put("content",output));
+            }
+        }
+        return Result.fail("请稍后重试");
+    }
+    private void parts(JSONArray fragments)throws JSONException{
+        if(calls==null)throw new JSONException("unexpected tool");
+        for(int i=0;i<fragments.length();i++){
+            JSONObject part=fragments.getJSONObject(i);int index=part.getInt("index");
+            if(index<0||index>calls.length()||index>=10)throw new JSONException("bad index");
+            if(index==calls.length())calls.put(new JSONObject().put("id","").put("type","function")
+                .put("function",new JSONObject().put("name","").put("arguments","")));
+            JSONObject call=calls.getJSONObject(index),f=call.getJSONObject("function"),patch=part.optJSONObject("function");
+            if(!part.isNull("id"))call.put("id",part.getString("id"));
+            if(patch!=null){
+                if(!patch.isNull("name"))f.put("name",patch.getString("name"));
+                if(!patch.isNull("arguments"))f.put("arguments",f.getString("arguments")+patch.getString("arguments"));
+                if(f.getString("arguments").length()>16000)throw new JSONException("arguments");
+            }
+        }
+    }
     private Sink sink;
     Result chat(String key,String model,JSONArray history,Sink sink) throws JSONException{
         if(!valid(model,"assistant",history.toString(),8192))return Result.fail("对话或行程过长，请缩短内容。");
@@ -120,6 +170,10 @@ final class DeepSeekTransport {
             if(!line.startsWith("data:"))continue;
             String payload=line.substring(5).trim();
             if(payload.equals("[DONE]")){
+                if(calls!=null&&calls.length()>0){
+                    if(!"tool_calls".equals(reason)||calls.toString().contains(key))break;
+                    return new Result(true,"",answer.toString(),0);
+                }
                 if(!"stop".equals(reason)||answer.toString().trim().isEmpty())break;
                 return new Result(true,"",answer.toString(),0);
             }
@@ -128,6 +182,7 @@ final class DeepSeekTransport {
             JSONObject choice=choices.getJSONObject(0);
             if(!choice.isNull("finish_reason"))reason=choice.getString("finish_reason");
             JSONObject delta=choice.optJSONObject("delta");
+            if(delta!=null&&delta.optJSONArray("tool_calls")!=null)parts(delta.getJSONArray("tool_calls"));
             if(delta==null||delta.isNull("content"))continue;
             answer.append(delta.getString("content"));
             if(answer.length()>64000||answer.indexOf(key)>=0)return Result.fail("回复异常，已停止。");
