@@ -1,0 +1,132 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "旅行手记 · 单次旅行数据 v1",
+  "description": "一份可导入的普通旅行。日期、时间以旅行当地为准，金额一律为全体旅客合计人民币元。跨字段约束见配套说明。",
+  "type": "object",
+  "required": ["format", "version", "trip"],
+  "additionalProperties": false,
+  "properties": {
+    "format": { "const": "tripbook-trip" },
+    "version": { "const": 1 },
+    "trip": { "$ref": "#/$defs/trip" }
+  },
+  "$defs": {
+    "title": { "type": "string", "minLength": 1, "maxLength": 60, "pattern": "\\S" },
+    "note": { "type": "string", "maxLength": 500 },
+    "id": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$" },
+    "date": { "type": "string", "format": "date", "not": { "pattern": "^(?:0|1[0-8]|9999)" }, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+    "clock": { "type": "string", "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$" },
+    "optionalClock": { "anyOf": [{ "const": "" }, { "$ref": "#/$defs/clock" }] },
+    "duration": { "type": "integer", "minimum": 0, "maximum": 1440 },
+    "money": { "type": "number", "minimum": 0, "maximum": 9999999, "multipleOf": 0.01 },
+    "category": { "enum": ["rail", "room", "food", "bus", "spot", "other"] },
+    "image": {
+      "type": "string", "maxLength": 14500000,
+      "anyOf": [
+        { "const": "" },
+        { "pattern": "^data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$" },
+        { "maxLength": 280, "not": { "pattern": "\\.\\." }, "pattern": "^photos/[^./\\\\:\\u0000-\\u001F][^/\\\\:\\u0000-\\u001F]*\\.(?:jpg|jpeg|png|webp)$" }
+      ],
+      "description": "空字符串、单行图片数据，或 ZIP 内 photos/ 下的相对图片路径。使用前请另行校验内容。"
+    },
+    "trip": {
+      "type": "object",
+      "required": ["title", "start", "plans"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": { "const": "custom" },
+        "id": { "$ref": "#/$defs/id", "readOnly": true },
+        "modified": { "type": "integer", "minimum": 0, "maximum": 9007199254740991, "readOnly": true },
+        "archived": { "type": "boolean", "readOnly": true },
+        "title": { "$ref": "#/$defs/title" },
+        "destination": { "type": "string", "maxLength": 60 },
+        "origin": { "type": "string", "maxLength": 60 },
+        "start": { "$ref": "#/$defs/date" },
+        "people": { "type": "integer", "minimum": 1, "maximum": 20 },
+        "budget": { "$ref": "#/$defs/money" },
+        "currency": { "const": "CNY" },
+        "cover": { "$ref": "#/$defs/image" },
+        "names": { "type": "array", "maxItems": 20, "uniqueItems": true, "items": { "type": "string", "maxLength": 24 } },
+        "active": { "type": "integer", "minimum": 0, "maximum": 7 },
+        "plans": { "type": "array", "minItems": 1, "maxItems": 8, "items": { "$ref": "#/$defs/plan" } }
+      }
+    },
+    "plan": {
+      "type": "object",
+      "required": ["title", "days"],
+      "additionalProperties": false,
+      "properties": {
+        "title": { "$ref": "#/$defs/title" },
+        "days": { "type": "array", "minItems": 1, "maxItems": 60, "items": { "$ref": "#/$defs/day" } },
+        "entries": { "type": "array", "maxItems": 30000, "items": { "$ref": "#/$defs/entry" } },
+        "checks": { "type": "array", "maxItems": 500, "items": { "$ref": "#/$defs/check" } },
+        "departure": { "$ref": "#/$defs/optionalClock" },
+        "buffer": { "type": "integer", "minimum": 0, "maximum": 360 },
+        "station": { "type": "string", "maxLength": 60 }
+      }
+    },
+    "day": {
+      "type": "object",
+      "required": ["items"],
+      "additionalProperties": false,
+      "properties": {
+        "start": { "$ref": "#/$defs/clock" },
+        "items": { "type": "array", "maxItems": 100, "items": { "$ref": "#/$defs/item" } }
+      }
+    },
+    "item": {
+      "type": "object",
+      "required": ["title", "duration"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "title": { "$ref": "#/$defs/title" },
+        "category": { "$ref": "#/$defs/category" },
+        "duration": { "$ref": "#/$defs/duration" },
+        "lock": { "$ref": "#/$defs/optionalClock" },
+        "note": { "$ref": "#/$defs/note" },
+        "place": { "type": "string", "maxLength": 160 },
+        "estimate": { "$ref": "#/$defs/money" },
+        "photo": { "$ref": "#/$defs/image" },
+        "done": { "type": "boolean" },
+        "closed": { "type": "boolean" },
+        "options": { "type": "array", "maxItems": 12, "items": { "$ref": "#/$defs/option" } },
+        "selected": { "type": "integer", "minimum": 0, "maximum": 11 }
+      }
+    },
+    "option": {
+      "type": "object",
+      "required": ["mode", "duration", "cost"],
+      "additionalProperties": false,
+      "properties": {
+        "mode": { "type": "string", "$ref": "#/$defs/title", "maxLength": 24 },
+        "duration": { "$ref": "#/$defs/duration" },
+        "cost": { "$ref": "#/$defs/money" }
+      }
+    },
+    "entry": {
+      "type": "object",
+      "required": ["title", "amount"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "title": { "$ref": "#/$defs/title" },
+        "item": { "anyOf": [{ "const": "" }, { "$ref": "#/$defs/id" }] },
+        "category": { "$ref": "#/$defs/category" },
+        "amount": { "type": "number", "$ref": "#/$defs/money", "minimum": 0.01 },
+        "day": { "type": "integer", "minimum": 0, "maximum": 59 },
+        "payer": { "type": "integer", "minimum": -1, "maximum": 19 },
+        "memo": { "$ref": "#/$defs/note" }
+      }
+    },
+    "check": {
+      "type": "object",
+      "required": ["title"],
+      "additionalProperties": false,
+      "properties": {
+        "title": { "$ref": "#/$defs/title" },
+        "done": { "type": "boolean" }
+      }
+    }
+  }
+}

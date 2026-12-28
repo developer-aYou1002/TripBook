@@ -1,0 +1,147 @@
+{
+  "format": "tripbook-trip",
+  "version": 1,
+  "trip": {
+    "kind": "custom",
+    "title": "周末漫游 · 双人示例",
+    "origin": "春桥站",
+    "destination": "云屿市（虚构）",
+    "start": "2027-04-17",
+    "people": 2,
+    "budget": 1250,
+    "currency": "CNY",
+    "cover": "",
+    "names": ["小林", "小何"],
+    "active": 0,
+    "plans": [
+      {
+        "title": "晴天 · 老街与海岸",
+        "departure": "18:30",
+        "station": "云屿站",
+        "buffer": 90,
+        "entries": [],
+        "checks": [
+          { "title": "核对往返车票与酒店地址", "done": false },
+          { "title": "准备防晒、饮水和充电宝", "done": false },
+          { "title": "离开海湾前确认返程班次", "done": false }
+        ],
+        "days": [
+          {
+            "start": "08:30",
+            "items": [
+              { "id": "sun-train", "title": "春桥站至云屿站", "category": "rail", "duration": 100, "lock": "08:30", "estimate": 440, "note": "示例中的地点、车次和价格均为虚构。往返车票按两人总价在此计入一次。", "done": false },
+              {
+                "id": "sun-to-town",
+                "title": "车站到老街",
+                "category": "bus",
+                "duration": 45,
+                "estimate": 8,
+                "selected": 0,
+                "options": [
+                  { "mode": "公交", "duration": 45, "cost": 8 },
+                  { "mode": "打车", "duration": 20, "cost": 38 }
+                ]
+              },
+              { "id": "sun-lunch", "title": "巷口鱼汤面", "category": "food", "duration": 70, "estimate": 62 },
+              { "id": "sun-town", "title": "沿骑楼逛老街", "category": "spot", "duration": 120, "estimate": 0, "note": "从拱廊步行到街尾花市。" },
+              { "id": "sun-stay", "title": "入住海边民宿", "category": "room", "duration": 35, "estimate": 298 },
+              { "id": "sun-promenade", "title": "沿海边栈道慢走", "category": "spot", "duration": 140, "estimate": 0, "lock": "", "photo": "" },
+              { "id": "sun-dinner", "title": "预约晚餐", "category": "food", "duration": 90, "lock": "17:30", "estimate": 136, "note": "提前结束散步可先回民宿休息。" }
+            ]
+          },
+          {
+            "start": "08:45",
+            "items": [
+              { "id": "sun-breakfast", "title": "早餐和退房", "category": "food", "duration": 45, "estimate": 32 },
+              {
+                "id": "sun-to-bay",
+                "title": "民宿到海湾",
+                "category": "bus",
+                "duration": 45,
+                "estimate": 10,
+                "selected": 0,
+                "options": [
+                  { "mode": "公交", "duration": 45, "cost": 10 },
+                  { "mode": "打车", "duration": 25, "cost": 45 }
+                ]
+              },
+              { "id": "sun-bay", "title": "滨海花园", "category": "spot", "duration": 100, "estimate": 60 },
+              { "id": "sun-noon", "title": "渔港午饭", "category": "food", "duration": 60, "estimate": 72 },
+              { "id": "sun-coffee", "title": "海景咖啡和沙滩散步", "category": "food", "duration": 130, "estimate": 48, "note": "若有延误，优先缩短此段。" },
+              {
+                "id": "sun-to-station",
+                "title": "返回云屿站",
+                "category": "bus",
+                "duration": 90,
+                "estimate": 12,
+                "note": "已包含候车与步行时间，目标 17:00 前到站。",
+                "selected": 0,
+                "options": [
+                  { "mode": "公交", "duration": 90, "cost": 12 },
+                  { "mode": "打车", "duration": 55, "cost": 68 }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "title": "雨天 · 展馆与书店",
+        "departure": "18:30",
+        "station": "云屿站",
+        "buffer": 90,
+        "entries": [],
+        "checks": [
+          { "title": "确认展馆预约与闭馆时间", "done": false },
+          { "title": "带伞和防水袋", "done": false }
+        ],
+        "days": [
+          {
+            "start": "08:30",
+            "items": [
+              { "id": "rain-train", "title": "春桥站至云屿站", "category": "rail", "duration": 100, "estimate": 440, "lock": "08:30", "note": "虚构示例。已含两人往返车票。" },
+              {
+                "id": "rain-to-town",
+                "title": "车站到老城",
+                "category": "bus",
+                "duration": 25,
+                "estimate": 38,
+                "selected": 1,
+                "options": [
+                  { "mode": "公交", "duration": 50, "cost": 8 },
+                  { "mode": "打车", "duration": 25, "cost": 38 }
+                ]
+              },
+              { "id": "rain-lunch", "title": "市集早午餐", "category": "food", "duration": 80, "estimate": 68 },
+              { "id": "rain-museum", "title": "城市记忆馆", "category": "spot", "duration": 120, "lock": "12:30", "estimate": 0 },
+              { "id": "rain-stay", "title": "办理入住和休息", "category": "room", "duration": 95, "estimate": 298 },
+              { "id": "rain-book", "title": "骑楼书屋喝茶", "category": "food", "duration": 80, "estimate": 45 },
+              { "id": "rain-dinner", "title": "预约砂锅粥", "category": "food", "duration": 80, "lock": "17:30", "estimate": 118 }
+            ]
+          },
+          {
+            "start": "09:00",
+            "items": [
+              { "id": "rain-breakfast", "title": "早餐和退房", "category": "food", "duration": 55, "estimate": 32 },
+              { "id": "rain-craft", "title": "老城手作工坊", "category": "spot", "duration": 120, "estimate": 68 },
+              { "id": "rain-noon", "title": "街坊小馆午饭", "category": "food", "duration": 70, "estimate": 75 },
+              { "id": "rain-gallery", "title": "室内摄影展", "category": "spot", "duration": 110, "estimate": 0 },
+              {
+                "id": "rain-to-station",
+                "title": "返回云屿站",
+                "category": "bus",
+                "duration": 70,
+                "estimate": 57,
+                "selected": 1,
+                "options": [
+                  { "mode": "公交", "duration": 95, "cost": 14 },
+                  { "mode": "打车", "duration": 70, "cost": 57 }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

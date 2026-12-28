@@ -1,0 +1,357 @@
+package cn.niko.tripbook;
+
+import android.annotation.SuppressLint;
+import android.app.Activity;
+import android.content.Intent;
+import android.graphics.Color;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.provider.DocumentsContract;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
+import android.webkit.CookieManager;
+import android.webkit.JavascriptInterface;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceError;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.FrameLayout;
+import android.widget.TextView;
+import android.widget.Toast;
+import org.json.JSONObject;
+
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.util.Collections;
+import java.util.Locale;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
+
+/** Offline WebView with an allow-listed asset origin and a small, app-specific storage bridge. */
+public final class MainActivity extends Activity {
+    private static final String HOST="appassets.androidplatform.net";
+    private static final String HOME="https://"+HOST+"/index.html";
+    private static final int PICK_DIR=20,IMPORT=21,RESTORE=22,EXPORT=23,WEB_FILE=24;
+    private static final int PAPER=0xfff7f8f3;
+    private FolderBackup data;
+    private WebView web;
+    private TextView loading;
+    private ValueCallback<Uri[]> fileInput;
+    private int pending;
+    private String exportData;
+    private boolean zipOut;
+    private final AtomicInteger nextToken=new AtomicInteger();
+    private final ConcurrentHashMap<Integer,String> inbox=new ConcurrentHashMap<>();
+
+    @Override protected void onCreate(Bundle state){
+        super.onCreate(state);
+        data=FolderBackup.get(this);
+        data.bind(this);
+        FrameLayout frame=new FrameLayout(this);
+        frame.setBackgroundColor(PAPER);
+        if(Build.VERSION.SDK_INT>=30){
+            getWindow().setDecorFitsSystemWindows(false);
+            frame.setOnApplyWindowInsetsListener((view,insets)->{
+                android.graphics.Insets padding=insets.getInsets(WindowInsets.Type.systemBars()|
+                        WindowInsets.Type.displayCutout()|WindowInsets.Type.ime());
+                view.setPadding(padding.left,padding.top,padding.right,padding.bottom);
+                return WindowInsets.CONSUMED;
+            });
+        }else{
+            getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+        }
+        setContentView(frame);
+        if(Build.VERSION.SDK_INT>=30){
+            WindowInsetsController bars=getWindow().getInsetsController();
+            int light=WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS|WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+            if(bars!=null)bars.setSystemBarsAppearance(light,light);
+        }
+        if(Build.VERSION.SDK_INT>=33)getOnBackInvokedDispatcher().registerOnBackInvokedCallback(0,this::back);
+        loading=new TextView(this);
+        loading.setGravity(Gravity.CENTER);
+        loading.setTextSize(23);
+        loading.setBackgroundColor(PAPER);
+        loading.setTextColor(Color.rgb(6,78,82));
+        loading.setText("旅行手记");
+        loading.setPadding(40,40,40,40);
+        try{
+            web=new WebView(this);
+            configure();
+            frame.addView(web,ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.MATCH_PARENT);
+            web.loadUrl(HOME);
+        }catch(RuntimeException error){
+            loading.setTextSize(16);
+            loading.setText("请在系统设置中启用或更新 Android System WebView，再重新打开旅行手记。");
+        }
+        frame.addView(loading,ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.MATCH_PARENT);
+    }
+
+    private static boolean local(Uri u){
+        return u!=null && "https".equals(u.getScheme()) && HOST.equals(u.getEncodedAuthority());
+    }
+    private static boolean page(Uri u){
+        return local(u)&&("/index.html".equals(u.getEncodedPath())||"/nanao.html".equals(u.getEncodedPath()));
+    }
+    private static WebResourceResponse denied(){
+        return new WebResourceResponse("text/plain","utf-8",403,"Forbidden",Collections.emptyMap(),new ByteArrayInputStream(new byte[0]));
+    }
+    private WebResourceResponse asset(WebResourceRequest req){
+        Uri uri=req.getUrl();
+        if(!local(uri)||!"GET".equals(req.getMethod()))return denied();
+        String path=uri.getEncodedPath();
+        if(path==null||!path.matches("/[a-zA-Z0-9_/.-]+")||path.contains("..")||path.contains("//"))return denied();
+        String mime;
+        if(page(uri)&&req.isForMainFrame())mime="text/html";
+        else if(req.isForMainFrame())return denied();
+        else if(path.endsWith(".js"))mime="application/javascript";
+        else if(path.endsWith(".css"))mime="text/css";
+        else if(path.endsWith(".json"))mime="application/json";
+        else if(path.endsWith(".jpg")||path.endsWith(".jpeg"))mime="image/jpeg";
+        else if(path.endsWith(".png"))mime="image/png";
+        else if(path.endsWith(".webp"))mime="image/webp";
+        else if(path.endsWith(".svg"))mime="image/svg+xml";
+        else if(path.endsWith(".woff2"))mime="font/woff2";
+        else return denied();
+        try{
+            return new WebResourceResponse(mime,mime.startsWith("image/")||mime.startsWith("font/")?null:"utf-8",
+                200,"OK",Collections.singletonMap("Cache-Control","no-store"),getAssets().open(path.substring(1)));
+        }catch(IOException e){return denied();}
+    }
+    @SuppressLint("SetJavaScriptEnabled")
+    private void configure(){
+        web.setBackgroundColor(PAPER);
+        web.setVerticalScrollBarEnabled(false);
+        web.setHorizontalScrollBarEnabled(false);
+        web.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        WebSettings settings=web.getSettings();
+        settings.setJavaScriptEnabled(true);
+        settings.setDomStorageEnabled(true);
+        settings.setJavaScriptCanOpenWindowsAutomatically(false);
+        settings.setSupportMultipleWindows(false);
+        settings.setAllowFileAccess(false);
+        settings.setAllowContentAccess(false);
+        settings.setAllowFileAccessFromFileURLs(false);
+        settings.setAllowUniversalAccessFromFileURLs(false);
+        settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        settings.setGeolocationEnabled(false);
+        settings.setCacheMode(WebSettings.LOAD_NO_CACHE);
+        settings.setBlockNetworkLoads(true);
+        CookieManager.getInstance().setAcceptThirdPartyCookies(web,false);
+        web.addJavascriptInterface(new Bridge(),"Native");
+        web.setWebViewClient(new WebViewClient(){
+            @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request){
+                return asset(request);
+            }
+            @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request){
+                if(!request.isForMainFrame())return true;
+                Uri uri=request.getUrl();
+                if(page(uri))return false;
+                if(!local(uri)&&request.hasGesture()&&"https".equals(uri.getScheme())&&uri.getHost()!=null){
+                    try{
+                        startActivity(new Intent(Intent.ACTION_VIEW,uri).addCategory(Intent.CATEGORY_BROWSABLE));
+                    }catch(RuntimeException e){event("message","未找到可以打开此链接的应用。");}
+                }
+                return true;
+            }
+            @Override public void onPageFinished(WebView view,String url){
+                if(!page(Uri.parse(url)))return;
+                view.evaluateJavascript("typeof window.tripBack==='function' && typeof Object.hasOwn==='function'"+
+                        " && typeof Array.prototype.at==='function'",ok->{
+                    if(web==null||!url.equals(view.getUrl()))return;
+                    if("true".equals(ok)){
+                        loading.setVisibility(View.GONE);
+                        return;
+                    }
+                    loading.setTextSize(16);
+                    loading.setText("页面未能正常启动，请点此返回旅行库重试。\n若仍无法打开，请更新 Android System WebView。");
+                    loading.setOnClickListener(v->web.loadUrl(HOME));
+                    loading.setVisibility(View.VISIBLE);
+                });
+            }
+            @Override public void onReceivedError(WebView view,WebResourceRequest request,WebResourceError error){
+                if(!request.isForMainFrame())return;
+                loading.setVisibility(View.VISIBLE);
+                loading.setTextSize(16);
+                loading.setText("页面未能打开，请点此重试。");
+                loading.setOnClickListener(v->web.loadUrl(HOME));
+            }
+        });
+        // WebChromeClient's platform prompts supply alert / confirm / prompt support.
+        web.setWebChromeClient(new WebChromeClient(){
+            @Override public boolean onShowFileChooser(WebView v,ValueCallback<Uri[]> cb,FileChooserParams params){
+                if(pending!=0){cb.onReceiveValue(null);return true;}
+                fileInput=cb;
+                boolean image=false;
+                for(String type:params.getAcceptTypes())if(type.startsWith("image/"))image=true;
+                Intent select=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                        .setType(image?"image/*":"*/*");
+                if(!open(select,WEB_FILE)){fileInput=null;cb.onReceiveValue(null);}
+                return true;
+            }
+        });
+    }
+    private void back(){
+        if(web==null||loading.getVisibility()==View.VISIBLE){finish();return;}
+        web.evaluateJavascript("(function(){if(typeof window.tripBack==='function'){window.tripBack();return true;}return false;})()",ok->{
+            if(!"true".equals(ok))finish();
+        });
+    }
+    @Override public void onBackPressed(){back();}
+    @Override protected void onStop(){
+        super.onStop();
+        if(data!=null)data.flushOnStop();
+    }
+    @Override protected void onDestroy(){
+        if(fileInput!=null)fileInput.onReceiveValue(null);
+        if(web!=null){
+            web.removeJavascriptInterface("Native");
+            if(web.getParent()!=null)((ViewGroup)web.getParent()).removeView(web);
+            web.destroy();
+            web=null;
+        }
+        inbox.clear();
+        exportData=null;
+        super.onDestroy();
+    }
+    private static String quote(String value){
+        return JSONObject.quote(value).replace("\u2028","\\u2028").replace("\u2029","\\u2029");
+    }
+    /** Never put an untrusted archive or user-supplied file directly into executable JS. */
+    void event(String type,String payload){
+        runOnUiThread(()->{
+            if(web==null||isFinishing()||isDestroyed()||!page(Uri.parse(String.valueOf(web.getUrl()))))return;
+            if(type.equals("restore")||type.equals("import")){
+                int token=nextToken.incrementAndGet();
+                inbox.put(token,payload);
+                String js="(function(){if(typeof window.onNative!=='function')return false;"+
+                        "var chunks=[];for(var p=0;p<"+payload.length()+";p+=131072)chunks.push(Native.part("+token+",p));"+
+                        "window.onNative("+quote(type)+",chunks.join(''));return true;})()";
+                web.evaluateJavascript(js,result->{
+                    inbox.remove(token);
+                    if(!"true".equals(result))toast("导入未完成，请返回旅行库重试。");
+                });
+            }else{
+                web.evaluateJavascript("(function(){if(typeof window.onNative!=='function')return false;window.onNative("+
+                        quote(type)+","+quote(payload)+");return true;})()",ok->{
+                    if(type.equals("message")&&!"true".equals(ok))toast(payload);
+                });
+            }
+        });
+    }
+    private void toast(String msg){Toast.makeText(getApplicationContext(),msg,Toast.LENGTH_LONG).show();}
+    private boolean open(Intent request,int code){
+        if(pending!=0||isFinishing())return false;
+        pending=code;
+        try{startActivityForResult(request,code);return true;}
+        catch(RuntimeException e){pending=0;event("message","无法打开系统文件管理器，请检查系统文件应用。");return false;}
+    }
+    private void pick(int code){
+        Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
+        if(code==RESTORE&&data.tree()!=null){
+            Uri tree=data.tree();
+            i.putExtra(DocumentsContract.EXTRA_INITIAL_URI,DocumentsContract.buildDocumentUriUsingTree(tree,DocumentsContract.getTreeDocumentId(tree)));
+        }
+        open(i,code);
+    }
+    private void export(String name,String mime,String content,boolean zip){
+        if(content==null||content.length()>TravelStore.LIBRARY_LIMIT||name==null||name.length()>255||
+                name.contains("/")||name.contains("\\")||name.contains("\0")){
+            event("message","请核对文件名称和导出大小。");
+            return;
+        }
+        String safe=name.toLowerCase(Locale.ROOT);
+        String type=zip?"application/zip":safe.endsWith(".json")?"application/json":safe.endsWith(".html")?"text/html":
+                safe.endsWith(".csv")?"text/csv":safe.endsWith(".txt")?"text/plain":null;
+        if(type==null){event("message","不支持该导出类型。");return;}
+        runOnUiThread(()->{
+            Intent create=new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                    .setType(type).putExtra(Intent.EXTRA_TITLE,name);
+            if(open(create,EXPORT)){
+                exportData=content;
+                zipOut=zip;
+            }
+        });
+    }
+    @Override protected void onActivityResult(int request,int result,Intent intent){
+        super.onActivityResult(request,result,intent);
+        if(request!=pending||pending==0)return;
+        pending=0;
+        Uri uri=result==RESULT_OK&&intent!=null?intent.getData():null;
+        if(request==WEB_FILE){
+            ValueCallback<Uri[]> cb=fileInput;
+            fileInput=null;
+            if(cb!=null)cb.onReceiveValue(uri!=null&&"content".equals(uri.getScheme())?new Uri[]{uri}:null);
+            return;
+        }
+        if(uri==null){
+            exportData=null;
+            event("message","已取消，未更改任何文件。");
+            return;
+        }
+        if(request==PICK_DIR){data.setFolder(uri,intent.getFlags());return;}
+        final String content=exportData;
+        final boolean zip=zipOut;
+        exportData=null;
+        data.io.execute(()->{
+            try{
+                if(request==EXPORT){
+                    TripFiles.export(getContentResolver(),uri,content,zip);
+                    event("message","文件已保存。");
+                }else{
+                    String raw=TripFiles.read(getContentResolver(),uri,request==RESTORE);
+                    event(request==RESTORE?"restore":"import",raw);
+                }
+            }catch(Exception e){
+                event("message",request==EXPORT?"导出失败，请检查可用空间和保存位置。":
+                    "读取失败，请检查文件格式、大小及权限。");
+            }catch(OutOfMemoryError e){
+                event("message","文件过大，请减小照片或分次导入。");
+            }
+        });
+    }
+
+    public final class Bridge {
+        @JavascriptInterface public String read(String key){return data.store.read(key);}
+        @JavascriptInterface public String keys(){return data.store.keys();}
+        @JavascriptInterface public boolean write(String key,String value){
+            try{if(data.store.write(key,value))data.changed();return true;}
+            catch(Exception e){event("message","本地保存失败，请检查存储空间或缩小文件。");return false;}
+        }
+        @JavascriptInterface public boolean remove(String key){
+            try{if(data.store.remove(key))data.changed();return true;}
+            catch(Exception e){event("message","删除失败，原始数据已保留。");return false;}
+        }
+        @JavascriptInterface public boolean replaceAll(String valuesJson){
+            try{data.store.replace(valuesJson);data.changed();return true;}
+            catch(Exception e){event("message","恢复失败，数据库未替换。");return false;}
+        }
+        @JavascriptInterface public String folder(){return data.folder();}
+        @JavascriptInterface public boolean backupFailed(){return data.failed();}
+        @JavascriptInterface public String lastBackup(){return data.last();}
+        @JavascriptInterface public void clearFolder(){data.clear();}
+        @JavascriptInterface public void backup(){data.backup();}
+        @JavascriptInterface public void chooseFolder(){
+            runOnUiThread(()->open(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(
+                Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION|
+                Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION|Intent.FLAG_GRANT_PREFIX_URI_PERMISSION),PICK_DIR));
+        }
+        @JavascriptInterface public void exportFile(String name,String mime,String content){export(name,mime,content,false);}
+        @JavascriptInterface public void exportZip(String name,String content){export(name,"application/zip",content,true);}
+        @JavascriptInterface public void importFile(){runOnUiThread(()->pick(IMPORT));}
+        @JavascriptInterface public void restore(){runOnUiThread(()->pick(RESTORE));}
+        @JavascriptInterface public void exit(){runOnUiThread(()->finish());}
+        @JavascriptInterface public String part(int token,int offset){
+            String value=inbox.get(token);
+            if(value==null||offset<0||offset>=value.length())return "";
+            return value.substring(offset,Math.min(value.length(),offset+131072));
+        }
+    }
+}
