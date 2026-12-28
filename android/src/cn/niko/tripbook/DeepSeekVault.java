@@ -32,6 +32,12 @@ final class DeepSeekVault {
         ALIAS=maps?"cn.niko.tripbook.amap.v1":"cn.niko.tripbook.deepseek.v1";
         prefs=context.getSharedPreferences(maps?"amap.private":"deepseek.private",Context.MODE_PRIVATE);
     }
+    // Sync device keys are separate from the planner and never enter a trip export.
+    DeepSeekVault(Context context,String binding){
+        if(!binding.matches("[a-f0-9-]{36}"))throw new IllegalArgumentException();
+        ALIAS="cn.niko.tripbook.device."+binding;
+        prefs=context.getSharedPreferences("sync."+binding,Context.MODE_PRIVATE);
+    }
     boolean hasKey(){return prefs.contains(FIELD);}
     private static KeyStore store() throws Exception{
         KeyStore ks=KeyStore.getInstance(STORE);

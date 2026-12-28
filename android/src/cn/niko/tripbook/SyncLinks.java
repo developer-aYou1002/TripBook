@@ -1,0 +1,93 @@
+package cn.niko.tripbook;
+
+import android.content.Context;
+import android.database.Cursor;
+import android.database.sqlite.SQLiteDatabase;
+import org.json.JSONObject;
+import java.io.ByteArrayOutputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.*;
+
+/** Private sync state, excluded from travel files and folder backups. */
+final class SyncLinks {
+    private final TravelStore store;
+    private final Context context;
+    SyncLinks(Context ctx,TravelStore store){this.store=store;this.context=ctx.getApplicationContext();}
+    private SQLiteDatabase db(){return store.getWritableDatabase();}
+    private DeepSeekVault vault(String uid){return new DeepSeekVault(context,uid);}
+    void register(JSONObject data)throws Exception{
+        String uid=UUID.randomUUID().toString();
+        String token=data.getString("token");
+        data.remove("token");
+        data.put("uid",uid);
+        vault(uid).put(token);
+        try{save(data,true);}
+        catch(Exception e){vault(uid).erase();throw e;}
+    }
+    private static final int CHUNK=128*1024;
+    void save(JSONObject data,boolean fresh)throws Exception{
+        String uid=data.getString("uid"),local=data.getString("id");
+        byte[] bytes=data.getString("base").getBytes(StandardCharsets.UTF_8);
+        JSONObject meta=new JSONObject();
+        for(String k:new String[]{"id","origin","device","title","revision","room","time","owner","uid"})
+            meta.put(k,data.get(k));
+        meta.put("size",bytes.length);
+        synchronized(store){
+            SQLiteDatabase db=db();
+            db.beginTransaction();
+            try{
+                if(fresh){
+                    try(Cursor c=db.rawQuery("SELECT 1 FROM records WHERE k=?",new String[]{"tb_"+local})){
+                        if(!c.moveToFirst())throw new IllegalStateException();
+                    }
+                    db.execSQL("INSERT INTO sync_links(uid,local,meta) VALUES(?,?,?)",new Object[]{uid,local,meta.toString()});
+                }else{
+                    if(!valid(uid))throw new IllegalStateException();
+                    db.execSQL("UPDATE sync_links SET meta=? WHERE uid=?",new Object[]{meta.toString(),uid});
+                    db.delete("sync_base","uid=?",new String[]{uid});
+                }
+                for(int p=0;p<bytes.length;p+=CHUNK)db.execSQL("INSERT INTO sync_base VALUES(?,?,?)",
+                        new Object[]{uid,p/CHUNK,Arrays.copyOfRange(bytes,p,Math.min(p+CHUNK,bytes.length))});
+                db.setTransactionSuccessful();
+            }finally{db.endTransaction();}
+        }
+    }
+    List<JSONObject> list()throws Exception{
+        List<JSONObject> links=new ArrayList<>();
+        synchronized(store){
+            try(Cursor c=db().rawQuery("SELECT meta,valid,auto FROM sync_links ORDER BY rowid DESC",null)){
+                while(c.moveToNext())links.add(new JSONObject(c.getString(0))
+                        .put("valid",c.getInt(1)==1).put("auto",c.getInt(2)==1));
+            }
+        }
+        return links;
+    }
+    boolean valid(String uid){
+        synchronized(store){
+            try(Cursor c=db().rawQuery("SELECT valid FROM sync_links WHERE uid=?",new String[]{uid})){
+                return c.moveToFirst()&&c.getInt(0)==1;
+            }
+        }
+    }
+    JSONObject load(String uid)throws Exception{
+        synchronized(store){
+            for(JSONObject m:list())if(uid.equals(m.getString("uid"))&&m.getBoolean("valid")){
+                ByteArrayOutputStream bytes=new ByteArrayOutputStream();
+                try(Cursor c=db().rawQuery("SELECT data FROM sync_base WHERE uid=? ORDER BY seq",new String[]{uid})){
+                    while(c.moveToNext()){byte[] b=c.getBlob(0);bytes.write(b,0,b.length);}
+                }
+                if(bytes.size()!=m.getInt("size"))throw new IllegalStateException();
+                return m.put("base",bytes.toString("UTF-8"));
+            }
+        }
+        throw new SyncTransport.Failure(0,"已停止关联，原旅行已删除或整库已恢复。");
+    }
+    void setAuto(String uid,boolean on){
+        synchronized(store){db().execSQL("UPDATE sync_links SET auto=? WHERE uid=? AND valid=1",new Object[]{on?1:0,uid});}
+    }
+    String token(String uid)throws Exception{return vault(uid).read();}
+    void forget(String uid)throws Exception{
+        synchronized(store){db().delete("sync_links","uid=?",new String[]{uid});}
+        vault(uid).erase();
+    }
+}

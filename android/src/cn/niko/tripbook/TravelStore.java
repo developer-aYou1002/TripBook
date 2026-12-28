@@ -34,7 +34,7 @@ final class TravelStore extends SQLiteOpenHelper {
 
     private final Context context;
     TravelStore(Context context) {
-        super(context, "tripbook.db", null, 1);
+        super(context, "tripbook.db", null, 2);
         this.context=context.getApplicationContext();
     }
     @Override public void onOpen(SQLiteDatabase db){
@@ -44,12 +44,18 @@ final class TravelStore extends SQLiteOpenHelper {
     @Override public void onConfigure(SQLiteDatabase db) {
         db.setForeignKeyConstraintsEnabled(true);
     }
+    private static void createSyncTables(SQLiteDatabase db){
+        db.execSQL("CREATE TABLE sync_links(uid TEXT PRIMARY KEY,local TEXT NOT NULL,meta TEXT NOT NULL,valid INTEGER NOT NULL DEFAULT 1,auto INTEGER NOT NULL DEFAULT 1)");
+        db.execSQL("CREATE TABLE sync_base(uid TEXT REFERENCES sync_links(uid) ON DELETE CASCADE,seq INTEGER,data BLOB NOT NULL,PRIMARY KEY(uid,seq))");
+    }
     @Override public void onCreate(SQLiteDatabase db) {
+        createSyncTables(db);
         db.execSQL("CREATE TABLE records(k TEXT PRIMARY KEY NOT NULL,bytes INTEGER NOT NULL,hash TEXT NOT NULL)");
         db.execSQL("CREATE TABLE pieces(k TEXT NOT NULL REFERENCES records(k) ON DELETE CASCADE," +
                 "seq INTEGER NOT NULL,body BLOB NOT NULL, PRIMARY KEY(k,seq))");
     }
     @Override public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
+        if(oldVersion==1&&newVersion==2){createSyncTables(db);return;}
         // Never erase existing travel data to resolve schema drift.
         throw new IllegalStateException("请检查应用版本和数据库版本。");
     }
@@ -124,7 +130,14 @@ final class TravelStore extends SQLiteOpenHelper {
         } finally { db.endTransaction(); }
     }
     synchronized boolean remove(String key) {
-        return getWritableDatabase().delete("records","k=?",new String[]{validKey(key)})>0;
+        SQLiteDatabase db=getWritableDatabase();
+        db.beginTransaction();
+        try{
+            if(key.startsWith("tb_"))db.execSQL("UPDATE sync_links SET valid=0,auto=0 WHERE local=?",new String[]{key.substring(3)});
+            boolean removed=db.delete("records","k=?",new String[]{validKey(key)})>0;
+            db.setTransactionSuccessful();
+            return removed;
+        }finally{db.endTransaction();}
     }
 
     /** Input is the validated 'values' property only. Reject partial, malformed or duplicate items atomically. */
@@ -135,6 +148,8 @@ final class TravelStore extends SQLiteOpenHelper {
         db.beginTransaction();
         try (JsonReader in = new JsonReader(new StringReader(json))) {
             HashSet<String> seen=new HashSet<>();
+            // Do not let a restored library publish older/private content under a reused local id.
+            db.execSQL("UPDATE sync_links SET valid=0,auto=0");
             db.delete("records",null,null);
             in.beginObject();
             while(in.hasNext()){
