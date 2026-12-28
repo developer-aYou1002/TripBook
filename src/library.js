@@ -98,7 +98,7 @@ function filesPage(){
  `<article class="card summary"><span class="tag">本机存储</span><h2 style="margin:14px 0 6px">${allTrips.size} 次旅行 · ${portfolio().reduce((a,t)=>a+stats(t).plans,0)} 套方案</h2>${hint('行程与账本保存在本机。使用 AI 时，所选内容将发送给 DeepSeek。卸载或清除数据前请把备份存到独立文件夹。')}</article>`+
  (AI.enabled()?'<article class="card menu">'+menu('aiSetup','spark','DeepSeek 设置',DS.hasKey()?'密钥已保存 · '+DS.choices[DS.model()]:'添加 API Key、选择模型和测试连接')+'</article>':'')+heading('文件夹备份')+`<article class="card"><div id="folderState">${folderText()}</div><div class="actions">${btn('folder',N?.folder()?'更换文件夹':'授权文件夹','secondary','folder')}${btn('backup','立即备份','primary','export')}</div>${hint('授权后，修改会自动写入文件夹，保留最近 3 份自动副本。手动备份单独保留。')}${N?.folder()?btn('unlink','解除文件夹授权','minibtn plain'):''}</article>`+
  `<article class="card menu">${menu('restore','archive','从备份恢复','先核对旅行清单，再替换本机记录')}${menu('import','import','导入单次攻略','支持旅行手记 JSON、ZIP、带数据的 HTML 和旧版南澳备份')}${menu('example','copy','体验示例攻略','两天一夜 · 晴天与雨天路线，地点为虚构')}${!allTrips.has('nanao')?menu('restoreIsland','trips','恢复内置南澳攻略'):''}</article>`+
- `<article class="card menu">${menu('about','info','旅行手记　2.0.0','使用说明与图片来源')}</article>`;
+ `<article class="card menu">${menu('about','info','旅行手记　2.1.0','使用说明与图片来源')}</article>`;
 }
 function getFile(restore=false){
  if(N)return restore?N.restore():N.importFile();
@@ -132,7 +132,7 @@ Object.assign(actions,{
  folder:()=>N?N.chooseFolder():toast('请在安卓应用中选择文件夹'),
  backup:()=>{if(N?.folder())N.backup();else actions.folder()},
  unlink:()=>confirmAction('解除备份授权',message('停止自动备份，手机里已有的文件会保留。'),()=>{hide();N.clearFolder();render()},'解除'),
- about:()=>modal('旅行手记 · 2.0',hint('安卓本机版 · DeepSeek 可选。新建、复制或导入攻略，支持多方案、锁时、分段交通与 AA。攻略中的时间和预算为出发前估算。离线时地图跳转和实时查询不可用。')+message('本机数据库和备份文件未另行加密，含行程和消费明细。请不要将私人文件交给不信任的人。独立备份保存在同一手机，换机前请另行复制。')+
+ about:()=>modal('旅行手记 · 2.1',hint('安卓本机版 · DeepSeek 可选。新建、复制或导入攻略，支持多方案、锁时、分段交通与 AA。攻略中的时间和预算为出发前估算。离线时地图跳转和实时查询不可用。')+message('本机数据库和备份文件未另行加密，含行程和消费明细。请不要将私人文件交给不信任的人。独立备份保存在同一手机，换机前请另行复制。')+
  hint('文件限额：单旅行建议小于 18 MB，整库备份不超过 64 MB。照片如需长期保留，请另存原件。')+
  '<hr><p>封面摄影</p><p class="hint">三囱崖灯塔 · Dust Chan 塵寞賢<br>汕头小公园 · Sgnpkd<br>青澳湾 · 燕难飞</p><p class="hint">图片来自 Wikimedia Commons，按 CC BY-SA 4.0 或 3.0 许可裁切。完整来源与授权链接见南澳攻略首页。</p>'),
  undo:()=>replayStep(undo,redo),redo:()=>replayStep(redo,undo)
@@ -168,5 +168,5 @@ function launch(){
  try{localStorage.setItem('seeded','yes')}catch{}
  go('home');
 }
-try{launch()}catch(err){ui.innerHTML=empty('暂时无法打开旅行库','已暂停自动写入，避免损坏已有资料。'+err.message,btn('restore','从备份恢复','primary'))}
+try{launch()}catch(err){window.libraryError=true;ui.innerHTML=empty('暂时无法打开旅行库','已暂停自动写入，避免损坏已有资料。'+err.message,btn('restore','从备份恢复','primary'))}
 

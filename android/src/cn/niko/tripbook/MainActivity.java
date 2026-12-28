@@ -40,10 +40,11 @@ public final class MainActivity extends Activity {
     private static final String HOST="appassets.androidplatform.net";
     private static final String HOME="https://"+HOST+"/index.html";
     private static final int PICK_DIR=20,IMPORT=21,RESTORE=22,EXPORT=23,WEB_FILE=24;
-    private static final int PAPER=0xfff7f8f3;
+    private static final int PAPER=0xfff5f7f9;
     private FolderBackup data;
     private DeepSeekClient planner;
     private WebView web;
+    private Pocket pocket;
     private TextView loading;
     private ValueCallback<Uri[]> fileInput;
     private int pending;
@@ -81,13 +82,14 @@ public final class MainActivity extends Activity {
         loading.setGravity(Gravity.CENTER);
         loading.setTextSize(23);
         loading.setBackgroundColor(PAPER);
-        loading.setTextColor(Color.rgb(6,78,82));
+        loading.setTextColor(Kit.BLUE);
         loading.setText("旅行手记");
         loading.setPadding(40,40,40,40);
         try{
             web=new WebView(this);
             configure();
             frame.addView(web,ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.MATCH_PARENT);
+            pocket=new Pocket(this,frame,web);
             web.loadUrl(HOME);
         }catch(RuntimeException error){
             loading.setTextSize(16);
@@ -129,7 +131,7 @@ public final class MainActivity extends Activity {
     }
     @SuppressLint("SetJavaScriptEnabled")
     private void configure(){
-        web.setBackgroundColor(PAPER);
+        web.setBackgroundColor(Color.TRANSPARENT);
         web.setVerticalScrollBarEnabled(false);
         web.setHorizontalScrollBarEnabled(false);
         web.setOverScrollMode(View.OVER_SCROLL_NEVER);
@@ -151,6 +153,7 @@ public final class MainActivity extends Activity {
         web.setWebViewClient(new WebViewClient(){
             @Override public void onPageStarted(WebView view,String url,android.graphics.Bitmap icon){
                 planner.resetPage();
+                if(pocket!=null)pocket.pageStart();
             }
             @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request){
                 return asset(request);
@@ -189,8 +192,41 @@ public final class MainActivity extends Activity {
                 loading.setOnClickListener(v->web.loadUrl(HOME));
             }
         });
-        // WebChromeClient's platform prompts supply alert / confirm / prompt support.
         web.setWebChromeClient(new WebChromeClient(){
+            // These prompts are only used by the two packaged offline documents.
+            @Override public boolean onJsConfirm(WebView v,String url,String message,android.webkit.JsResult result){
+                if(!page(Uri.parse(url))||isFinishing()||isDestroyed()){result.cancel();return true;}
+                boolean deletion=message.startsWith("删除");
+                android.app.AlertDialog box=new android.app.AlertDialog.Builder(MainActivity.this)
+                    .setTitle(deletion?"删除这笔支出？":"确认操作")
+                    .setMessage(message).setNegativeButton("取消",(dlg,which)->result.cancel())
+                    .setPositiveButton(deletion?"删除":"确定",(dlg,which)->result.confirm())
+                    .setOnCancelListener(dlg->result.cancel()).show();
+                if(deletion)box.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setTextColor(Kit.RED);
+                return true;
+            }
+            @Override public boolean onJsAlert(WebView v,String url,String message,android.webkit.JsResult result){
+                if(!page(Uri.parse(url))||isFinishing()||isDestroyed()){result.cancel();return true;}
+                new android.app.AlertDialog.Builder(MainActivity.this).setTitle("旅行手记")
+                    .setMessage(message).setPositiveButton("知道了",(dlg,which)->result.confirm())
+                    .setOnCancelListener(dlg->result.cancel()).show();
+                return true;
+            }
+            @Override public boolean onJsPrompt(WebView v,String url,String message,String initial,android.webkit.JsPromptResult result){
+                if(!page(Uri.parse(url))||isFinishing()||isDestroyed()){result.cancel();return true;}
+                android.widget.EditText input=new android.widget.EditText(MainActivity.this);
+                input.setSingleLine();input.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);
+                input.setText(initial);input.setSelectAllOnFocus(true);
+                int gap=Math.round(getResources().getDisplayMetrics().density*22);
+                FrameLayout field=new FrameLayout(MainActivity.this);field.setPadding(gap,gap/2,gap,0);
+                field.addView(input,ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT);
+                new android.app.AlertDialog.Builder(MainActivity.this).setTitle("调整预算").setMessage(message)
+                    .setView(field).setNegativeButton("取消",(dlg,which)->result.cancel())
+                    .setPositiveButton("保存",(dlg,which)->result.confirm(input.getText().toString()))
+                    .setOnCancelListener(dlg->result.cancel()).show();
+                return true;
+            }
+
             @Override public boolean onShowFileChooser(WebView v,ValueCallback<Uri[]> cb,FileChooserParams params){
                 if(pending!=0){cb.onReceiveValue(null);return true;}
                 fileInput=cb;
@@ -215,6 +251,7 @@ public final class MainActivity extends Activity {
         if(data!=null)data.flushOnStop();
     }
     @Override protected void onDestroy(){
+        if(pocket!=null)pocket.close();
         if(planner!=null)planner.close();
         if(fileInput!=null)fileInput.onReceiveValue(null);
         if(web!=null){
@@ -337,6 +374,15 @@ public final class MainActivity extends Activity {
     }
 
     public final class Bridge {
+        @JavascriptInterface public void mobile(String state){
+            onPlannerPage(()->{ if(pocket!=null)pocket.render(state); });
+        }
+        @JavascriptInterface public void showUndo(String message){
+            onPlannerPage(()->{if(pocket!=null)pocket.showUndo(message);});
+        }
+        @JavascriptInterface public void notice(String message){
+            onPlannerPage(()->{if(message!=null&&!message.isEmpty())android.widget.Toast.makeText(MainActivity.this,message,android.widget.Toast.LENGTH_SHORT).show();});
+        }
         @JavascriptInterface public boolean aiHasKey(){return planner.hasKey();}
         @JavascriptInterface public void aiEditKey(){onPlannerPage(planner::editKey);}
         @JavascriptInterface public void aiEraseKey(){onPlannerPage(planner::eraseKey);}

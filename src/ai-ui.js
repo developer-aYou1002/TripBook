@@ -8,6 +8,7 @@ const AI=(()=>{
  const interests=['自然风景','特色美食','人文古迹','亲子友好','海边日落','摄影打卡','少走路','避开人潮'];
  let draft=blank(),preview=null,stage='form',revision=null,alertText='',from='home',planView=0,loading=0,seconds=0,timer=null,request=null,modelCheck='';
  let checkVersion=0;
+ let nativePlanner=false,step=0;
  const pick=(items,value,action)=>items.map((s,i)=>btn(action+':'+i,s,value===s?'selected':'','', 'aria-pressed="'+(s===value)+'"')).join('');
  const cover=`<svg viewBox="0 0 136 110" aria-hidden="true" class="flight"><circle cx="109" cy="36" r="30" fill="#e8b775"/><path d="M-4 115Q18 93 23 77T60 70Q73 80 60 90T42 75Q42 59 84 31" stroke="#feffed" stroke-width="1.6" stroke-dasharray="4 5" fill="none"/><path fill="#fcf8e9" d="M72 27l43-14-20 40-6-16z"/><path fill="#92c8bd" d="M89 37l26-24-30 20-3 11z"/><circle cx="24" cy="77" r="5" stroke="#e9fffa" stroke-width="2" fill="#1c6e6d"/></svg>`;
  function keyButton(){return btn('aiSetup',DS.hasKey()?'已配置 · '+DS.choices[DS.model()]:'设置密钥','pill','setup')}
@@ -65,6 +66,7 @@ const AI=(()=>{
     <div class="row">${btn('aiReset','重填条件','minibtn plain')}${btn('aiDemo','查看本地对比示例','minibtn','compare')}</div></form>`;
  }
  function capture(){
+   if(nativePlanner)return;
    const f=$('aiForm');if(!f)return;
    const data=Object.fromEntries(new FormData(f));Object.assign(draft,data);
  }
@@ -185,7 +187,7 @@ const AI=(()=>{
     (s.issues.length?message('这套安排有时间冲突，保存后请先手动调整。',true):'')+
     (demo?btn('aiBack','回到规划','primary full'):`<div class="dsSave">${btn('aiSave:one',m===1?'保存这趟旅行':'只保存方案 '+String.fromCharCode(65+planView),'primary full','check')}${m>1?btn('aiSave:all','保留全部 '+m+' 套','secondary full','copy'):''}${btn('aiAgain','修改条件','minibtn full')}</div>`);
  }
- function diff(before,after){
+ function changeRows(before,after){
    const prev=new Map(before.rows.map((r,i)=>[r.a.id,{r,i}]));
    const changes=[];
    for(const [j,r] of after.rows.entries()){
@@ -195,7 +197,10 @@ const AI=(()=>{
      else if(old.i!==j||old.r.start!==r.start)changes.push(['顺序或时间变化',old.r,r]);
    }
    for(const {r} of prev.values())changes.push(['移除',r,null]);
-   return changes.map(([type,a,b])=>{
+   return changes;
+ }
+ function diff(before,after){
+   return changeRows(before,after).map(([type,a,b])=>{
      const extra=x=>x?(x.a.note&&x.a.note!==(a===x?b:a)?.a.note?hint(x.a.note):'')+(x.a.place&&x.a.place!==(a===x?b:a)?.a.place?hint(x.a.place):''):'';
      const options=x=>x&&x.a.options.length&&JSON.stringify(a?.a.options)!==JSON.stringify(b?.a.options)?hint(x.a.options.map(o=>o.mode+' '+o.duration+'分 '+fmt(dollar(o.cost))).join(' · ')):'';
      return '<div class="dsDiff">'+badge(type)+(a?'<div class="was">'+text(infoLine(a))+extra(a)+options(a)+'</div>':'')+(b?'<div class="now">'+text(infoLine(b))+extra(b)+options(b)+'</div>':'')+'</div>';
@@ -265,6 +270,7 @@ const AI=(()=>{
    go(target);
  }
  function back(){
+   if(nativePlanner&&stage==='form'&&step>0){step--;alertText='';return render()}
    if(stage==='busy')return actions.aiCancel();
    if(stage==='confirm'){alertText='';return present(revision?'edit':'form')}
    if(stage==='result'||stage==='change'){
@@ -278,7 +284,7 @@ const AI=(()=>{
    if(stage!=='confirm'||!request)return;
    if(!DS.hasKey())return setup();
    const id=++loading;
-   alertText='';present('busy');seconds=Date.now();
+   alertText='';seconds=Date.now();present('busy');
    timer=setInterval(()=>{if($('waitClock'))$('waitClock').textContent=Math.floor((Date.now()-seconds)/1000)+' 秒'},1000);
    try{
      const res=await DS.request(request);
@@ -295,7 +301,7 @@ const AI=(()=>{
  function save(type){
    check(stage==='result'&&!preview.demo);
    const t=T.normalize({...preview.trip,id:unique(),modified:Date.now(),archived:false,active:type==='one'?0:planView,plans:type==='one'?[preview.trip.plans[planView]]:preview.trip.plans});
-   put(t);archive=false;preview=null;request=null;draft=blank();stage='form';goTrip(t.id);toast('已保存到旅行库');
+   put(t);archive=false;preview=null;request=null;draft=blank();step=0;stage='form';goTrip(t.id);toast('已保存到旅行库');
  }
  function apply(){
    check(stage==='change'&&revision&&preview);
@@ -310,7 +316,7 @@ const AI=(()=>{
    capture();Object.assign(draft,changes);alertText='';render();
  }
  Object.assign(actions,{
-  ai:()=>{if(!enabled())return;from='home';revision=null;present('form')},
+  ai:()=>{if(!enabled())return;from='home';revision=null;step=0;present('form')},
   aiBack:back,aiLeave:leave,aiSetup:()=>{if(page==='ai'&&stage==='form')capture();setup()},
   aiEditKey:()=>DS.editKey(),aiModel:id=>{DS.setModel(id);if(page==='ai')render();setup()},
   aiErase:()=>confirmAction('移除密钥？',hint('仅从本机删除。不会删除你在 DeepSeek 平台上的密钥。'),()=>DS.erase(),'确定删除',true),
@@ -328,9 +334,149 @@ const AI=(()=>{
     fixed:[{day:0,title:'深圳北至汕头站高铁',time:'07:54',duration:129,category:'rail',estimate:296}]};
     alertText='';hide();render();toast('已填入示例，时间与票价请自行核实');
    };capture();if(draft.origin||draft.destination||draft.free||draft.fixed.length)return confirmAction('用示例替换当前输入？',hint('只替换本页尚未发送的条件。'),populate,'填入示例');populate()},
-  aiReset:()=>confirmAction('清空本页条件？',hint('已保存的旅行不会改变。'),()=>{draft=blank();alertText='';present('form')},'清空',true),
+  aiReset:()=>confirmAction('清空本页条件？',hint('已保存的旅行不会改变。'),()=>{draft=blank();step=0;alertText='';present('form')},'清空',true),
   aiDemo:()=>{capture();preview={trip:T.parseImport(JSON.stringify(sample)),summaries:['适合晴天散步，前往海边。','以室内活动为主，留足返程时间。'],verify:[],demo:true};planView=0;present('result')},
   aiView:i=>{planView=+i;render();ui.querySelector('.aiBox')?.scrollIntoView({block:'start'})},aiSave:save,aiApply:apply,aiSend:run,aiAgain:back
  });
+
+ // Android 只渲染当前步骤。表单、校验、预览与保存使用同一份内存状态。
+ // 原始旅行、API Key 及模型原文都不通过页面快照传递。
+ function dayDetails(t,d,i){
+   const s=T.schedule(d);
+   return {title:'第 '+(i+1)+' 天   '+dayName(t.start,i),span:d.start+'–'+time(s.end),rows:s.rows.map(({a,start,end,conflict})=>{
+     const o=a.options[a.selected];
+     return {title:a.title,start:time(start),end:time(end),locked:!!a.lock,cost:fmt(T.cost(a)),conflict,
+       detail:[o&&o.mode+' · '+o.duration+' 分钟',a.place!==a.title?a.place:'',a.note].filter(Boolean).join('\n')};
+   })};
+ }
+ function comparisons(){
+   const t=preview.trip,p=t.plans[planView],all=t.plans.map(analyze),s=all[planView];
+   const min=Math.min(...all.map(x=>x.forecast));
+   return {name:t.title,subtitle:showDate(t,p.days.length)+' · '+t.people+' 人'+(t.budget?' · 预算 '+fmt(dollar(t.budget)):''),
+    demo:!!preview.demo,chosen:planView,plans:t.plans.map((plan,i)=>{
+     const r=all[i],amount=r.forecast-min,delta=t.budget?dollar(t.budget)-r.forecast:null;
+     const traffic=r.rows.filter(x=>['rail','bus'].includes(x.a.category)).reduce((sum,x)=>sum+T.duration(x.a),0);
+     const tags=[all.length>1?(amount?'多 '+fmt(amount):'费用最低'):'',
+       delta==null?'':(delta<0?'超预算 '+fmt(-delta):'剩余 '+fmt(delta)),r.issues.length?r.issues.length+' 处冲突':'无排程冲突'];
+     return {title:plan.title,summary:preview.summaries[i]||'',price:fmt(r.forecast),traffic:traffic+' 分',
+       room:r.spare==null?'':(r.spare<0?'':'+')+r.spare+' 分',count:r.rows.length+' 段',
+       tags:tags.filter(Boolean).join('  ·  '),warning:!!r.issues.length||delta<0};
+    }),days:p.days.map((d,i)=>dayDetails(t,d,i)),issues:s.issues.map(x=>'第 '+(x.day+1)+' 天 · '+x.message),
+    target:p.departure?(p.station||'返程')+'  ·  '+time(s.target)+' 前到达  ·  '+p.departure+' 出发':''};
+ }
+ function changed(){
+   const {A,B,D,E,i,bad,p}=diffInfo(),delta=B.forecast-A.forecast;
+   const details=(x,y)=>!x?'':[infoLine(x),x.a.place!==y?.a.place?x.a.place:'',x.a.note!==y?.a.note?x.a.note:'',
+     x.a.category!==y?.a.category?category[x.a.category]:'',
+     JSON.stringify(x.a.options)!==JSON.stringify(y?.a.options)?x.a.options.map(o=>o.mode+' '+o.duration+' 分 '+fmt(dollar(o.cost))).join(' / '):'']
+     .filter(Boolean).join('\n');
+   return {name:'第 '+(i+1)+' 天 · '+p.title,reason:preview.reason,bad,price:fmt(A.forecast)+' → '+fmt(B.forecast),
+     delta:delta?(delta>0?'增加 ':'减少 ')+fmt(Math.abs(delta)):'不变',finish:time(D.end)+' → '+time(E.end),
+     room:B.spare==null?'':A.spare+' 分 → '+B.spare+' 分',days:[dayDetails(preview.trip,p.days[i],i)],
+     changes:changeRows(D,E).map(([kind,before,after])=>({kind,before:details(before,after),after:details(after,before)}))};
+ }
+ function editDetails(){
+   const r=revision,t=r.base,p=t.plans[t.active],allowed=PlannerEngine.editable(t,r.index);
+   const rows=T.schedule(p.days[r.index]).rows.map(({a,start,end})=>({
+     title:a.title,span:time(start)+'–'+time(end),checked:r.ids.includes(a.id),
+     reason:allowed.includes(a.id)?'':protectedReason(a,p)
+   }));
+   return {name:p.title,day:r.index,dates:p.days.map((_,i)=>'第 '+(i+1)+' 天 · '+dayName(t.start,i)),rows,
+     words:r.words,allowed:allowed.length,chosen:r.ids.length,suggestions};
+ }
+ function reviewDetails(){
+   const json=T.parse(request.user),r=revision,d=draft;
+   const common={raw:JSON.stringify(json,null,2),max:request.maxTokens.toLocaleString()};
+   if(r)return {...common,name:'第 '+(r.index+1)+' 天 · '+(r.ids.length?r.ids.length+' 项可改':'新增当天安排'),
+     subtitle:r.words,lines:json.items.filter(x=>x.editable).map(x=>[x.title,x.start+' · '+x.duration+' 分'])};
+   return {...common,name:d.origin.trim()+'  →  '+d.destination.trim(),subtitle:showDate(d,+d.dayCount)+'  ·  '+d.people+' 人  ·  '+d.dayCount+' 天',
+    lines:[['旅行方案',d.planCount+' 套'],['全员预算',+d.budget?fmt(dollar(+d.budget)):'不限'],
+      ...d.fixed.map(x=>['第 '+(x.day+1)+' 天 · '+x.title,x.time+' 起 · '+x.duration+' 分'+(x.estimate!=null?' · '+fmt(dollar(x.estimate)):'' )]),
+      ...(d.station||d.departure?[[d.station||'返程',d.departure?d.departure+' · 提前 '+d.buffer+' 分':'时间待定']]:[])],
+    notes:json.preferences.join(' · ')};
+ }
+ window.plannerScreens=()=>{
+   nativePlanner=true;
+   const titles={form:'AI 旅行规划',edit:'局部修改',confirm:'发送前核对',busy:'正在规划',result:preview?.demo?'本地对比示例':'方案预览',change:'核对修改'};
+   const data={stage,title:titles[stage],step:stage==='confirm'?3:step,model:DS.choices[DS.model()],hasKey:DS.hasKey(),alert:alertText,
+    revision:!!revision,key:stage+':'+(stage==='form'?step:stage==='edit'?revision.index:'')};
+   switch(stage){
+    case 'form':return {...data,draft,ways,interests,categories:category,
+      target:draft.departure?time(T.minutes(draft.departure)-draft.buffer):''};
+    case 'edit':return {...data,...editDetails()};
+    case 'confirm':return {...data,...reviewDetails()};
+    case 'busy':return {...data,elapsed:Math.max(0,Date.now()-seconds),count:draft.planCount};
+    case 'result':case 'change':return {...data,verify:preview.verify||[],tokens:tokens(),...(stage==='result'?comparisons():changed())};
+   }
+ };
+ function setFixed(v){
+   const item={day:+v.day,title:String(v.name||'').trim(),time:v.time,duration:+v.duration,category:v.category};
+   check(item.title&&item.title.length<=60,'请填写安排名称');
+   check(Number.isInteger(item.day)&&item.day>=0&&item.day<draft.dayCount,'请选择旅行日期');
+   check(typeof item.time==='string'&&/^([01]\d|2[0-3]):[0-5]\d$/.test(item.time),'开始时间无效');
+   check(Number.isInteger(item.duration)&&item.duration>=0&&T.minutes(item.time)+item.duration<=1440,'请将跨日安排拆开');
+   check(Object.hasOwn(category,item.category),'费用分类无效');
+   if(v.estimate!==''&&v.estimate!=null){
+     check(/^\d+(\.\d{1,2})?$/.test(v.estimate)&&+v.estimate<=9999999,'请检查金额');
+     item.estimate=+v.estimate;
+   }
+   const i=+v.index;
+   check(i===-1?draft.fixed.length<12:Number.isInteger(i)&&i>=0&&i<draft.fixed.length,'最多添加 12 项固定安排');
+   if(i===-1)draft.fixed.push(item);else draft.fixed[i]=item;
+   draft.fixed.sort((a,b)=>a.day-b.day||a.time.localeCompare(b.time));
+ }
+ function nextStep(){
+   if(step===0){
+     check(draft.origin.trim()&&draft.destination.trim(),'请填写出发地和目的地');
+     check(!draft.budget||(/^\d+(\.\d{1,2})?$/.test(draft.budget)&&+draft.budget<=9999999),'预算请填 0–9999999 元，最多两位小数');
+   }
+   if(step===2)return requestGeneration();
+   step++;alertText='';render();
+ }
+ window.plannerAction=(action,payload={})=>{
+   const [name,arg]=action.replace(/^ps:/,'').split(':'),i=+arg,r=revision,d=draft;
+   if(page!=='ai')return;
+   if(name==='sync'){
+     const key=payload.field,value=String(payload.value??'');
+     if(stage==='edit'&&key==='words')r.words=value.slice(0,500);
+     else if(stage==='form'&&['origin','destination','budget','station','free'].includes(key))
+       d[key]=value.slice(0,key==='free'?500:60);
+     return;
+   }
+   try{
+     if(stage==='form'){
+       if(name==='next')return nextStep();
+       if(name==='previous'&&i>=0&&i<step)step=i;
+       if(name==='swap')[d.origin,d.destination]=[d.destination,d.origin];
+       if(name==='mode'&&ways[i])d.transport=ways[i];
+       if(name==='fixed')setFixed(payload);
+       if(name==='set'){
+         const {field,value}=payload;
+         if(field==='dayCount'&&Number.isInteger(+value)&&+value>=1&&+value<=12){
+           d.dayCount=+value;d.planCount=Math.min(+d.planCount,Math.floor(18/d.dayCount));
+         }
+         if(field==='people'&&Number.isInteger(+value)&&+value>=1&&+value<=20)d.people=+value;
+         if(field==='buffer'&&Number.isInteger(+value)&&+value>=0&&+value<=360)d.buffer=+value;
+         if(field==='start'&&/^\d{4}-\d\d-\d\d$/.test(value)&&plus(value,0)===value)d.start=value;
+         if(field==='departure'&&(!value||/^([01]\d|2[0-3]):[0-5]\d$/.test(value)))d.departure=value;
+       }
+     }else if(stage==='edit'){
+       const days=r.base.plans[r.base.active].days;
+       if(name==='day'&&days[i]){r.index=i;r.ids=PlannerEngine.editable(r.base,i)}
+       if(name==='pick'){
+         const id=days[r.index].items[i]?.id;
+         check(PlannerEngine.editable(r.base,r.index).includes(id),'这段行程受保护');
+         if(r.ids.includes(id))r.ids=r.ids.filter(x=>x!==id);else r.ids.push(id);
+       }
+       if(name==='say'&&suggestions[i])r.words=[r.words,suggestions[i]].filter(Boolean).join('，').slice(0,500);
+       if(name==='review')return requestRevision();
+     }else if(stage==='confirm'&&!revision&&name==='previous'&&i>=0&&i<=2){
+       step=i;alertText='';return present('form');
+     }else if(stage==='result'&&name==='plan'&&preview.trip.plans[i])planView=i;
+     else return;
+     alertText='';render();
+   }catch(err){alertText=err.message;toast(alertText);render()}
+ };
+
  return {enabled,screen,mount,back};
 })();

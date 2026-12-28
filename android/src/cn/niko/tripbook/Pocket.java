@@ -1,0 +1,287 @@
+package cn.niko.tripbook;
+
+import android.app.Activity;
+import android.graphics.*;
+import android.util.*;
+import android.view.*;
+import android.view.inputmethod.InputMethodManager;
+import android.webkit.WebView;
+import android.widget.*;
+import org.json.*;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.concurrent.*;
+import static cn.niko.tripbook.Kit.*;
+
+/** Android owns the screen hierarchy. The offline engine publishes tab-specific view models. */
+final class Pocket {
+    private final Activity ctx;
+    private final Kit k;
+    private final WebView web;
+    private final LinearLayout root;
+    private final FrameLayout body;
+    private final Deck deck;
+    private final LinearLayout bar,nav;
+    private final HashMap<String,Integer> positions=new HashMap<>();
+    private String lastKey="",lastData="";
+    private boolean modal,embedded,dead;
+    private int generation;
+    private final ExecutorService decoder=Executors.newSingleThreadExecutor();
+    private final LruCache<String,Bitmap> cache=new LruCache<String,Bitmap>(20*1024*1024){
+        @Override protected int sizeOf(String key,Bitmap b){return b.getAllocationByteCount();}
+    };
+    private final HashMap<String,ArrayList<ImageView>> pending=new HashMap<>();
+    private JSONObject state;
+
+    Pocket(Activity ctx,FrameLayout frame,WebView w){
+        this.ctx=ctx;web=w;k=new Kit(ctx,this);deck=new Deck(k);
+        root=k.col();root.setBackgroundColor(BG);root.setVisibility(View.GONE);
+        bar=k.row();nav=k.row();body=new FrameLayout(ctx);
+        bar.setPadding(k.dp(9),0,k.dp(9),0);nav.setBackgroundColor(WHITE);nav.setElevation(k.dp(5));
+        root.addView(bar,MATCH,k.dp(54));
+        root.addView(body,new LinearLayout.LayoutParams(MATCH,0,1));
+        root.addView(nav,MATCH,k.dp(63));
+        frame.addView(root,MATCH,MATCH);
+    }
+    private static String quote(String s){return JSONObject.quote(s).replace("\u2028","\\u2028").replace("\u2029","\\u2029");}
+    void command(String action,JSONObject data){
+        if(dead||action==null||action.isEmpty())return;
+        if(action.equals("new")){NewTravel.show(k);return;}
+        if(action.equals("quick")||action.equals("search")||action.startsWith("more:")){
+            deck.menu(action,state);return;
+        }
+        String payload=quote(data!=null?data.toString():"{}");
+        web.evaluateJavascript("window.mobileAction && window.mobileAction("+quote(action)+",JSON.parse("+payload+"))",null);
+    }
+    private void clearKeyboard(){
+        View v=ctx.getCurrentFocus();
+        if(v==null)return;
+        InputMethodManager manager=(InputMethodManager)ctx.getSystemService(Activity.INPUT_METHOD_SERVICE);
+        if(manager!=null)manager.hideSoftInputFromWindow(v.getWindowToken(),0);
+        v.clearFocus();
+    }
+    private View snackbar;
+    private void dismissNotice(){
+        if(snackbar!=null&&snackbar.getParent()!=null)((ViewGroup)snackbar.getParent()).removeView(snackbar);
+        snackbar=null;
+    }
+    void showUndo(String message){
+        dismissNotice();
+        LinearLayout bubble=k.row();k.bg(bubble,INK,15);k.pad(bubble,14,3);bubble.setElevation(k.dp(4));
+        k.flex(bubble,k.text(message,14,WHITE,false));
+        TextView undo=k.text("撤销",14,0xff97c7ff,true);k.pad(undo,12,11);k.touch(undo);
+        undo.setOnClickListener(v->{dismissNotice();k.act("is:undo");});k.add(bubble,undo);
+        FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(MATCH,WRAP,Gravity.BOTTOM);
+        lp.setMargins(k.dp(14),0,k.dp(14),k.dp(72));
+        snackbar=bubble;((FrameLayout)root.getParent()).addView(bubble,lp);
+        bubble.postDelayed(()->{if(snackbar==bubble)dismissNotice();},4000);
+    }
+    void pageStart(){
+        dismissNotice();
+        generation++;pending.clear();lastData="";modal=false;embedded=false;
+        if(web.getTranslationZ()!=0){web.setTranslationZ(0);margins(0,0);}
+        root.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
+    }
+    void close(){dead=true;generation++;pending.clear();cache.evictAll();decoder.shutdownNow();}
+    private void margins(int top,int bottom){
+        FrameLayout.LayoutParams lp=(FrameLayout.LayoutParams)web.getLayoutParams();
+        if(lp.topMargin!=k.dp(top)||lp.bottomMargin!=k.dp(bottom)){
+            lp.topMargin=k.dp(top);lp.bottomMargin=k.dp(bottom);web.setLayoutParams(lp);
+        }
+    }
+    private void fallback(){
+        root.setVisibility(View.GONE);margins(0,0);web.setTranslationZ(0);
+        web.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
+        web.evaluateJavascript("document.documentElement.classList.remove('tbMobile','tbActive')",null);
+        lastData="";
+    }
+    void render(String value){
+        if(dead)return;
+        try{
+            JSONObject snap=new JSONObject(value);
+            String page=snap.getString("name");
+            if("fallback".equals(page)){fallback();return;}
+            String key=snap.getString("key");
+            boolean changed=!lastKey.equals(key);
+            JSONObject d=snap.getJSONObject("data");
+            boolean webPage=snap.optBoolean("web"),dialog=snap.optBoolean("modal");
+            String serialized=d.toString();
+            boolean rebuild=changed||!lastData.equals(serialized);
+            if(changed||dialog)dismissNotice();
+            if(changed||(!dialog&&modal)||webPage!=embedded)clearKeyboard();
+            root.setVisibility(View.VISIBLE);
+            if(rebuild){
+                if(body.getChildCount()>0&&!lastKey.isEmpty())positions.put(lastKey,body.getChildAt(0).getScrollY());
+                bar.removeAllViews();nav.removeAllViews();body.removeAllViews();
+                state=d;lastKey=key;lastData=serialized;
+                header(page,d);embedded=webPage;navigation(page,d);
+                if(!webPage){
+                    View content;
+                    if(page.equals("islandReturn"))content=IslandReturn.build(k,d.getJSONObject("detail"));
+                    else if(page.equals("islandBudget"))content=IslandLedger.build(k,d.getJSONObject("detail"));
+                    else if(page.equals("islandChecklist"))content=IslandChecklist.build(k,d.getJSONObject("detail"));
+                    else if(page.startsWith("island"))content=IslandScreens.build(k,page,d);
+                    else if(page.equals("ai"))content=PlannerScreens.build(k,page,d);
+                    else if(page.equals("home")||page.equals("totals")||page.equals("files"))content=deck.build(page,d);
+                    else content=TripScreens.build(k,page,d);
+                    ScrollView scroll=new ScrollView(ctx);
+                    scroll.setVerticalScrollBarEnabled(false);scroll.setOverScrollMode(View.OVER_SCROLL_IF_CONTENT_SCROLLS);
+                    scroll.setClipToPadding(false);scroll.setFillViewport(true);
+                    LinearLayout inner=k.col();inner.setPadding(k.dp(16),k.dp(7),k.dp(16),k.dp(25));
+                    k.add(inner,content);scroll.addView(inner,MATCH,WRAP);
+                    body.addView(scroll,MATCH,MATCH);
+                    int offset=changed&&(!page.equals("home")&&!page.equals("totals")&&!page.equals("files"))?0:positions.getOrDefault(key,0);
+                    if(offset>0)scroll.post(()->scroll.scrollTo(0,offset));
+                    if(changed){
+                        scroll.setAlpha(.55f);scroll.setTranslationY(k.dp(7));
+                        scroll.animate().alpha(1).translationY(0).setDuration(175).start();
+                    }
+                }
+            }
+            margins(webPage?54:0,webPage&&nav.getVisibility()==View.VISIBLE?63:0);
+            boolean front=dialog||webPage;
+            web.setTranslationZ(front?k.dp(12):0);
+            web.setImportantForAccessibility(front?View.IMPORTANT_FOR_ACCESSIBILITY_AUTO:View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+            root.setImportantForAccessibility(dialog?View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS:View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
+            if(front&&!modal&&dialog)web.requestFocus();
+            embedded=webPage;modal=dialog;
+        }catch(Exception e){
+            Log.e("Tripbook","Cannot create native view: "+e.getClass().getSimpleName());
+            fallback();
+        }
+    }
+    private void tool(String name,String title,String action){k.add(bar,k.tool(name,title,action));}
+    private void header(String page,JSONObject d){
+        String title=d.optString("title");
+        boolean main=page.equals("home")||page.equals("totals")||page.equals("files");
+        boolean sea=page.startsWith("island");
+        if(main){
+            k.gap(bar,8);
+            if(page.equals("home")){
+                ImageView logo=k.icon("sunrise",27,BLUE);
+                bar.addView(logo,k.dp(27),k.dp(27));k.gap(bar,8);title=d.optBoolean("archive")?"已归档":"旅行手记";
+            }else title=page.equals("files")?"我的":"旅行总账";
+        }else{
+            tool("back","返回","sysBack");
+            if(sea){
+                switch(page){
+                    case "island":title="汕头 · 南澳岛";break;
+                    case "islandDay":title="第 "+d.optInt("day")+" 天  ·  "+(d.optBoolean("compact")?"编排行程":"方案 "+d.optString("active"));break;
+                    case "islandBudget":title=d.optBoolean("advanced")?"账本设置":"旅行账本";break;
+                    case "islandReturn":title=d.optBoolean("advanced")?"返程编排":"返程安排";break;
+                    default:title="出行清单";
+                }
+            }else if("ledger".equals(page))title="旅行账本";
+            else if("checks".equals(page))title="出行清单";
+            else if("day".equals(page))title="每日行程";
+        }
+        k.flex(bar,k.one(title,main?22:18,INK,true));
+        switch(page){
+            case "home":
+                tool("search","搜索旅行","search");
+                tool(d.optBoolean("archive")?"trips":"archive",d.optBoolean("archive")?"返回旅行库":"已归档",d.optBoolean("archive")?"active":"archived");
+                break;
+            case "totals":tool("search","查找旅行账本","search");break;
+            case "files":tool("info","关于旅行手记","about");break;
+            case "ai":if(!d.optString("stage").equals("busy"))tool("settings","DeepSeek 设置","aiSetup");break;
+            case "overview":tool("export","导出攻略","export:"+d.optString("id"));tool("edit","编辑旅行","editTrip:"+d.optString("id"));break;
+            case "day":tool("settings","当天设置","daySetup");tool("add","新增行程","add");break;
+            case "ledger":tool("export","导出明细","billCSV");tool("add","记一笔","bill");break;
+            case "checks":tool("add","加一项","ckAdd");break;
+            case "islandDay":tool(d.optBoolean("compact")?"book":"edit","切换编排模式","is:view");tool("add","增加安排","is:add");break;
+            case "islandBudget":tool("export","导出账本 CSV","il:csv");tool("list","清单","is:check");break;
+            case "islandChecklist":tool("export","备份与恢复","is:backup");break;
+            case "island":tool("list","出行清单","is:check");tool("export","备份与导出","is:backup");break;
+            default:if(sea){tool("list","清单","is:check");tool("export","备份与导出","is:backup");}
+        }
+    }
+    private void navigation(String page,JSONObject d){
+        nav.setVisibility(View.VISIBLE);
+        if(page.startsWith("island")){
+            int day=d.optInt("day");
+            tab("home","总览","is:top",page.equals("island"));
+            tab("sunrise","第一天","is:day1",day==1);
+            tab("compass","第二天","is:day2",day==2);
+            tab("train","返程","is:return",page.equals("islandReturn"));
+            tab("wallet","账本","is:budget",page.equals("islandBudget"));return;
+        }
+        if(page.equals("ai")&&(!d.optString("stage").equals("form")||d.optInt("step")!=0)){
+            nav.setVisibility(View.GONE);return;
+        }
+        if(page.equals("home")||page.equals("totals")||page.equals("files")||page.equals("ai")){
+            tab("trips","旅行","home",page.equals("home"));
+            tab("spark","AI 规划","ai",page.equals("ai"));
+            FrameLayout box=new FrameLayout(ctx);
+            ImageView add=k.icon("add",27,WHITE);k.bg(add,BLUE,16);k.pad(add,9);add.setElevation(k.dp(3));
+            box.addView(add,new FrameLayout.LayoutParams(k.dp(44),k.dp(44),Gravity.CENTER));
+            box.setContentDescription("添加旅行");k.tap(box,"quick");
+            nav.addView(box,new LinearLayout.LayoutParams(0,MATCH,1));
+            tab("wallet","总账","totals",page.equals("totals"));
+            tab("person","我的","files",page.equals("files"));
+        }else{
+            tab("home","总览","overview",page.equals("overview"));
+            tab("calendar","日程","day",page.equals("day"));
+            tab("wallet","账本","ledger",page.equals("ledger"));
+            tab("list","清单","checks",page.equals("checks"));
+        }
+    }
+    private void tab(String icon,String label,String act,boolean selected){
+        LinearLayout item=k.col();item.setGravity(Gravity.CENTER);
+        int c=selected?BLUE:MUTED;
+        item.addView(k.icon(icon,23,c),k.dp(23),k.dp(23));k.gap(item,3);
+        TextView text=k.text(label,11,c,selected);text.setGravity(Gravity.CENTER);k.add(item,text);
+        item.setSelected(selected);item.setContentDescription(label);
+        if(selected&&!embedded){
+            k.touch(item);item.setOnClickListener(v->{
+                View child=body.getChildAt(0);
+                if(child instanceof ScrollView)((ScrollView)child).smoothScrollTo(0,0);
+            });
+        }else k.tap(item,act);
+        nav.addView(item,new LinearLayout.LayoutParams(0,MATCH,1));
+    }
+    void image(ImageView target,String id){
+        if(id==null||id.isEmpty())return;
+        boolean custom=id.startsWith("cover:")||id.startsWith("item:");
+        String key=custom?id+"@"+(state==null?"":state.optString("id")+":"+state.optString("modified")):id;
+        if(id.startsWith("cover:")&&state!=null&&state.has("rows")){
+            JSONArray rows=state.optJSONArray("rows");
+            for(int i=0;i<rows.length();i++){
+                JSONObject t=rows.optJSONObject(i);
+                if(id.equals("cover:"+t.optString("id"))){key=id+"@"+t.optString("modified");break;}
+            }
+        }
+        Bitmap cached=cache.get(key);
+        if(cached!=null){target.setImageBitmap(cached);return;}
+        if(pending.containsKey(key)){pending.get(key).add(target);return;}
+        ArrayList<ImageView> waiting=new ArrayList<>();waiting.add(target);pending.put(key,waiting);
+        final String ref=key;int token=generation;
+        web.evaluateJavascript("window.mobilePhoto&&window.mobilePhoto("+quote(id)+")",res->{
+            if(dead||generation!=token)return;
+            decoder.execute(()->{
+                Bitmap photo=decode(res);
+                ctx.runOnUiThread(()->{
+                    if(dead||token!=generation)return;
+                    pending.remove(ref);
+                    if(photo==null)return;
+                    cache.put(ref,photo);
+                    for(ImageView v:waiting)v.setImageBitmap(photo);
+                });
+            });
+        });
+    }
+    private static Bitmap decode(String json){
+        try{
+            if(json==null||json.length()>21000000)return null;
+            Object raw=new JSONTokener(json).nextValue();
+            if(!(raw instanceof String)||!((String)raw).startsWith("data:image/"))return null;
+            String str=(String)raw;
+            byte[] bytes=Base64.decode(str.substring(str.indexOf(',')+1),Base64.DEFAULT);
+            BitmapFactory.Options op=new BitmapFactory.Options();op.inJustDecodeBounds=true;
+            BitmapFactory.decodeByteArray(bytes,0,bytes.length,op);
+            if(op.outWidth<1||op.outHeight<1)return null;
+            op.inJustDecodeBounds=false;op.inSampleSize=1;
+            while(Math.max(op.outWidth,op.outHeight)/op.inSampleSize>1500)op.inSampleSize*=2;
+            return BitmapFactory.decodeByteArray(bytes,0,bytes.length,op);
+        }catch(Exception e){return null;}
+    }
+}

@@ -54,6 +54,7 @@ const allTrips=new Map();
 const portfolio=()=>[...allTrips.values()].sort((a,b)=>b.modified-a.modified);
 const split=()=>portfolio().filter(t=>t.archived===archive);
 function toast(label){
+ if(N?.notice&&!sheet.open){N.notice(String(label));return}
  const pop=$('toast');pop.textContent=label;pop.hidden=false;clearTimeout(notifier);notifier=setTimeout(()=>pop.hidden=true,3100);
 }
 function fail(error){
@@ -99,6 +100,7 @@ function go(where,reset=true){
  hide();page=where;render();if(reset)window.scrollTo(0,0);
 }
 function render(){
+ window.syncApp?.();
  if(page==='ai'){ui.innerHTML=AI.screen();AI.mount();return}
  const screen={home:homePage,overview:overviewPage,day:dayPage,ledger:ledgerPage,totals:totalsPage,files:filesPage,checks:checkPage};
  const base=['home','totals','files'].includes(page);
