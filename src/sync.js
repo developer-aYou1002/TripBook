@@ -124,6 +124,26 @@
    }
    return ids.map((key,i)=>merge(b.get(key),l.get(key),r.get(key),[...path,i]));
  }
+ // Daily arrays alone cannot distinguish a move to another day from a
+ // deletion. Check identities across the entire plan before merging each day.
+ function checkMoves(b,l,r,path){
+   const positions=days=>new Map(days.flatMap((d,i)=>d.items.map(a=>[a.id,i])));
+   const L=positions(l),R=positions(r);
+   const describe=i=>i===undefined?undefined:'移至第 '+(i+1)+' 天';
+   b.forEach((d,i)=>d.items.forEach((a,j)=>{
+     const x=L.get(a.id),y=R.get(a.id);
+     if(x!==i&&y!==i&&x!==y)conflict([...path,'days',i,'items',j],describe(x),describe(y));
+   }));
+ }
+ // On the island, the active leg duration lives in edits, separately from
+ // the selected mode. Never transfer an offline bus time to a taxi or bike.
+ function checkLegs(b,l,r,path){
+   for(const id of new Set([...Object.keys(l.legs),...Object.keys(r.legs),...Object.keys(b.legs)])){
+     const mode=s=>s.legs[id]?.mode,minutes=s=>s.edits[id]?.duration;
+     if(mode(l)!==mode(r)&&(mode(l)!==mode(b)&&minutes(r)!==minutes(b)||
+        mode(r)!==mode(b)&&minutes(l)!==minutes(b)))conflict([...path,'legs','duration']);
+   }
+ }
  function merge(b,l,r,path=[]){
    if(same(l,r)||same(b,r))return l;
    if(same(b,l))return r;
@@ -134,6 +154,8 @@
      // different day if the other device shortened the schedule.
      if(b.days&&(l.days.length<b.days.length&&!same(r.entries,b.entries)||
         r.days.length<b.days.length&&!same(l.entries,b.entries)))conflict([...path,'days']);
+     if(b.days)checkMoves(b.days,l.days,r.days,path);
+     if(path.at(-1)==='schedule')checkLegs(b,l,r,path);
      const result={};
      for(const k of new Set([...Object.keys(b),...Object.keys(l),...Object.keys(r)])){
        const get=x=>Object.hasOwn(x,k)?x[k]:undefined;
@@ -175,12 +197,18 @@
      if(old.undo)t.undo=old.undo;
      return true;
    }
+   // Copied plans reuse their source's item IDs. After a deletion, moving
+   // photos by array index alone can attach them to another plan's copy.
    const matching=(p,i)=>{
-     if(t.plans[i]?.title===p.title)return i;
      const hits=t.plans.map((x,j)=>x.title===p.title?j:-1).filter(j=>j>=0);
-     return hits.length===1?hits[0]:i;
+     if(hits.length===1&&old.plans.filter(x=>x.title===p.title).length===1)return hits[0];
+     if(t.plans.length!==old.plans.length)return -1;
+     const title=t.plans[i].title;
+     if(title===p.title||!hits.length&&!old.plans.some(x=>x.title===title))return i;
+     return -1;
    };
-   t.active=Math.min(matching(old.plans[old.active],old.active),t.plans.length-1);
+   const selected=matching(old.plans[old.active],old.active);
+   t.active=selected<0?Math.min(old.active,t.plans.length-1):selected;
    let complete=true;
    old.plans.forEach((p,i)=>{
      const next=t.plans[matching(p,i)];
@@ -200,7 +228,7 @@
    try{
      const candidate=merge(base,local,remote);
      const out=decoded(encode(candidate));
-     if(!restoreLocal(normalize(out),old))throw new Conflict('同行人删除了含本机照片的行程，请先保留副本');
+     if(!restoreLocal(normalize(out),old))throw new Conflict('同行人的修改会影响本机照片，请先保留副本');
      result.status=same(local,remote)?'same':same(out,remote)?'pull':same(out,local)?'push':'merge';
      result.summary={same:'双方内容一致',pull:'同行人的更新可接收',push:'本机修改待上传',merge:'双方改动可合并'}[result.status];
      result.merged=encode(out);

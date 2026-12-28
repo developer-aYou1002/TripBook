@@ -132,7 +132,35 @@ async function test(){
    }));
    await update(guest,id,{plans:parse(reorders[0]).plans});
    assert.equal((await plan(guest,id,a.merged,reorders[1])).status,'conflict');
-   console.log('OK · delete/edit, same-field and order conflicts, archived pre-sync copy');
+   const moved=changed(a.merged,t=>{
+     const [first,second]=t.plans[0].days;
+     second.items.push(first.items.shift());
+   });
+   const deleted=changed(a.merged,t=>t.plans[0].days[0].items.shift());
+   for(const [local,remote] of [[deleted,moved],[moved,deleted]]){
+     await update(guest,id,{plans:parse(local).plans});
+     const result=await plan(guest,id,a.merged,remote);
+     assert.equal(result.status,'conflict');assert.equal(result.merged,'');
+     assert.match(result.summary,/移至第 2 天/);assert.match(result.summary,/已删除/);
+   }
+   const movedWithBill=await plan(guest,id,a.merged,edit);
+   assert.equal(movedWithBill.status,'merge');
+   assert.equal(parse(movedWithBill.merged).plans[0].entries[0].amount,1.99);
+   assert.equal(parse(movedWithBill.merged).plans[0].days[1].items.at(-1).id,'sun-train');
+   // Copying a plan retains item IDs. A local-only photo added afterwards
+   // belongs to the original, even when its copy moves to the same index.
+   const copied=changed(base,t=>t.plans[1]={...t.plans[0],title:'备选路线'});
+   const copyId=(await join(guest,copied)).id;
+   const photoTrip=parse(copied);
+   photoTrip.plans[0].days[0].items[0].photo='data:image/jpeg;base64,QUJD';
+   await update(guest,copyId,{plans:photoTrip.plans});
+   const removed=changed(copied,t=>t.plans.shift());
+   assert.equal((await plan(guest,copyId,copied,removed)).status,'conflict');
+   await assert.rejects(()=>apply(guest,copyId,copied,removed));
+   await apply(guest,copyId,copied,removed,true);
+   assert.equal((await saved(guest,copyId)).plans[0].days[0].items[0].photo,'');
+   assert.ok(await guest.evaluate(()=>[...allTrips.values()].some(t=>t.archived&&t.plans?.[0].days[0].items[0].photo)));
+   console.log('OK · delete/edit, cross-day move/delete, same-field and order conflicts, archived pre-sync copy');
 
    const sea=await snapshot(p,'nanao');
    const partner=(await join(guest,sea)).id;
@@ -161,6 +189,13 @@ async function test(){
    assert.equal(await p.evaluate(()=>window.advancedSchedule('island1').steps[1].title),'亲水');
    await apply(p,'nanao',island,sea);
    assert.equal(await snapshot(p,'nanao'),sea);
+   const taxi=changed(sea,t=>t.data.A.schedule.legs['island1-1']={mode:'taxi',minutes:{}});
+   const busTime=changed(sea,t=>t.data.A.schedule.edits['island1-1']={duration:158});
+   const otherTime=changed(sea,t=>t.data.A.schedule.edits['island1-3']={duration:134});
+   await apply(p,'nanao',sea,taxi);
+   assert.equal((await plan(p,'nanao',sea,busTime)).status,'conflict');
+   assert.equal((await plan(p,'nanao',sea,otherTime)).status,'merge');
+   await apply(p,'nanao',taxi,sea);
    const dinner=changed(sea,t=>{t.data.A.entries.push(seaBill('owner',856));t.data.A.checks.push('ticket1')});
    await apply(p,'nanao',sea,dinner);
    assert.equal(await p.evaluate(()=>model.active),'A');
