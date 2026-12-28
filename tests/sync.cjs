@@ -1,0 +1,187 @@
+// node build.mjs && node tests/sync.cjs
+// Exercise both packaged WebViews offline. Each tab owns its own independent
+// mock SQLite store, including across navigation into the island editor.
+const {start}=require('./browser.cjs');
+const assert=require('node:assert/strict');
+const path=require('node:path');
+const url='https://appassets.androidplatform.net/';
+const json=JSON.stringify,parse=JSON.parse;
+const changed=(s,f)=>{const v=parse(s);f(v);return json(v)};
+const snapshot=(p,id)=>p.evaluate(id=>tripSync.snapshot(id),id);
+const plan=async(p,...args)=>parse(await p.evaluate(args=>tripSync.plan(...args),args));
+const apply=async(p,...args)=>parse(await p.evaluate(args=>tripSync.apply(...args),args));
+const join=(p,wire)=>apply(p,'','',wire);
+const saved=(p,id)=>p.evaluate(id=>JSON.parse(Native.read('tb_'+id)),id);
+const update=(p,id,change)=>p.evaluate(({id,change})=>{
+  const next=normalize(allTrips.get(id));
+  Object.assign(next,change);
+  put(normalize(next));
+},{id,change});
+const bill=(id,amount)=>({id,item:'',title:'午饭',category:'food',amount,day:0,payer:0,memo:'一起吃'});
+const seaBill=(id,amount)=>({id,item:'extra-food',amount,payer:'me',day:'01-01',memo:'午餐'});
+
+async function test(){
+ const {p,browser,c,errors}=await start(390,'chrome','about:blank');
+ try{
+   const guest=await c.newPage();
+   guest.on('pageerror',e=>errors.push(e.message));
+   await c.route('**/*',route=>{
+     const u=new URL(route.request().url()),name=u.pathname.slice(1);
+     if(u.origin+'/'===url&&['index.html','nanao.html'].includes(name))
+       return route.fulfill({path:path.join(__dirname,'../android/assets',name),contentType:'text/html; charset=utf-8'});
+     return route.abort();
+   });
+   await c.addInitScript(()=>{
+     window.Native={
+       keys:()=>JSON.stringify(Object.keys(sessionStorage)),read:k=>sessionStorage.getItem(k),
+       write:(k,v)=>{sessionStorage.setItem(k,v);return true},remove:k=>{sessionStorage.removeItem(k);return true},
+       mobile:s=>{window.screenState=JSON.parse(s)},backupFailed:()=>false
+     };
+     localStorage.removeItem('seeded');
+   });
+   await p.goto(url+'index.html');
+   await guest.goto(url+'index.html');
+   assert.deepEqual(errors,[]);
+   assert.equal(await p.evaluate(()=>tripSync.safe('')),true);
+   await p.evaluate(()=>{
+     const t=normalize({...sample.trip,id:'first',archived:true,active:1,cover:'data:image/jpeg;base64,QUJD'});
+     t.hidden='LOCAL_ONLY';t.plans[0].days[0].items[1].photo='data:image/jpeg;base64,REVG';
+     put(t);
+   });
+   const base=await snapshot(p,'first');
+   assert.doesNotMatch(base,/LOCAL_ONLY|first|photo|cover|archived|base64|active/);
+   assert.equal(parse(base).id,'shared');assert.equal(parse(base).modified,0);
+   const {id,snapshot:second}=await join(guest,base);
+   assert.notEqual(id,'first');assert.equal(second,base);
+   assert.equal((await saved(guest,id)).cover,'');
+   const initial=await plan(p,'first',base,base);
+   assert.equal(initial.status,'same');assert.equal(initial.local,initial.merged);
+   for(const malformed of ['{"__proto__":{}}','null','{}','[]','not json',
+     changed(base,x=>x.apiKey='must-reject'),changed(base,x=>x.cover='data:image/jpeg;base64,REVG'),
+     changed(base,x=>x.title='invalid\ud800'),
+     changed(base,x=>x.plans[0].entries=[{...bill('bad',5),item:'dangling'}]),
+     changed(base,x=>x.plans[0].entries=[bill('collision',1),bill('collision',2)]),
+     changed(base,x=>x.plans[0].days[0].items[0].duration=-1)]){
+     await assert.rejects(()=>join(guest,malformed));
+     await assert.rejects(()=>plan(guest,id,base,malformed));
+   }
+   assert.equal(await guest.evaluate(()=>allTrips.size),2);
+   console.log('OK · minimal payload, fresh IDs, strict rejection of invalid remote data');
+
+   const left=changed(base,t=>{
+     t.plans[0].entries.push(bill('local',12.35));t.plans[0].days[0].items[0].note='从北口进站';
+   });
+   const right=changed(base,t=>{
+     t.plans[0].entries.push(bill('guest',7.02));t.plans[0].days[0].items[0].duration=55;
+     t.plans[1].checks[0].done=true;
+   });
+   await update(p,'first',{plans:parse(left).plans.map((row,i)=>{
+     if(i===0)row.days[0].items[1].photo='data:image/jpeg;base64,REVG';
+     return row;
+   })});
+   await update(guest,id,{plans:parse(right).plans});
+   const a=await plan(p,'first',base,right),b=await plan(guest,id,base,left);
+   assert.equal(a.status,'merge');assert.equal(a.merged,b.merged);
+   const t=parse(a.merged);
+   assert.equal(t.plans[0].days[0].items[0].duration,55);
+   assert.equal(t.plans[0].days[0].items[0].note,'从北口进站');
+   assert.equal(t.plans[1].checks[0].done,true);
+   assert.deepEqual(t.plans[0].entries.map(e=>e.amount),[7.02,12.35]);
+   await assert.rejects(()=>apply(p,'first',base,a.merged));
+   assert.equal(await snapshot(p,'first'),left);
+   await apply(p,'first',left,a.merged);
+   const original=await saved(p,'first');
+   assert.equal(original.active,1);assert.equal(original.archived,true);
+   assert.equal(original.cover,'data:image/jpeg;base64,QUJD');
+   assert.equal(original.plans[0].days[0].items[1].photo,'data:image/jpeg;base64,REVG');
+   assert.equal((await plan(guest,id,right,a.merged)).status,'pull');
+   assert.equal((await plan(guest,id,base,base)).status,'push');
+   await guest.evaluate(id=>{goTrip(id);actions.editTrip(id)},id);
+   assert.equal(await guest.evaluate(()=>tripSync.safe()),false);
+   await assert.rejects(()=>apply(guest,id,right,a.merged));
+   await guest.evaluate(()=>{actions.close();mutate(p=>p.days[0].start='07:15')});
+   await assert.rejects(()=>apply(guest,id,right,a.merged));
+   await guest.evaluate(()=>actions.undo());
+   await apply(guest,id,right,a.merged);
+   assert.deepEqual(await guest.evaluate(()=>[undo.length,redo.length,current.plans[0].entries.length]),[0,0,2]);
+   assert.equal(await snapshot(guest,id),await snapshot(p,'first'));
+   console.log('OK · independent concurrent bills, fields, local photos, edits in flight and stale writes');
+
+   const edit=changed(a.merged,t=>t.plans[0].entries[0].amount=1.99);
+   await update(guest,id,{plans:parse(edit).plans});
+   const del=changed(a.merged,t=>t.plans[0].entries.shift());
+   const edit2=changed(a.merged,t=>t.plans[0].entries[0].amount=2.99);
+   for(const remote of [del,edit2]){
+     const conflict=await plan(guest,id,a.merged,remote);
+     assert.equal(conflict.status,'conflict');assert.equal(conflict.merged,'');
+     assert.match(conflict.summary,/账本/);
+   }
+   await apply(guest,id,edit,del,true);
+   assert.equal(await guest.evaluate(()=>[...allTrips.values()].find(t=>t.archived).plans[0].entries[0].amount),1.99);
+   const peer=await apply(guest,'','',edit2,true);
+   const archived=await saved(guest,peer.id);
+   assert.equal(archived.archived,true);
+   assert.match(archived.title,/同行人副本/);
+   assert.equal(archived.plans[0].entries[0].amount,2.99);
+   assert.equal(await snapshot(guest,id),del);
+   const noPhoto=changed(a.merged,t=>t.plans[0].days[0].items.splice(1,1));
+   assert.equal((await plan(p,'first',a.merged,noPhoto)).status,'conflict');
+   await assert.rejects(()=>apply(p,'first',a.merged,noPhoto));
+   const reorders=[1,2].map(n=>changed(a.merged,t=>{
+     const items=t.plans[0].days[0].items;items.unshift(...items.splice(n,1));
+   }));
+   await update(guest,id,{plans:parse(reorders[0]).plans});
+   assert.equal((await plan(guest,id,a.merged,reorders[1])).status,'conflict');
+   console.log('OK · delete/edit, same-field and order conflicts, archived pre-sync copy');
+
+   const sea=await snapshot(p,'nanao');
+   const partner=(await join(guest,sea)).id;
+   const island=changed(sea,t=>{
+     const s=t.data.A.schedule;
+     s.custom['custom-sun']={group:'island1',title:'亲水',note:'别下海',duration:45,custom:true};
+     s.order.island1=['island1-0','custom-sun','island1-1'];
+   });
+   const dirty=changed(sea,t=>t.data.A.secret='LOCAL_ONLY');
+   await assert.rejects(()=>join(guest,dirty));
+   await p.evaluate(t=>{
+     const model=JSON.parse(t).data;
+     model.active='A';model.A.secret='LOCAL_ONLY';
+     model.B.schedule.custom['custom-lost']={group:'day1',title:'LOCAL_ONLY',note:'',duration:25,custom:true};
+     const old=allTrips.get('nanao');
+     put(normalize({...old,data:model,undo:JSON.parse(t).data}));
+   },sea);
+   assert.equal(await snapshot(p,'nanao'),sea);
+   await p.goto(url+'nanao.html?id=nanao&tab=budget');
+   await guest.goto(url+'nanao.html?id='+partner+'&tab=budget');
+   assert.deepEqual(errors,[]);
+   assert.equal(await p.evaluate(()=>tripSync.safe('other')),false);
+   assert.equal(await p.evaluate(()=>tripSync.safe('nanao')),true);
+   assert.equal(await snapshot(p,'nanao'),sea);
+   await apply(p,'nanao',sea,island);
+   assert.equal(await p.evaluate(()=>window.advancedSchedule('island1').steps[1].title),'亲水');
+   await apply(p,'nanao',island,sea);
+   assert.equal(await snapshot(p,'nanao'),sea);
+   const dinner=changed(sea,t=>{t.data.A.entries.push(seaBill('owner',856));t.data.A.checks.push('ticket1')});
+   await apply(p,'nanao',sea,dinner);
+   assert.equal(await p.evaluate(()=>model.active),'A');
+   assert.equal(await p.evaluate(()=>window.nativeLedger().count),1);
+   assert.equal(await snapshot(p,'nanao'),dinner);
+   // An edit immediately after a pull must still write to the actual store.
+   await p.evaluate(()=>{state().entries.push({id:'tea',amount:1500,item:'extra-food',day:'01-01',payer:'both',memo:'茶'});persist()});
+   assert.equal((await saved(p,'nanao')).data.A.entries.length,2);
+   const third=changed(sea,t=>{t.data.A.entries.push(seaBill('partner',123));t.data.A.checks.push('stay');t.data.B.train='19:58'});
+   const seaResult=await plan(p,'nanao',sea,third);
+   assert.equal(seaResult.status,'merge');
+   assert.equal(parse(seaResult.merged).data.A.entries.length,3);
+   assert.deepEqual(parse(seaResult.merged).data.A.checks,['stay','ticket1']);
+   await apply(p,'nanao',seaResult.local,seaResult.merged);
+   await apply(guest,partner,sea,seaResult.merged);
+   assert.equal(await guest.evaluate(()=>model.B.train),'19:58');
+   await p.goto(url+'index.html');
+   assert.equal(await snapshot(p,'nanao'),seaResult.merged);
+   assert.equal((await saved(p,'nanao')).undo.active,'B');
+   assert.deepEqual(errors,[]);
+   console.log('OK · island both plans, foreground refresh, independent local tab, persisted follow-up edit and library re-entry');
+ }finally{await browser.close()}
+}
+test().catch(e=>{console.error(e);process.exitCode=1});
