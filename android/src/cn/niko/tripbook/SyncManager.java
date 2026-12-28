@@ -18,7 +18,6 @@ final class SyncManager {
     private final Handler main=new Handler(Looper.getMainLooper());
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private final Map<String,String> notices=new ConcurrentHashMap<>();
-    private final Set<String> blocked=new HashSet<>(); // worker thread only
     private boolean polling;
     private volatile boolean active,closed;
     SyncPanel panel;
@@ -34,7 +33,7 @@ final class SyncManager {
                     for(JSONObject item:links.list()){
                         String uid=item.getString("uid");
                         if(!active||closed)break;
-                        if(!item.optBoolean("valid")||!item.optBoolean("auto")||blocked.contains(uid)
+                        if(!item.optBoolean("valid")||!item.optBoolean("auto")
                             ||(island!=null&&!island.equals(item.optString("id"))))continue;
                         try{
                             String outcome=sync(uid,true,null,false);
@@ -44,7 +43,6 @@ final class SyncManager {
                             String before=notices.put(uid,reason(e));
                             if(e instanceof SyncSession.Conflict || (e instanceof SyncTransport.Failure &&
                                     ((SyncTransport.Failure)e).status==401)) {
-                                blocked.add(uid);
                                 tell("「"+item.optString("title")+"」同步已暂停，请到「我的 → 同行同步」处理。");
                             }else if(before==null||!before.equals(reason(e)))tell("同步未完成，保留本机修改，稍后自动重试。");
                         }
@@ -125,9 +123,17 @@ final class SyncManager {
         if(resolution!=null){
             s.resolve(resolution,useLocal);
             result="已同步所选版本，另一版已存入已归档旅行。";
-        }else result=s.sync();
+        }else{
+            try{result=s.sync();}
+            catch(SyncSession.Conflict conflict){links.hold(uid,false);throw conflict;}
+            catch(SyncTransport.Failure failure){
+                if(failure.status==401)links.hold(uid,true);
+                throw failure;
+            }
+        }
         if(initial!=state.getLong("revision"))links.save(state,false);
-        notices.remove(uid);blocked.remove(uid);
+        if(state.optBoolean("conflict"))links.resumeAfterResolution(uid);
+        notices.remove(uid);
         return result;
     }
     JSONObject manage(JSONObject m,String action,String id)throws Exception{

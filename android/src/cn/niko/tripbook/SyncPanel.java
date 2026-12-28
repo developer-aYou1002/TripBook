@@ -110,7 +110,7 @@ final class SyncPanel {
             linked.clear();byId.clear();
             LinearLayout intro=k.card();
             k.add(intro,k.text(list.isEmpty()?"只保存在这台手机":"与同行人一起规划",19,INK,true));
-            note(intro,list.isEmpty()?"有服务器后，选一趟旅行共享。同行人输入地址和一次性邀请码就能加入。":"各趟旅行独立授权。自动同步约每 10 秒检查一次，编辑中和退到后台时暂停。");
+            note(intro,list.isEmpty()?"有服务器后，选一趟旅行共享。同行人输入地址和一次性邀请码就能加入。":"退出此面板后，前台约每 10 秒自动同步。编辑中和退到后台时暂停。");
             line(intro,button("发起共享",true,()->form(true)),button("凭码加入",false,()->form(false)));
             k.add(body,intro);
             for(JSONObject m:list){
@@ -128,21 +128,26 @@ final class SyncPanel {
         LinearLayout c=k.card();k.add(body,c,11);
         k.add(c,k.text(m.optString("title"),17,INK,true));
         note(c,(owner?"发起人":"同行人")+" · "+m.optString("device")+"\n"+m.optString("origin"));
-        if(valid){
+        boolean revoked=m.optBoolean("revoked");
+        if(revoked)note(c,"该设备已失去授权。本机数据仍保留，请仅本机解绑后使用新邀请码加入。");
+        else if(valid){
             long time=m.optLong("time");
             String date=new SimpleDateFormat("MM-dd HH:mm",Locale.CHINA).format(new Date(time));
-            note(c,"最近对齐版本  "+m.optLong("revision")+"  ·  "+date);
+            note(c,"最近同步版本  "+m.optLong("revision")+"  ·  "+date);
             String issue=sync.notice(uid);
+            if(m.optBoolean("conflict"))issue="双方修改有冲突，自动同步已暂停。";
             if(issue!=null)k.add(c,k.text(issue,13,RED,true),8);
-            line(c,button("立即同步",true,()->runSync(uid,null,false)),button(auto?"暂停自动同步":"启用自动同步",false,()->
+            if(m.optBoolean("conflict"))k.add(c,button("查看并处理冲突",true,()->runSync(uid,null,false)),10);
+            else line(c,button("立即同步",true,()->runSync(uid,null,false)),button(auto?"暂停自动同步":"启用自动同步",false,()->
                 task("保存同步偏好…",()->{sync.links.setAuto(uid,!auto);return true;},ok->home(auto?"已暂停，仍可手动同步。":"已开启前台自动同步。"))));
         }else note(c,"原旅行已删除或本机已恢复备份，自动同步已停用。可以先结束旧共享，再重新关联。");
-        if(owner){
+        if(owner&&!revoked){
             if(valid)line(c,button("生成邀请码",false,()->invite(m)),button("管理设备",false,()->devices(m)));
             else k.add(c,button("管理设备",false,()->devices(m)),10);
         }
         TextView end=button(owner?"结束共享":"退出共享",false,()->leave(m,false));end.setTextColor(RED);k.bg(end,WHITE,10);
-        line(c,end,button("仅本机解绑",false,()->leave(m,true)));
+        TextView forget=button("仅本机解绑",false,()->leave(m,true));
+        if(revoked)k.add(c,forget,9);else line(c,end,forget);
     }
     private EditText field(LinearLayout group,String name,String value,String hint,int length,boolean secret){
         k.add(group,k.text(name,14,INK,true),14);

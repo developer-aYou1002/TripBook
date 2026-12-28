@@ -88,7 +88,7 @@ function receive(textData){
      const trip=normalize(T.parse(raw));check(key===prefix+trip.id,'旅行编号不匹配');return trip;
    });
    const chatNotice=full?'将同时替换本机全部聊天。备份内有 '+incoming.chats.length+' 个会话，'+messages+' 条消息。':'这是旧版备份。本机聊天记录将保留。';
-   const warning=`<p>备份中有 <b>${items.length} 次旅行</b>，本机现有 ${allTrips.size} 次。</p>${message('恢复会整体替换本机旅行库，包括已归档行程和账本。'+chatNotice+'请先备份当前内容。',true)}${items.slice(0,10).map(t=>moneyline(t.title,t.start)).join('')}`;
+   const warning=`<p>备份中有 <b>${items.length} 次旅行</b>，本机现有 ${allTrips.size} 次。</p>${message('恢复会整体替换本机旅行库，包括已归档行程和账本。现有同行同步将停用，云端内容会保留。'+chatNotice+'请先备份当前内容。',true)}${items.slice(0,10).map(t=>moneyline(t.title,t.start)).join('')}`;
    confirmAction('核对整库备份',warning,()=>{
      const values=Object.fromEntries(items.map(t=>[prefix+t.id,JSON.stringify(t)]));
      check(N&&(full?N.restoreLibrary(JSON.stringify(values),JSON.stringify(incoming.chats),incoming.chatHash):N.replaceAll(JSON.stringify(values))),'校验或恢复失败，原有资料已保留');
@@ -128,7 +128,7 @@ Object.assign(actions,{
  new:()=>newBook(),editTrip:newBook,more:manageBook,export:exportOptions,
  restoreIsland:()=>{const t=T.island();if(!allTrips.has(t.id))put(t);archive=false;go('home')},
  archive:id=>{const t=allTrips.get(id);put({...t,archived:!t.archived});archive=false;go('home')},
- remove:id=>confirmAction('删除旅行？',message('将移除「'+allTrips.get(id).title+'」的所有方案与账本。此操作不可撤销。',true),()=>{
+ remove:id=>confirmAction('删除旅行？',message('将移除「'+allTrips.get(id).title+'」的所有方案与账本。本机同步将停用，云端副本需在「我的 → 同行同步」管理。此操作不可撤销。',true),()=>{
   StoragePort.remove(prefix+id);allTrips.delete(id);archive=false;go('home');toast('已删除旅行');
  },'确认删除',true),
  cloneTrip:id=>{

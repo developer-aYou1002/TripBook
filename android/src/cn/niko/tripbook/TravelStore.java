@@ -133,7 +133,11 @@ final class TravelStore extends SQLiteOpenHelper {
         SQLiteDatabase db=getWritableDatabase();
         db.beginTransaction();
         try{
-            if(key.startsWith("tb_"))db.execSQL("UPDATE sync_links SET valid=0,auto=0 WHERE local=?",new String[]{key.substring(3)});
+            if(key.startsWith("tb_")){
+                String[] args={key.substring(3)};
+                db.execSQL("DELETE FROM sync_base WHERE uid IN (SELECT uid FROM sync_links WHERE local=?)",args);
+                db.execSQL("UPDATE sync_links SET valid=0,auto=0 WHERE local=?",args);
+            }
             boolean removed=db.delete("records","k=?",new String[]{validKey(key)})>0;
             db.setTransactionSuccessful();
             return removed;
@@ -149,6 +153,7 @@ final class TravelStore extends SQLiteOpenHelper {
         try (JsonReader in = new JsonReader(new StringReader(json))) {
             HashSet<String> seen=new HashSet<>();
             // Do not let a restored library publish older/private content under a reused local id.
+            db.delete("sync_base",null,null);
             db.execSQL("UPDATE sync_links SET valid=0,auto=0");
             db.delete("records",null,null);
             in.beginObject();

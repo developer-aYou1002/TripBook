@@ -102,6 +102,8 @@ final class SyncSession {
         if(useLocal){
             // Keep the displaced server version as an independent travel before publishing.
             engine.call("apply","","",c.remote,true);
+            if(!c.local.equals(engine.call("snapshot",id)))
+                throw new SyncTransport.Failure(0,"本机内容已变化，请重新同步后选择。");
             engine.check();
             accept(api.push(token,c.revision,c.local),c.local);
         }else{

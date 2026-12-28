@@ -57,7 +57,8 @@ final class SyncLinks {
         synchronized(store){
             try(Cursor c=db().rawQuery("SELECT meta,valid,auto FROM sync_links ORDER BY rowid DESC",null)){
                 while(c.moveToNext())links.add(new JSONObject(c.getString(0))
-                        .put("valid",c.getInt(1)==1).put("auto",c.getInt(2)==1));
+                        .put("valid",c.getInt(1)==1).put("auto",c.getInt(2)==1)
+                        .put("conflict",c.getInt(2)==2||c.getInt(2)==3).put("revoked",c.getInt(2)==4));
             }
         }
         return links;
@@ -82,8 +83,21 @@ final class SyncLinks {
         }
         throw new SyncTransport.Failure(0,"已停止关联，原旅行已删除或整库已恢复。");
     }
+    // 0 manual, 1 automatic, 2/3 unresolved (previously automatic/manual), 4 revoked.
+    void hold(String uid,boolean revoked){
+        synchronized(store){
+            db().execSQL("UPDATE sync_links SET auto="+(revoked?"4":
+                    "CASE WHEN auto=1 THEN 2 WHEN auto=0 THEN 3 ELSE auto END")+
+                    " WHERE uid=? AND valid=1",new Object[]{uid});
+        }
+    }
+    void resumeAfterResolution(String uid){
+        synchronized(store){
+            db().execSQL("UPDATE sync_links SET auto=CASE WHEN auto=2 THEN 1 ELSE 0 END WHERE uid=? AND auto IN(2,3) AND valid=1",new Object[]{uid});
+        }
+    }
     void setAuto(String uid,boolean on){
-        synchronized(store){db().execSQL("UPDATE sync_links SET auto=? WHERE uid=? AND valid=1",new Object[]{on?1:0,uid});}
+        synchronized(store){db().execSQL("UPDATE sync_links SET auto=? WHERE uid=? AND valid=1 AND auto IN (0,1)",new Object[]{on?1:0,uid});}
     }
     String token(String uid)throws Exception{return vault(uid).read();}
     void forget(String uid)throws Exception{
