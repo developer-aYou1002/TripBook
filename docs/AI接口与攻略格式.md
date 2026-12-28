@@ -12,7 +12,7 @@
 
 ## 给下一次旅行生成攻略
 
-现阶段可以把 [格式定义](trip-v1.schema.json) 和示例提供给外部规划工具，附上这段请求。请先删除个人身份信息、订单号以及不愿分享的账目。App v1 只在本机处理数据，没有接入模型或云端。
+现阶段可以把 [格式定义](trip-v1.schema.json) 和示例提供给外部规划工具，附上这段请求。请先删除个人身份信息、订单号以及不愿分享的账目。V2 可直接在应用内生成行程。备用导入方式仍沿用 v1 文件格式。
 
 > 请按随附的 tripbook-trip v1 格式生成一份能直接导入旅行手记的 UTF-8 JSON 文件。出发地为____，目的地为____，从____起共____天，人数____，人民币总预算____元。请设计____套独立方案，偏好____，已确认的固定车次和预约时间为____。为每段实际移动列出可行的交通选项，包含候车和换乘时间。往返票和住宿每笔只计一次。最后一天列出到车站或机场的路程，按返程发车和提前量倒推。未经核实的信息在 note 中写明待确认。只返回一份合法 JSON，无 Markdown 或代码围栏。实付列表留空，完成和结清状态均为 false。没有照片时留空，不要生成图片网址或虚构凭证。
 
@@ -78,32 +78,10 @@
 4. 未结清的项目按预算和累计实付取较大值，结清后按实际支付统计。无关联的消费额外计入。下单前的参考价仅放入预算，实付必须来源于用户记录。
 5. 将生成结果视为草稿，先做 Schema 校验，再检查真实日期、图片内容、编号、锁时、跨天重叠、预算和返程余量。对公交班次、票价、开放时间或路线有疑问时标注待核实。仅匹配结构不能保证行程事实准确。
 
-## 预留接口与局部修改
+## V2 运行时
 
-[PlannerProvider.ts](PlannerProvider.ts) 只定义类型。v1 未安装模型 SDK，也不发出 AI 请求。应用内生成入口标记为不可用，本地预览逻辑可检查候选方案、移除虚构实付并重算时间和预算。以下流程供后续接入时实现。
+[PlannerProvider.ts](PlannerProvider.ts) 为 v1 旅行数据的类型参考。`T.planner.generate` 和 `T.planner.revise` 把条件交给本地 PlannerEngine，返回用于单次通信的 system、user、maxTokens 及响应解析器。生成接口使用精简的 plans / days / items 结构，固定安排通过下标回填，模型不能伪造实付与进度。局部请求以 s0、s1 等临时编号指代当天片段，应用验证 add、remove、update、move 操作，再转换为可预览的完整旅行副本。编辑日程变动会使原建议失效。实际运行时精简请求与扩展字段见 src/ai-engine.js。南澳模板使用 src/island-ai.js 的停留时间与休息建议协议。
 
-- `generate(request)` 接收旅行条件，返回 `Result<DraftDocument>`。成功时 `value` 是一份普通 v1 攻略草稿，`verify` 是需核实的提示列表。生成器不填旅客真实姓名、图像、实际支付、完成状态或结清状态。
-- `revise(request)` 仅接收用户指定的一天及允许调整的项目。可携带预算余额、只读锁时约束、末班车和缓冲时间。默认不传整库、付款人、支付明细、私人照片、订单号或身份信息。
-- 成功的局部建议包含 `baseRevision`、`planIndex`、`dayIndex`、`changes` 和 `reason`。允许的操作只有新增 `add`、修改 `update`、移动 `move` 和移除 `remove`。`afterId` 为 `null` 表示插到当天第一位。建议对象只供编辑器预览，不能当作整份攻略导入。
+程序通过 Android 原生 HTTPS 客户端使用 [Chat Completions](https://api-docs.deepseek.com/zh-cn/api/create-chat-completion/) 和 [JSON Output](https://api-docs.deepseek.com/zh-cn/guides/json_mode/)。原生层将请求发送到固定域名 api.deepseek.com，不接受动态地址或重定向。只使用 deepseek-flash、deepseek-v4-pro，关闭思考和流式输出。连接测试使用 [模型列表](https://api-docs.deepseek.com/zh-cn/api/list-models/)。详见 [密钥存储机制](https://developer.android.com/privacy-and-security/keystore)。
 
-以下建议以示例中的晴天方案为例，将最后一天返回车站的交通从公交改成打车。
-
-```json
-{
-  "baseRevision": "sample-r1",
-  "planIndex": 0,
-  "dayIndex": 1,
-  "changes": [
-    {
-      "op": "update",
-      "itemId": "sun-to-station",
-      "fields": { "selected": 1 }
-    }
-  ],
-  "reason": "多留 35 分钟应对车站附近拥堵。"
-}
-```
-
-**确认前**　核对当前版本和活动编号，拒绝过期建议和跨天修改。已锁时、已完成、有实付或已结清的项目均应保护。只在临时副本中应用建议并重新计算。此例预计到站从 16:35 提前到 16:00，预计总额从 1,178 元变为 1,234 元，剩余预算 16 元。展示差异、待核实信息和所有冲突。
-
-**确认后**　仅将用户确认的修改写入本机，并保留可撤销的旧版本。取消、超时、数据不完整或校验失败时保留原计划。不要把模型返回的文本当作脚本、HTML、SQL 或文件命令执行。
+页面通过 window.Native 的 aiHasKey、aiEditKey、aiEraseKey、aiRequest、aiTest、aiCancel 方法操作客户端，不读取明文密钥。window.onDeepSeek 回调只接收结果，不执行模型代码。所有建议需本地校验与用户确认后才落库。独立 HTML 与备份不携带密钥。

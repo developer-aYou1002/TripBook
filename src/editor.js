@@ -32,6 +32,7 @@ function overviewPage(){
   ${statsRow([['全程预算',t.budget?fmt(dollar(t.budget)):'未设'],['目前预计',fmt(s.forecast)],['实付',fmt(s.actual)]])}
   ${z!==null?'<div class="divider"></div><small>'+ (z>=0?'预计可结余 ':'预计超出预算 ')+fmt(Math.abs(z))+'</small>':''}</section>`+
   (s.issues.length?message(s.issues[0].message+(s.issues.length>1?'，共 '+s.issues.length+' 处提醒':''),true):'')+
+  (AI.enabled()?'<div class="revisionRow">'+btn('aiRevise','AI 调整','secondary','spark')+(t.plans.length>1?btn('comparePlans','比较方案','outline','compare'):'')+'</div>':'')+
   heading('每日安排',btn('addDay','加一天','minibtn','add'))+cards+
   '<article class="card">'+returnCard(p,s)+'</article>'+two(btn('checks','行前清单','secondary','list'),btn('bill','记一笔','primary','wallet'))+historyButtons()+
   (standalone?hint('此文件为独立副本。修改后请点右上角再次导出。'):'');
@@ -55,6 +56,7 @@ function dayPage(){
  const alerts=s.issues.filter(x=>x.day===dayIndex);
  return sectionTop(p.title,'overview',ib('daySetup','more','当日设置'))+tabs+
  `<div class="row">${btn('daySetup',today.start+' 出发','minibtn','time')}${historyButtons()}</div>`+
+ (AI.enabled()?'<div class="aiBar">'+btn('aiRevise','AI 调整这一天','minibtn','spark')+'<small>只改所选行程</small></div>':'')+
  (alerts.length?message(alerts.map(x=>x.message).join('。'),true):'')+
  `<div class="row"><small>${sched.rows.length?sched.rows.length+' 段 · 预计 '+time(sched.end)+' 结束':'还没有安排'}</small>${btn('add','添加行程','pill','add')}</div>`+
  (sched.rows.length?hint('点时间可锁定，按住右侧六个点拖动排序。')+'<div class="steps">'+sched.rows.map((r,i)=>stepCard(r,i,s)).join('')+'</div>'+btn('add','追加一段','secondary full','add'):empty('先定下第一站','填写时间与预计花销，后面的安排会自动顺延。',btn('add','添加第一站','primary','add')))+
@@ -79,7 +81,7 @@ function moveStep(i,dest,toIndex){
  },'已移动，后续时间已重排');
 }
 function modeFields(o,sel=false){
- return `<div class="transportLine" ${sel?'data-chosen="1"':''}><input maxlength="24" aria-label="交通方式" value="${text(o.mode)}" required><input type="number" aria-label="用时" min="0" max="1440" value="${o.duration}" inputmode="numeric" required><input type="number" aria-label="费用" value="${o.cost}" min="0" max="9999999" step=".01" inputmode="decimal" required><button type="button" aria-label="移除交通" onclick="this.parentNode.remove()">${icon('close')}</button></div>`;
+ return `<div class="transportLine" ${sel?'data-chosen="1"':''}><input maxlength="24" aria-label="交通方式" value="${text(o.mode)}" required><input type="number" aria-label="用时" min="0" max="1440" value="${o.duration}" inputmode="numeric" required><input type="number" aria-label="费用" value="${o.cost}" min="0" max="9999999" step=".01" inputmode="decimal" required><button type="button" aria-label="移除交通" data-remove-mode>${icon('close')}</button></div>`;
 }
 function editStep(idx){
  const add=idx===undefined,a=add?{duration:60,estimate:0,options:[],category:'spot',photo:''}:day().items[idx];
@@ -105,7 +107,26 @@ function editStep(idx){
 Object.assign(actions,{
  standaloneInfo:()=>modal('独立旅行手记',hint('此副本可离线打开。修改后请再次导出，在手机 App 内导入可另存为一趟旅行。')+menu('export:'+current.id,'export','导出最新攻略')),
  overview:()=>go('overview'),day:i=>{if(i!==undefined)dayIndex=+i;go('day')},ledger:()=>go('ledger'),checks:()=>go('checks'),
- comparePlans:()=>{const rows=current.plans.map((p,i)=>{const s=analyze(p);return '<section class="card">'+heading(p.title,i===current.active?badge('当前'):btn('switchPlan:'+i,'切换','minibtn'))+statsRow([['天数',p.days.length],['预计',fmt(s.forecast)],['实付',fmt(s.actual)]])+hint(s.rows.length+' 段 · 已完成 '+s.done+' 段')+(p.departure&&s.days.at(-1).rows.length?moneyline(p.departure+' 发车',s.spare>=0?'可机动 '+s.spare+' 分':'晚于目标 '+(-s.spare)+' 分'):'')+(s.issues.length?message(s.issues[0].message,true):'')+'</section>'});modal('比较方案',rows.join(''))},
+ comparePlans:()=>{
+  const totals=current.plans.map(analyze),min=Math.min(...totals.map(s=>s.forecast));
+  const rows=current.plans.map((p,i)=>{
+   const s=totals[i],travel=s.rows.filter(r=>['bus','rail'].includes(r.a.category)).reduce((n,r)=>n+T.duration(r.a),0);
+   const extra=s.forecast-min;
+   const costs=Object.entries(category).map(([key,name])=>{
+     const estimates=s.rows.filter(r=>r.a.category===key).reduce((n,{a})=>n+T.cost(a),0);
+     return estimates?moneyline(name,fmt(estimates)):'';
+   }).join('');
+   return '<section class="card">'+heading(p.title,i===current.active?badge('当前'):btn('switchPlan:'+i,'切换','minibtn'))+
+    statsRow([['交通用时',travel+' 分'],['预计',fmt(s.forecast)],['实付',fmt(s.actual)]])+
+    hint(p.days.length+' 天 · '+s.rows.length+' 段 · '+(extra?'比最低多 '+fmt(extra):'预计花费最低'))+
+    (p.departure&&s.days.at(-1).rows.length?moneyline(p.departure+' 发车',s.spare>=0?'可机动 '+s.spare+' 分':'晚于目标 '+(-s.spare)+' 分'):'')+
+    (s.issues.length?message(s.issues[0].message,true):'')+
+    '<details class="dsDetail"><summary>路线与原始预算</summary>'+
+    p.days.map((d,j)=>'<p class="hint">第 '+(j+1)+' 天　'+text(d.items.map(a=>a.title).join(' → ')||'待安排')+'</p>').join('')+costs+
+    hint('分类按行程原估价合计。上方预计已计入账本实付与结清。')+'</details></section>'
+  });
+  modal('比较方案',rows.join(''))
+ },
  newPlan:()=>editPlan(),copyPlan:()=>editPlan(true),renamePlan:()=>editPlan(false,true),
  switchPlan:i=>{if(current.active===+i)return;dayIndex=0;mutate((p,t)=>{t.active=+i})},
  planOptions:()=>modal(plan().title,(current.plans.length>1?menu('comparePlans','list','比较各套方案','查看时间、预计费用和返程余量'):'')+menu('renamePlan','edit','修改方案名称')+menu('copyPlan','copy','复制方案','保留路线，清空进度与实付')+menu('newPlan','add','再写一套方案')+(current.plans.length>1?menu('dropPlan','trash','删除当前方案','','warn'):'')),
@@ -137,7 +158,7 @@ Object.assign(actions,{
  },
  finish:i=>mutate(p=>{const a=p.days[dayIndex].items[i];a.done=!a.done}),
  mode:(i,j)=>mutate(p=>p.days[dayIndex].items[i].selected=+j,'时间与预计费用已更新'),
- stepMore:i=>modal(day().items[i].title,menu('lock:'+i,'lock','锁定或释放时间')+menu('move:'+i,'drag','移动和排序')+
+ stepMore:i=>modal(day().items[i].title,(AI.enabled()?menu('aiRevise:'+i,'spark','AI 调整这一段'):'')+menu('lock:'+i,'lock','锁定或释放时间')+menu('move:'+i,'drag','移动和排序')+
     two(btn('adjust:'+i+':-15','减少 15 分','secondary'),btn('adjust:'+i+':15','增加 15 分','secondary'))+menu('dropStep:'+i,'trash','移除行程','实付金额将保留在账本中','warn')),
  adjust:(i,n)=>mutate(p=>{const a=p.days[dayIndex].items[i],v=a.options[a.selected]||a;v.duration=Math.max(0,Math.min(1440,v.duration+(+n)))}),
  lock:i=>{

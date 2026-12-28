@@ -1,4 +1,4 @@
-// 旅行手记 v1 · 类型约定。文件不含模型实现、网络请求、凭据、存储或运行时代码。
+// 旅行手记 · v1 数据类型与可扩展的接口参考。V2 实际运行协议见 src/ai-engine.js。
 // 运行时以 trip-v1.schema.json 和应用的跨字段校验为准。
 export type DateYMD = string;   // YYYY-MM-DD
 export type TimeHM = string;    // HH:mm
@@ -112,6 +112,8 @@ export interface FixedTime {
   readonly time: TimeHM;
   readonly title: string;
   readonly duration: Minutes;
+  readonly category?: Category;
+  readonly estimate?: Yuan;
 }
 
 export interface TravelRequest {

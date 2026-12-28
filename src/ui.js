@@ -3,6 +3,9 @@ const $=id=>document.getElementById(id), ui=$('screen'),sheet=$('sheet'),N=Stora
 const {dollar,fmt,unique,plus,time,dayName,stats,analyze,check,normalize,category}=T;
 const text=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const diagram={
+  spark:'M10 3c1 6 2 8 8 9-6 1-7 3-8 9-1-6-2-8-8-9 6-1 7-3 8-9ZM19 2v6m-3-3h6m-2 11v4m-2-2h4',
+  setup:'M3 6h7m4 0h7M3 12h12m4 0h2M3 18h3m4 0h11M14 6a2 2 0 1 1-4 0 2 2 0 1 1 4 0m5 6a2 2 0 1 1-4 0 2 2 0 1 1 4 0m-9 6a2 2 0 1 1-4 0 2 2 0 1 1 4 0',
+  compare:'M4 21v-7h4v7zM10 21V4h4v17zM16 21V9h4v12z',
   trips:'M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3z M9 3v15m6-12v15',
   add:'M12 5v14M5 12h14', arrow:'M4 12h16m-7-7 7 7-7 7',back:'M15 5l-7 7 7 7',next:'M9 5l7 7-7 7',
   import:'M12 2v14m-5-5 5 5 5-5M3 15v4q0 2 2 2h14q2 0 2-2v-4',
@@ -96,9 +99,11 @@ function go(where,reset=true){
  hide();page=where;render();if(reset)window.scrollTo(0,0);
 }
 function render(){
+ if(page==='ai'){ui.innerHTML=AI.screen();AI.mount();return}
  const screen={home:homePage,overview:overviewPage,day:dayPage,ledger:ledgerPage,totals:totalsPage,files:filesPage,checks:checkPage};
  const base=['home','totals','files'].includes(page);
  const links=base?[['home','trips','旅行库'],['totals','wallet','总账'],['files','folder','资料与备份']]:[['overview','home','总览'],['day','calendar','日程'],['ledger','wallet','账本'],['checks','list','清单']];
+ if(base&&AI.enabled())links.splice(1,0,['ai','spark','AI 规划']);
  ui.innerHTML=screen[page]()+dock(links);
  for(const selected of ui.querySelectorAll('.tabs .on,.step .selector .on')){const parent=selected.parentElement;parent.scrollLeft=Math.max(0,selected.getBoundingClientRect().left-parent.getBoundingClientRect().left-8)}
 }
@@ -130,7 +135,7 @@ function quickCards(t){
 }
 function homePage(){
  const list=split(),t=list[0],retired=portfolio().filter(x=>x.archived);
- const actions=two(btn('new','新建旅行','primary','add'),btn('import','导入攻略','secondary','import'));
+ const actions=AI.enabled()?'<div class="homeQuick">'+btn('ai','AI 规划','primary','spark')+btn('new','新建','secondary','add')+btn('import','导入','secondary','import')+'</div>':two(btn('new','新建旅行','primary','add'),btn('import','导入攻略','secondary','import'));
  return libraryHeader()+(retired.length?`<div class="selector" style="margin-bottom:8px">${btn('active','我的旅行',archive?'':'on')}${btn('archived','已归档 · '+retired.length,archive?'on':'')}</div>`:'')+
  (t?hero(t):empty(archive?'暂无归档':'写下你的第一段旅程','从空白行程开始，或导入已有攻略。',!allTrips.has('nanao')?btn('restoreIsland','添加内置南澳攻略','secondary'):''))+
  '<div class="homeActs" style="margin:15px 0 5px">'+actions+'</div>'+

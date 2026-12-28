@@ -14,7 +14,7 @@ usage() {
          默认使用 build-tools/36.0.0，另可设 TRIPBOOK_BUILD_TOOLS_DIR。
          默认交互输入口令。无人值守可设 TRIPBOOK_STORE_PASS_FILE，
          私钥口令不同时再设 TRIPBOOK_KEY_PASS_FILE。
---local  仅用于原始工作区，调用相邻的 android-kit/build.sh。
+--local  仅用于原始工作区，沿用同级 android-kit 和私有签名目录。
 详见 docs/构建与维护.md。请使用绝对路径，勿在命令行上填写口令。
 HELP
 }
@@ -25,10 +25,15 @@ mode="${1:---sdk}"
 case "$mode" in
   --help|-h) usage; exit 0 ;;
   --local)
-    local_build="$root/../android-kit/build.sh"
-    need_file "$local_build"
-    [[ "$(cd "$root/../trip-v1" && pwd -P)" == "$root" ]] ||
-      fail '原工作区的脚本会构建同级 trip-v1。请改用 --sdk。'
+    kit="$root/../android-kit"
+    export JAVA_HOME="$kit/amazon-corretto-17.jdk/Contents/Home"
+    export ANDROID_HOME="$kit"
+    export TRIPBOOK_BUILD_TOOLS_DIR="$kit/buildtools/android-16"
+    export TRIPBOOK_KEYSTORE="$root/../trip-signing/tripbook-release.p12"
+    export TRIPBOOK_STORE_PASS_FILE="$root/../trip-signing/store.pass"
+    export TRIPBOOK_ALIAS=tripbook
+    export TRIPBOOK_PLATFORM_JAR="$kit/platform/android-36/android.jar"
+    exec /bin/bash "$root/build-release.sh" --sdk
     ;;
   --sdk)
     [[ -n "${JAVA_HOME:-}" ]] || fail '请指定 JAVA_HOME。'
@@ -36,7 +41,7 @@ case "$mode" in
     export PATH="$JAVA_HOME/bin:$PATH"
     sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
     [[ -n "$sdk" ]] || fail '请指定 ANDROID_HOME。'
-    platform="$sdk/platforms/android-36/android.jar"
+    platform="${TRIPBOOK_PLATFORM_JAR:-$sdk/platforms/android-36/android.jar}"
     tools="${TRIPBOOK_BUILD_TOOLS_DIR:-$sdk/build-tools/36.0.0}"
     need_file "$platform"
     need_file "$tools/core-lambda-stubs.jar"
@@ -84,9 +89,7 @@ if (!js || !js.includes('function ledgerPage(') || !js.includes('function checkP
   throw Error('未打入完整账本及清单，请检查 build.mjs 的脚本列表');
 new Script(js,{filename:'android/assets/index.html'});
 VERIFY
-if [[ "$mode" == '--local' ]]; then
-  exec /bin/bash "$local_build"
-fi
+
 
 app="$root/android"
 out="$root/build"
@@ -117,8 +120,8 @@ grep -q "^package: name='cn.niko.tripbook'" "$stage/badging.txt" || fail '应用
 grep -q '^launchable-activity:' "$stage/badging.txt" || fail '未声明启动界面。'
 grep -q "^sdkVersion:'26'" "$stage/badging.txt" || fail '最低 API 等级不符。'
 grep -q "^targetSdkVersion:'36'" "$stage/badging.txt" || fail '目标 API 等级不符。'
-if grep -q 'android.permission.INTERNET' "$stage/badging.txt"; then
-  fail '本地版出现联网权限，请核对清单。'
+if ! grep -q 'android.permission.INTERNET' "$stage/badging.txt"; then
+  fail '未声明 DeepSeek 所需的联网权限。'
 fi
 mv "$stage/Tripbook.apk" "$out/Tripbook.apk"
 node --input-type=module <<'DIGEST'

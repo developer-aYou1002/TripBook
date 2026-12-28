@@ -35,13 +35,14 @@ import java.util.Locale;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 
-/** Offline WebView with an allow-listed asset origin and a small, app-specific storage bridge. */
+/** WebView stays offline. Only the native DeepSeek client can make planning requests. */
 public final class MainActivity extends Activity {
     private static final String HOST="appassets.androidplatform.net";
     private static final String HOME="https://"+HOST+"/index.html";
     private static final int PICK_DIR=20,IMPORT=21,RESTORE=22,EXPORT=23,WEB_FILE=24;
     private static final int PAPER=0xfff7f8f3;
     private FolderBackup data;
+    private DeepSeekClient planner;
     private WebView web;
     private TextView loading;
     private ValueCallback<Uri[]> fileInput;
@@ -55,6 +56,7 @@ public final class MainActivity extends Activity {
         super.onCreate(state);
         data=FolderBackup.get(this);
         data.bind(this);
+        planner=new DeepSeekClient(this,this::plannerResult);
         FrameLayout frame=new FrameLayout(this);
         frame.setBackgroundColor(PAPER);
         if(Build.VERSION.SDK_INT>=30){
@@ -147,6 +149,9 @@ public final class MainActivity extends Activity {
         CookieManager.getInstance().setAcceptThirdPartyCookies(web,false);
         web.addJavascriptInterface(new Bridge(),"Native");
         web.setWebViewClient(new WebViewClient(){
+            @Override public void onPageStarted(WebView view,String url,android.graphics.Bitmap icon){
+                planner.resetPage();
+            }
             @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request){
                 return asset(request);
             }
@@ -210,6 +215,7 @@ public final class MainActivity extends Activity {
         if(data!=null)data.flushOnStop();
     }
     @Override protected void onDestroy(){
+        if(planner!=null)planner.close();
         if(fileInput!=null)fileInput.onReceiveValue(null);
         if(web!=null){
             web.removeJavascriptInterface("Native");
@@ -223,6 +229,18 @@ public final class MainActivity extends Activity {
     }
     private static String quote(String value){
         return JSONObject.quote(value).replace("\u2028","\\u2028").replace("\u2029","\\u2029");
+    }
+    private boolean plannerPage(){
+        return web!=null && !isFinishing() && !isDestroyed() && page(Uri.parse(String.valueOf(web.getUrl())));
+    }
+    private void onPlannerPage(Runnable task){
+        final long generation=planner.generation();
+        runOnUiThread(()->{if(plannerPage() && generation==planner.generation())task.run();});
+    }
+    /** JSON only. The renderer never receives credentials, raw API errors or hidden reasoning. */
+    private void plannerResult(String payload){
+        if(!plannerPage())return;
+        web.evaluateJavascript("if(typeof window.onDeepSeek==='function')window.onDeepSeek(JSON.parse("+quote(payload)+"));",null);
     }
     /** Never put an untrusted archive or user-supplied file directly into executable JS. */
     void event(String type,String payload){
@@ -319,6 +337,16 @@ public final class MainActivity extends Activity {
     }
 
     public final class Bridge {
+        @JavascriptInterface public boolean aiHasKey(){return planner.hasKey();}
+        @JavascriptInterface public void aiEditKey(){onPlannerPage(planner::editKey);}
+        @JavascriptInterface public void aiEraseKey(){onPlannerPage(planner::eraseKey);}
+        @JavascriptInterface public void aiRequest(String id,String model,String system,String user,int maxTokens){
+            onPlannerPage(()->planner.request(id,model,system,user,maxTokens,false));
+        }
+        @JavascriptInterface public void aiTest(String id){
+            onPlannerPage(()->planner.request(id,"","","",0,true));
+        }
+        @JavascriptInterface public void aiCancel(String id){onPlannerPage(()->planner.cancel(id));}
         @JavascriptInterface public String read(String key){return data.store.read(key);}
         @JavascriptInterface public String keys(){return data.store.keys();}
         @JavascriptInterface public boolean write(String key,String value){

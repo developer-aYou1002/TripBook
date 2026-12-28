@@ -113,9 +113,10 @@ const T=(()=>{
   return d?.format==='tripbook-library'?d:fromPackage(d);
  }
  const envelope=t=>{const {undo,...trip}=t;return {format:'tripbook-trip',version:1,trip}};
- // AI 只产生候选旅行，不能直接写入本机实付或完成记录。v1 不提供任何在线实现。
- const planner=Object.freeze({version:1,available:false,async generate(){return {ok:false,code:'unavailable',message:'此版本未连接 AI 服务'}},
-  async revise(){return {ok:false,code:'unavailable',message:'此版本未连接 AI 服务'}},
+ // 草稿和局部建议只用于预览；确认写入由旅行库统一处理。
+ const planner=Object.freeze({version:1,get available(){return typeof DS!=='undefined'&&DS.hasKey()},
+  generate(request){return PlannerEngine.generate(request)},
+  revise(trip,day,instruction,ids){return PlannerEngine.revise(trip,day,instruction,ids)},
   preview(obj){const t=fromPackage(obj);check(t.kind==='custom');t.archived=false;t.id=unique();t.cover='';t.names=Array.from({length:t.people},(_,i)=>'旅客'+(i+1));t.plans.forEach(p=>{p.entries=[];p.checks.forEach(a=>a.done=false);p.days.forEach(d=>d.items.forEach(a=>{a.done=false;a.closed=false;a.photo=''}))});return {trip:t,reports:t.plans.map(analyze)}}});
  return {category,fmt,dollar,unique,iso,plus,dayName,minutes,time,check,parse,normalize,island,emptyPlan,cost,duration,schedule,analyze,totals,stats,parseImport,envelope,planner};
 })();
