@@ -99,11 +99,49 @@ final class DeepSeekTransport {
         return new Result(true,"已收到规划结果。",answer,tokens);
     }
 
+    interface Sink { void update(String text); }
+    private JSONObject streamBody;
+    private Sink sink;
+    Result chat(String key,String model,JSONArray history,Sink sink) throws JSONException{
+        if(!valid(model,"assistant",history.toString(),8192))return Result.fail("对话或行程过长，请缩短内容。");
+        this.sink=sink;
+        streamBody=body(model,"","",8192).put("messages",history).put("stream",true);
+        streamBody.remove("response_format");
+        return run(key,model,"","",8192,false);
+    }
+    Result stream(InputStream input,String key,Sink out) throws IOException,JSONException{
+        java.io.BufferedReader reader=new java.io.BufferedReader(new java.io.InputStreamReader(input,StandardCharsets.UTF_8));
+        String line,reason="";StringBuilder answer=new StringBuilder();
+        long last=0;int total=0;
+        while((line=reader.readLine())!=null){
+            check();
+            total+=line.length();
+            if(total>5000000||line.length()>300000)return Result.fail("回复过长，请简化问题。");
+            if(!line.startsWith("data:"))continue;
+            String payload=line.substring(5).trim();
+            if(payload.equals("[DONE]")){
+                if(!"stop".equals(reason)||answer.toString().trim().isEmpty())break;
+                return new Result(true,"",answer.toString(),0);
+            }
+            JSONArray choices=new JSONObject(payload).getJSONArray("choices");
+            if(choices.length()==0)continue;
+            JSONObject choice=choices.getJSONObject(0);
+            if(!choice.isNull("finish_reason"))reason=choice.getString("finish_reason");
+            JSONObject delta=choice.optJSONObject("delta");
+            if(delta==null||delta.isNull("content"))continue;
+            answer.append(delta.getString("content"));
+            if(answer.length()>64000||answer.indexOf(key)>=0)return Result.fail("回复异常，已停止。");
+            long now=System.nanoTime();
+            if(now-last>80000000L){out.update(answer.toString());last=now;}
+        }
+        return Result.fail("回复未完整接收，请重试。没有写入行程或账本。");
+    }
+
     Result run(String key,String model,String system,String user,int limit,boolean test){
         HttpsURLConnection connection=null;
         try{
             check();
-            byte[] bytes=test?null:body(model,system,user,limit).toString().getBytes(StandardCharsets.UTF_8);
+            byte[] bytes=test?null:(streamBody==null?body(model,system,user,limit):streamBody).toString().getBytes(StandardCharsets.UTF_8);
             connection=(HttpsURLConnection)new URL(test?MODELS:CHAT).openConnection();
             current=connection;
             connection.setInstanceFollowRedirects(false);
@@ -111,7 +149,7 @@ final class DeepSeekTransport {
             connection.setConnectTimeout(15000);
             connection.setReadTimeout(test?20000:480000);
             connection.setRequestMethod(test?"GET":"POST");
-            connection.setRequestProperty("Accept","application/json");
+            connection.setRequestProperty("Accept",sink==null?"application/json":"text/event-stream");
             connection.setRequestProperty("Accept-Encoding","identity");
             connection.setRequestProperty("Cache-Control","no-store");
             connection.setRequestProperty("Authorization","Bearer "+key);
@@ -127,6 +165,7 @@ final class DeepSeekTransport {
             check();
             int status=connection.getResponseCode();
             if(status!=200)return status(status);
+            if(sink!=null)try(InputStream in=connection.getInputStream()){return stream(in,key,sink);}
             int max=test?256*1024:MAX_BYTES;
             ByteArrayOutputStream buffer=new ByteArrayOutputStream();
             try(InputStream in=connection.getInputStream()){

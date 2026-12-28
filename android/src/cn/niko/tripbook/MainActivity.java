@@ -233,6 +233,7 @@ public final class MainActivity extends Activity {
         });
     }
     private void back(){
+        if(pocket!=null&&pocket.chatBack())return;
         if(web==null||loading.getVisibility()==View.VISIBLE){finish();return;}
         web.evaluateJavascript("(function(){if(typeof window.tripBack==='function'){window.tripBack();return true;}return false;})()",ok->{
             if(!"true".equals(ok))finish();

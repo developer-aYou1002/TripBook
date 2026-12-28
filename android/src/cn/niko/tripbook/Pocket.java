@@ -26,6 +26,8 @@ final class Pocket {
     private String lastKey="",lastData="";
     private boolean modal,dead;
     private final NativePanels panels;
+    private Chat chat;
+    boolean chatBack(){return chat!=null&&chat.back();}
     private int photoVersion;
     private int generation;
     private final ExecutorService decoder=Executors.newSingleThreadExecutor();
@@ -48,6 +50,7 @@ final class Pocket {
     private static String quote(String s){return JSONObject.quote(s).replace("\u2028","\\u2028").replace("\u2029","\\u2029");}
     void command(String action,JSONObject data){
         if(dead||action==null||action.isEmpty())return;
+        if(action.equals("chat")){if(chat==null)chat=new Chat(k,web,(FrameLayout)root.getParent());chat.open();return;}
         if(action.equals("new")){NewTravel.show(k);return;}
         if(action.equals("ledgerTools")||action.equals("quick")||action.equals("search")||action.startsWith("more:")){
             deck.menu(action,state);return;
@@ -79,11 +82,12 @@ final class Pocket {
         bubble.postDelayed(()->{if(snackbar==bubble)dismissNotice();},4000);
     }
     void pageStart(){
+        if(chat!=null)chat.close();
         dismissNotice();
         generation++;pending.clear();lastData="";modal=false;panels.close();
         root.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
     }
-    void close(){panels.close();dead=true;generation++;pending.clear();cache.evictAll();decoder.shutdownNow();}
+    void close(){if(chat!=null)chat.destroy();panels.close();dead=true;generation++;pending.clear();cache.evictAll();decoder.shutdownNow();}
     void resize(){panels.resize();}
     private View recovery(){
         LinearLayout card=k.card();
@@ -179,6 +183,7 @@ final class Pocket {
             else if("day".equals(page))title="每日行程";
         }
         k.flex(bar,k.one(title,main?22:18,INK,true));
+        if(sea||page.matches("overview|day|checks|ledger"))tool("spark","AI 旅行助手","chat");
         switch(page){
             case "home":
                 tool("search","搜索旅行","search");
@@ -214,7 +219,7 @@ final class Pocket {
         }
         if(page.equals("home")||page.equals("totals")||page.equals("files")||page.equals("ai")){
             tab("trips","旅行","home",page.equals("home"));
-            tab("spark","AI 规划","ai",page.equals("ai"));
+            tab("spark","AI 助手","chat",page.equals("ai"));
             FrameLayout box=new FrameLayout(ctx);
             ImageView add=k.icon("add",27,WHITE);k.bg(add,BLUE,16);k.pad(add,9);add.setElevation(k.dp(3));
             box.addView(add,new FrameLayout.LayoutParams(k.dp(44),k.dp(44),Gravity.CENTER));
