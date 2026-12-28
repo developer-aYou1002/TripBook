@@ -4,7 +4,7 @@
  home.onclick=IslandHost.exit;
  home.setAttribute('aria-label','返回旅行库');
  const block=byId('backupDialog'),msg=byId('offlineAccess');
- msg.textContent='此行程已内置，可离线使用。整库自动备份请在「旅行库」中设置。';
+ msg.textContent='此行程已内置，可离线使用。整库自动备份请在「我的」中设置。';
  const footer=document.querySelector('.foot p');if(footer)footer.textContent='两人参考费用。地图需联网，班次与交通管制请行前核对。';
  const original=statusLocal;
  statusLocal=function(problem=''){
@@ -19,7 +19,11 @@
    if(document.body.classList.contains('compact')){changeView(false);journal.update();return}
    if(document.body.dataset.page!=='top')journal.go('top');else IslandHost.exit();
  };
- window.onNative=(type,payload)=>{if(type==='message'){byId('backupInfo').textContent=payload;if(!block.open)showSnack(payload)}};
+ window.onNative=(type,payload)=>{
+   if(type==='islandFile'&&block.open){
+     byId('backupFile').onchange({target:{files:[new File([payload],'南澳备份.json',{type:'application/json'})]}});
+   }
+   if(type==='message'){byId('backupInfo').textContent=payload;if(!block.open)showSnack(payload)}};
  const originalClick=byId('openBackup').onclick;
  byId('openBackup').onclick=()=>{
    originalClick();byId('storeMessage').textContent=byId('storageNote').textContent;

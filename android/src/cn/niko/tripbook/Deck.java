@@ -46,6 +46,16 @@ final class Deck {
         return base;
     }
     void menu(String act,JSONObject d){
+        if(act.equals("ledgerTools")){
+            LinearLayout base=panel("账本工具");
+            k.add(base,line("wallet","逐项对账","核对预计与实付，调整项目预算","il:tab:budget"));
+            k.add(base,line("person","修改双人称呼","更新当前方案中的付款人称呼","il:rename"));
+            k.add(base,line("route","调整分段交通","更新交通费和旅行预算","is:transit"));
+            k.add(base,line("train","核对返程费用","比较公交与约车","is:return"));
+            if(d.optJSONObject("detail")!=null&&d.optJSONObject("detail").optInt("count")>0)
+                k.add(base,line("export","导出实付明细","CSV 文件","il:csv"));
+            k.add(base,line("folder","备份与恢复","两套攻略及账本","is:backup"));return;
+        }
         if(act.equals("quick")){
             LinearLayout base=panel("添加旅行");
             k.add(base,line("add","新建旅行","自己安排每天的路线与花费","new"));
@@ -225,6 +235,6 @@ final class Deck {
         k.add(files,line("import","导入旅行","JSON、ZIP、离线 HTML 或旧版南澳备份","import"));
         k.add(files,line("book","体验示例攻略","两天一夜 · 晴雨两种走法","example"));
         if(!d.optBoolean("hasIsland"))k.add(files,line("sunrise","恢复内置南澳攻略","","restoreIsland"));
-        k.add(files,line("info","关于旅行手记","2.1.0 · 使用说明与图片来源","about"));k.add(root,files,12);return root;
+        k.add(files,line("info","关于旅行手记","2.2.0 · 使用说明与图片来源","about"));k.add(root,files,12);return root;
     }
 }

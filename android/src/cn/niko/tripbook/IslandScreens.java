@@ -359,18 +359,8 @@ final class IslandScreens {
     private void showStop(JSONObject step) {
         if (k.ctx.isFinishing() || k.ctx.isDestroyed()) return;
         String key=step.optString("key");
-        Dialog dialog=new Dialog(k.ctx);
-        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        Window window=dialog.getWindow();
-        if (window==null) {k.act("is:stop:"+key);return;}
-        window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-        window.setGravity(Gravity.BOTTOM);window.setDimAmount(.45f);
-        LinearLayout panel=k.card();k.pad(panel,18,15);
-        LinearLayout head=k.row();
-        k.flex(head,k.text(step.optString("title"),20,INK,true));
-        FrameLayout close=k.tool("close","收起详情",null);k.touch(close);
-        close.setOnClickListener(v->dialog.dismiss());k.add(head,close);
-        k.add(panel,head);
+        LinearLayout panel=k.col(),actions=k.row();
+        Dialog dialog=NativePanels.local(k,step.optString("title"),panel,actions);
         String when=step.optString("when");
         if(step.optInt("duration")>0) when+="   ·   "+step.optInt("duration")+" 分钟";
         k.add(panel,k.text(when,14,BLUE,true),2);
@@ -393,18 +383,12 @@ final class IslandScreens {
             TextView route=k.btn("选择交通   ·   "+step.optString("segment"),null,false);
             openFrom(dialog,route,"segment:"+key);k.add(panel,route,8);
         }
-        LinearLayout actions=k.row();
         TextView edit=k.btn(step.optBoolean("fixed")?"改票面":"编辑",null,false);
         openFrom(dialog,edit,"edit:"+key);k.flex(actions,edit);k.gap(actions,7);
         TextView bill=k.btn("记账",null,false);
         openFrom(dialog,bill,"bill:"+key);k.flex(actions,bill);k.gap(actions,7);
         TextView mark=k.btn(step.optBoolean("done")?"取消完成":"标记完成",null,true);
         k.pad(mark,4,10);openFrom(dialog,mark,"done:"+key);k.flex(actions,mark);
-        k.add(panel,actions,13);
-        ScrollView content=new ScrollView(k.ctx);
-        content.addView(panel,new FrameLayout.LayoutParams(MATCH,WRAP));
-        dialog.setContentView(content);dialog.setCanceledOnTouchOutside(true);
-        dialog.show();window.setLayout(MATCH,WRAP);
     }
 
     // Drag only local itinerary rows. The JS planner checks the source, destination,

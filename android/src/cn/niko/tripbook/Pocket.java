@@ -24,7 +24,9 @@ final class Pocket {
     private final LinearLayout bar,nav;
     private final HashMap<String,Integer> positions=new HashMap<>();
     private String lastKey="",lastData="";
-    private boolean modal,embedded,dead;
+    private boolean modal,dead;
+    private final NativePanels panels;
+    private int photoVersion;
     private int generation;
     private final ExecutorService decoder=Executors.newSingleThreadExecutor();
     private final LruCache<String,Bitmap> cache=new LruCache<String,Bitmap>(20*1024*1024){
@@ -34,7 +36,7 @@ final class Pocket {
     private JSONObject state;
 
     Pocket(Activity ctx,FrameLayout frame,WebView w){
-        this.ctx=ctx;web=w;k=new Kit(ctx,this);deck=new Deck(k);
+        this.ctx=ctx;web=w;k=new Kit(ctx,this);deck=new Deck(k);panels=new NativePanels(k);
         root=k.col();root.setBackgroundColor(BG);root.setVisibility(View.GONE);
         bar=k.row();nav=k.row();body=new FrameLayout(ctx);
         bar.setPadding(k.dp(9),0,k.dp(9),0);nav.setBackgroundColor(WHITE);nav.setElevation(k.dp(5));
@@ -47,7 +49,7 @@ final class Pocket {
     void command(String action,JSONObject data){
         if(dead||action==null||action.isEmpty())return;
         if(action.equals("new")){NewTravel.show(k);return;}
-        if(action.equals("quick")||action.equals("search")||action.startsWith("more:")){
+        if(action.equals("ledgerTools")||action.equals("quick")||action.equals("search")||action.startsWith("more:")){
             deck.menu(action,state);return;
         }
         String payload=quote(data!=null?data.toString():"{}");
@@ -78,22 +80,25 @@ final class Pocket {
     }
     void pageStart(){
         dismissNotice();
-        generation++;pending.clear();lastData="";modal=false;embedded=false;
-        if(web.getTranslationZ()!=0){web.setTranslationZ(0);margins(0,0);}
+        generation++;pending.clear();lastData="";modal=false;panels.close();
         root.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
     }
-    void close(){dead=true;generation++;pending.clear();cache.evictAll();decoder.shutdownNow();}
-    private void margins(int top,int bottom){
-        FrameLayout.LayoutParams lp=(FrameLayout.LayoutParams)web.getLayoutParams();
-        if(lp.topMargin!=k.dp(top)||lp.bottomMargin!=k.dp(bottom)){
-            lp.topMargin=k.dp(top);lp.bottomMargin=k.dp(bottom);web.setLayoutParams(lp);
-        }
+    void close(){panels.close();dead=true;generation++;pending.clear();cache.evictAll();decoder.shutdownNow();}
+    void resize(){panels.resize();}
+    private View recovery(){
+        LinearLayout card=k.card();
+        k.add(card,k.text("暂时无法显示旅行",19,INK,true));
+        k.add(card,k.text("本机记录不会被清除。可以重新打开旅行库，或核对已有备份。",14,MUTED,false),9);
+        TextView retry=k.btn("返回旅行库",null,true);
+        retry.setOnClickListener(v->web.loadUrl("https://appassets.androidplatform.net/index.html"));
+        k.add(card,retry,18);
+        if(String.valueOf(web.getUrl()).contains("/index.html"))k.add(card,k.btn("从备份恢复","restore",false),9);
+        return card;
     }
     private void fallback(){
-        root.setVisibility(View.GONE);margins(0,0);web.setTranslationZ(0);
-        web.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
-        web.evaluateJavascript("document.documentElement.classList.remove('tbMobile','tbActive')",null);
-        lastData="";
+        panels.close();lastData="";bar.removeAllViews();nav.removeAllViews();
+        nav.setVisibility(View.GONE);root.setVisibility(View.VISIBLE);
+        body.removeAllViews();body.addView(recovery(),MATCH,WRAP);
     }
     void render(String value){
         if(dead)return;
@@ -104,20 +109,23 @@ final class Pocket {
             String key=snap.getString("key");
             boolean changed=!lastKey.equals(key);
             JSONObject d=snap.getJSONObject("data");
-            boolean webPage=snap.optBoolean("web"),dialog=snap.optBoolean("modal");
+            JSONObject panel=snap.optJSONObject("panel");
+            boolean dialog=panel!=null;
             String serialized=d.toString();
             boolean rebuild=changed||!lastData.equals(serialized);
             if(changed||dialog)dismissNotice();
-            if(changed||(!dialog&&modal)||webPage!=embedded)clearKeyboard();
+            if(changed||dialog!=modal)clearKeyboard();
             root.setVisibility(View.VISIBLE);
             if(rebuild){
                 if(body.getChildCount()>0&&!lastKey.isEmpty())positions.put(lastKey,body.getChildAt(0).getScrollY());
                 bar.removeAllViews();nav.removeAllViews();body.removeAllViews();
                 state=d;lastKey=key;lastData=serialized;
-                header(page,d);embedded=webPage;navigation(page,d);
-                if(!webPage){
+                header(page,d);navigation(page,d);
+                {
                     View content;
-                    if(page.equals("islandReturn"))content=IslandReturn.build(k,d.getJSONObject("detail"));
+                    if(page.equals("recovery")){content=recovery();nav.setVisibility(View.GONE);}
+                    else if(d.optBoolean("advanced"))content=AdvancedSchedule.build(k,d.getJSONObject("detail"));
+                    else if(page.equals("islandReturn"))content=IslandReturn.build(k,d.getJSONObject("detail"));
                     else if(page.equals("islandBudget"))content=IslandLedger.build(k,d.getJSONObject("detail"));
                     else if(page.equals("islandChecklist"))content=IslandChecklist.build(k,d.getJSONObject("detail"));
                     else if(page.startsWith("island"))content=IslandScreens.build(k,page,d);
@@ -138,13 +146,8 @@ final class Pocket {
                     }
                 }
             }
-            margins(webPage?54:0,webPage&&nav.getVisibility()==View.VISIBLE?63:0);
-            boolean front=dialog||webPage;
-            web.setTranslationZ(front?k.dp(12):0);
-            web.setImportantForAccessibility(front?View.IMPORTANT_FOR_ACCESSIBILITY_AUTO:View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
-            root.setImportantForAccessibility(dialog?View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS:View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
-            if(front&&!modal&&dialog)web.requestFocus();
-            embedded=webPage;modal=dialog;
+            if(panel!=null)photoVersion=panel.optInt("photoRevision");
+            panels.render(panel);modal=dialog;
         }catch(Exception e){
             Log.e("Tripbook","Cannot create native view: "+e.getClass().getSimpleName());
             fallback();
@@ -167,7 +170,7 @@ final class Pocket {
                 switch(page){
                     case "island":title="汕头 · 南澳岛";break;
                     case "islandDay":title="第 "+d.optInt("day")+" 天  ·  "+(d.optBoolean("compact")?"编排行程":"方案 "+d.optString("active"));break;
-                    case "islandBudget":title=d.optBoolean("advanced")?"账本设置":"旅行账本";break;
+                    case "islandBudget":title="旅行账本";break;
                     case "islandReturn":title=d.optBoolean("advanced")?"返程编排":"返程安排";break;
                     default:title="出行清单";
                 }
@@ -188,6 +191,7 @@ final class Pocket {
             case "day":tool("settings","当天设置","daySetup");tool("add","新增行程","add");break;
             case "ledger":tool("export","导出明细","billCSV");tool("add","记一笔","bill");break;
             case "checks":tool("add","加一项","ckAdd");break;
+            case "islandReturn":if(d.optBoolean("advanced")){tool("check","结束编排","sysBack");tool("add","新增返程段","ret:add");}else{tool("edit","返程编排","is:advanced");tool("list","清单","is:check");}break;
             case "islandDay":tool(d.optBoolean("compact")?"book":"edit","切换编排模式","is:view");tool("add","增加安排","is:add");break;
             case "islandBudget":tool("export","导出账本 CSV","il:csv");tool("list","清单","is:check");break;
             case "islandChecklist":tool("export","备份与恢复","is:backup");break;
@@ -231,7 +235,7 @@ final class Pocket {
         item.addView(k.icon(icon,23,c),k.dp(23),k.dp(23));k.gap(item,3);
         TextView text=k.text(label,11,c,selected);text.setGravity(Gravity.CENTER);k.add(item,text);
         item.setSelected(selected);item.setContentDescription(label);
-        if(selected&&!embedded){
+        if(selected){
             k.touch(item);item.setOnClickListener(v->{
                 View child=body.getChildAt(0);
                 if(child instanceof ScrollView)((ScrollView)child).smoothScrollTo(0,0);
@@ -243,6 +247,7 @@ final class Pocket {
         if(id==null||id.isEmpty())return;
         boolean custom=id.startsWith("cover:")||id.startsWith("item:");
         String key=custom?id+"@"+(state==null?"":state.optString("id")+":"+state.optString("modified")):id;
+        if(id.startsWith("modal:"))key=generation+":"+id+":"+photoVersion;
         if(id.startsWith("cover:")&&state!=null&&state.has("rows")){
             JSONArray rows=state.optJSONArray("rows");
             for(int i=0;i<rows.length();i++){

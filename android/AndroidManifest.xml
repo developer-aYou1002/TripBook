@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="cn.niko.tripbook" android:versionCode="3" android:versionName="2.1.0">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="cn.niko.tripbook" android:versionCode="4" android:versionName="2.2.0">
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="36"/>
     <uses-permission android:name="android.permission.INTERNET"/>
     <application android:allowBackup="false" android:fullBackupContent="false" android:label="旅行手记" android:icon="@mipmap/trip" android:roundIcon="@mipmap/trip" android:usesCleartextTraffic="false" android:supportsRtl="true" android:theme="@style/TripTheme">

@@ -116,11 +116,14 @@ final class IslandReturn {
         minutes.setInputType(InputType.TYPE_CLASS_NUMBER);
         price.setText(s("fare"));minutes.setText(s("minutes"));
         price.setSelectAllOnFocus(true);minutes.setSelectAllOnFocus(true);
-        k.add(fields,k.text("含桥费整车价（元）",14,INK,true));k.add(fields,price);
-        k.add(fields,k.text("导航车程（分钟）",14,INK,true),10);k.add(fields,minutes);
-        AlertDialog dlg=new AlertDialog.Builder(k.ctx).setTitle("调整约车预案").setView(fields)
-                .setNegativeButton("取消",null).setPositiveButton("更新",null).show();
-        dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+        k.add(fields,k.text("含桥费整车价（元）",14,INK,true));k.add(fields,price,6);
+        k.add(fields,k.text("导航车程（分钟）",14,INK,true),10);k.add(fields,minutes,6);
+        for(EditText e:new EditText[]{minutes,price}){
+            k.bg(e,BG,13);k.pad(e,12,10);e.setMinHeight(k.dp(47));e.setTextColor(INK);e.setTextSize(16);
+        }
+        TextView save=k.btn("更新报价与车程",null,true);k.touch(save);
+        android.app.Dialog dlg=NativePanels.local(k,"调整约车预案",fields,save);
+        save.setOnClickListener(v->{
             String amount=price.getText().toString().trim(),time=minutes.getText().toString().trim();
             if(!amount.matches("[0-9]{1,7}([.][0-9]{1,2})?") || Double.parseDouble(amount)<0.01 || Double.parseDouble(amount)>9999999){
                 price.setError("请输入 0.01 至 9999999 元");return;

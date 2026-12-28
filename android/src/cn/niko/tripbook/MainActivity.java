@@ -15,7 +15,6 @@ import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
-import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
@@ -39,14 +38,14 @@ import java.util.concurrent.atomic.AtomicInteger;
 public final class MainActivity extends Activity {
     private static final String HOST="appassets.androidplatform.net";
     private static final String HOME="https://"+HOST+"/index.html";
-    private static final int PICK_DIR=20,IMPORT=21,RESTORE=22,EXPORT=23,WEB_FILE=24;
+    private static final int PICK_DIR=20,IMPORT=21,RESTORE=22,EXPORT=23,PHOTO=25,ISLAND_BACKUP=26;
     private static final int PAPER=0xfff5f7f9;
     private FolderBackup data;
     private DeepSeekClient planner;
     private WebView web;
     private Pocket pocket;
     private TextView loading;
-    private ValueCallback<Uri[]> fileInput;
+    private long targetForm;
     private int pending;
     private String exportData;
     private boolean zipOut;
@@ -88,7 +87,10 @@ public final class MainActivity extends Activity {
         try{
             web=new WebView(this);
             configure();
-            frame.addView(web,ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.MATCH_PARENT);
+            // The WebView is a hidden, offline computation host only. It never accepts input.
+            web.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+            web.setFocusable(false);web.setVisibility(View.INVISIBLE);
+            frame.addView(web,1,1);
             pocket=new Pocket(this,frame,web);
             web.loadUrl(HOME);
         }catch(RuntimeException error){
@@ -171,15 +173,16 @@ public final class MainActivity extends Activity {
             }
             @Override public void onPageFinished(WebView view,String url){
                 if(!page(Uri.parse(url)))return;
-                view.evaluateJavascript("typeof window.tripBack==='function' && typeof Object.hasOwn==='function'"+
+                view.evaluateJavascript("typeof window.mobileAction==='function' && typeof Object.hasOwn==='function'"+
                         " && typeof Array.prototype.at==='function'",ok->{
                     if(web==null||!url.equals(view.getUrl()))return;
                     if("true".equals(ok)){
                         loading.setVisibility(View.GONE);
+                        view.evaluateJavascript("window.refreshApp&&window.refreshApp()",null);
                         return;
                     }
                     loading.setTextSize(16);
-                    loading.setText("页面未能正常启动，请点此返回旅行库重试。\n若仍无法打开，请更新 Android System WebView。");
+                    loading.setText("旅行库未能启动，请点此重试。\n若仍无法打开，请更新 Android System WebView。");
                     loading.setOnClickListener(v->web.loadUrl(HOME));
                     loading.setVisibility(View.VISIBLE);
                 });
@@ -188,7 +191,7 @@ public final class MainActivity extends Activity {
                 if(!request.isForMainFrame())return;
                 loading.setVisibility(View.VISIBLE);
                 loading.setTextSize(16);
-                loading.setText("页面未能打开，请点此重试。");
+                loading.setText("暂时无法打开旅行，请点此重试。");
                 loading.setOnClickListener(v->web.loadUrl(HOME));
             }
         });
@@ -227,16 +230,6 @@ public final class MainActivity extends Activity {
                 return true;
             }
 
-            @Override public boolean onShowFileChooser(WebView v,ValueCallback<Uri[]> cb,FileChooserParams params){
-                if(pending!=0){cb.onReceiveValue(null);return true;}
-                fileInput=cb;
-                boolean image=false;
-                for(String type:params.getAcceptTypes())if(type.startsWith("image/"))image=true;
-                Intent select=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
-                        .setType(image?"image/*":"*/*");
-                if(!open(select,WEB_FILE)){fileInput=null;cb.onReceiveValue(null);}
-                return true;
-            }
         });
     }
     private void back(){
@@ -246,6 +239,10 @@ public final class MainActivity extends Activity {
         });
     }
     @Override public void onBackPressed(){back();}
+    @Override public void onConfigurationChanged(android.content.res.Configuration c){
+        super.onConfigurationChanged(c);
+        if(pocket!=null)pocket.resize();
+    }
     @Override protected void onStop(){
         super.onStop();
         if(data!=null)data.flushOnStop();
@@ -253,7 +250,6 @@ public final class MainActivity extends Activity {
     @Override protected void onDestroy(){
         if(pocket!=null)pocket.close();
         if(planner!=null)planner.close();
-        if(fileInput!=null)fileInput.onReceiveValue(null);
         if(web!=null){
             web.removeJavascriptInterface("Native");
             if(web.getParent()!=null)((ViewGroup)web.getParent()).removeView(web);
@@ -283,7 +279,7 @@ public final class MainActivity extends Activity {
     void event(String type,String payload){
         runOnUiThread(()->{
             if(web==null||isFinishing()||isDestroyed()||!page(Uri.parse(String.valueOf(web.getUrl()))))return;
-            if(type.equals("restore")||type.equals("import")){
+            if(type.equals("restore")||type.equals("import")||type.equals("islandFile")||type.startsWith("photo/")){
                 int token=nextToken.incrementAndGet();
                 inbox.put(token,payload);
                 String js="(function(){if(typeof window.onNative!=='function')return false;"+
@@ -340,24 +336,24 @@ public final class MainActivity extends Activity {
         if(request!=pending||pending==0)return;
         pending=0;
         Uri uri=result==RESULT_OK&&intent!=null?intent.getData():null;
-        if(request==WEB_FILE){
-            ValueCallback<Uri[]> cb=fileInput;
-            fileInput=null;
-            if(cb!=null)cb.onReceiveValue(uri!=null&&"content".equals(uri.getScheme())?new Uri[]{uri}:null);
-            return;
-        }
+        if(uri==null&&(request==PHOTO||request==ISLAND_BACKUP))return;
         if(uri==null){
             exportData=null;
             event("message","已取消，未更改任何文件。");
             return;
         }
         if(request==PICK_DIR){data.setFolder(uri,intent.getFlags());return;}
+        final long photoForm=targetForm;
         final String content=exportData;
         final boolean zip=zipOut;
         exportData=null;
         data.io.execute(()->{
             try{
-                if(request==EXPORT){
+                if(request==PHOTO){
+                    event("photo/"+photoForm,LocalPhoto.read(getContentResolver(),uri));
+                }else if(request==ISLAND_BACKUP){
+                    event("islandFile",TripFiles.read(getContentResolver(),uri,true));
+                }else if(request==EXPORT){
                     TripFiles.export(getContentResolver(),uri,content,zip);
                     event("message","文件已保存。");
                 }else{
@@ -419,6 +415,14 @@ public final class MainActivity extends Activity {
         }
         @JavascriptInterface public void exportFile(String name,String mime,String content){export(name,mime,content,false);}
         @JavascriptInterface public void exportZip(String name,String content){export(name,"application/zip",content,true);}
+        @JavascriptInterface public void choosePhoto(int form){
+            onPlannerPage(()->{
+                if(pending!=0)return;
+                targetForm=form;
+                open(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*"),PHOTO);
+            });
+        }
+        @JavascriptInterface public void islandFile(){onPlannerPage(()->pick(ISLAND_BACKUP));}
         @JavascriptInterface public void importFile(){runOnUiThread(()->pick(IMPORT));}
         @JavascriptInterface public void restore(){runOnUiThread(()->pick(RESTORE));}
         @JavascriptInterface public void exit(){runOnUiThread(()->finish());}

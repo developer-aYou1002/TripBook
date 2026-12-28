@@ -87,5 +87,5 @@ final class Kit {
         box.addView(icon(icon,22,INK),new FrameLayout.LayoutParams(dp(22),dp(22),Gravity.CENTER));box.setContentDescription(label);
         tap(box,action);return box;
     }
-    View divider(){View v=new View(ctx);v.setBackgroundColor(LINE);v.setMinimumHeight(1);return v;}
+    View divider(){View v=new View(ctx){@Override protected void onMeasure(int w,int h){setMeasuredDimension(MeasureSpec.getSize(w),1);}};v.setVisibility(View.VISIBLE);v.setBackgroundColor(LINE);return v;}
 }

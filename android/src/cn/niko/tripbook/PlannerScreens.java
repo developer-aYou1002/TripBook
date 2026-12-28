@@ -279,7 +279,6 @@ final class PlannerScreens {
     }
     private void fixedDialog(int index,JSONObject old){
         LinearLayout box=k.col();k.pad(box,20,12);
-        ScrollView scroll=new ScrollView(k.ctx);scroll.addView(box);
         EditText name=input(null,old.optString("title"),"安排名称，如去程高铁",60,InputType.TYPE_CLASS_TEXT);
         k.add(box,name);
         String[] dates=new String[d.optInt("dayCount")];
@@ -299,10 +298,9 @@ final class PlannerScreens {
         EditText cost=input(null,old.optString("estimate"),"全员费用（元）",10,InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_FLAG_DECIMAL);
         k.add(box,cost,5);
         note(box,"费用留空由 AI 估算。如含往返车票，请在名称里注明。");
-        AlertDialog dlg=new AlertDialog.Builder(k.ctx).setTitle(index<0?"添加固定安排":"修改固定安排").setView(scroll)
-            .setNegativeButton("取消",null).setPositiveButton("保存",null).create();
-        dlg.show();
-        dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+        TextView save=k.btn("保存",null,true);k.touch(save);
+        android.app.Dialog dlg=NativePanels.local(k,index<0?"添加固定安排":"修改固定安排",box,save);
+        save.setOnClickListener(v->{
             String title=name.getText().toString().trim(),time=when.getText().toString(),price=cost.getText().toString();
             if(title.isEmpty()){name.setError("请填写安排名称");return;}
             int minutes;

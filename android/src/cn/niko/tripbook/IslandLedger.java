@@ -73,7 +73,7 @@ final class IslandLedger {
         k.add(root,hero);
         LinearLayout buttons=k.row();
         k.flex(buttons,add("记一笔",null,true));k.gap(buttons,9);
-        k.add(buttons,k.btn("更多设置","is:advanced",false));k.add(root,buttons,12);
+        k.add(buttons,k.btn("账本工具","ledgerTools",false));k.add(root,buttons,12);
         LinearLayout tabs=k.row();k.bg(tabs,0xffe7edf4,16);k.pad(tabs,4);
         String[] keys={"entries","budget","aa"},titles={"实付明细","预算对照","双人 AA"};
         for(int i=0;i<keys.length;i++){
@@ -170,12 +170,21 @@ final class IslandLedger {
     }
 
     private Spinner choices(LinearLayout box,String title,String[] labels,int initial){
-        k.add(box,k.text(title,13,MUTED,false),13);
+        k.add(box,k.text(title,14,INK,true),13);
         Spinner spinner=new Spinner(k.ctx,Spinner.MODE_DIALOG);
-        ArrayAdapter<String> adapter=new ArrayAdapter<>(k.ctx,android.R.layout.simple_spinner_item,labels);
+        ArrayAdapter<String> adapter=new ArrayAdapter<String>(k.ctx,android.R.layout.simple_spinner_item,labels){
+            @Override public View getView(int position,View reuse,android.view.ViewGroup parent){
+                TextView label=k.one(labels[position],15,BLUE,true);
+                label.setGravity(Gravity.CENTER_VERTICAL);label.setMinHeight(k.dp(46));k.pad(label,5,6);
+                android.graphics.drawable.Drawable down=k.icon("chevronDown",18,BLUE).getDrawable();
+                if(down!=null)down.setBounds(0,0,k.dp(18),k.dp(18));
+                label.setCompoundDrawables(null,null,down,null);label.setCompoundDrawablePadding(k.dp(8));
+                return label;
+            }
+        };
         adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
         spinner.setAdapter(adapter);spinner.setPrompt(title);spinner.setContentDescription(title);
-        spinner.setSelection(initial);spinner.setMinimumHeight(k.dp(46));k.add(box,spinner,3);
+        k.bg(spinner,SKY,13);k.pad(spinner,7,0);spinner.setSelection(initial);spinner.setMinimumHeight(k.dp(46));k.add(box,spinner,3);
         return spinner;
     }
     private int index(String[] values,String key){
@@ -183,7 +192,7 @@ final class IslandLedger {
         return 0;
     }
     private EditText field(LinearLayout box,String title,String value,boolean numeric){
-        k.add(box,k.text(title,13,MUTED,false),13);
+        k.add(box,k.text(title,14,INK,true),13);
         EditText input=new EditText(k.ctx);
         input.setSingleLine(true);input.setContentDescription(title);
         input.setInputType(numeric?InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_FLAG_DECIMAL:InputType.TYPE_CLASS_TEXT);
@@ -204,8 +213,7 @@ final class IslandLedger {
             labels[i]=item.optString("label");
             if(item.optString("id").equals(initialItem))selected=i;
         }
-        ScrollView scroll=new ScrollView(k.ctx);
-        LinearLayout box=k.col();scroll.addView(box);k.pad(box,21,8);
+        LinearLayout box=k.col();
         String amount=updating?BigDecimal.valueOf(existing.optLong("amount"),2).toPlainString():"";
         EditText price=field(box,"两人实付合计（元）",amount,true);
         price.setSelectAllOnFocus(true);
@@ -226,19 +234,19 @@ final class IslandLedger {
             }
             public void onNothingSelected(AdapterView<?> parent){}
         });
-        AlertDialog.Builder builder=new AlertDialog.Builder(k.ctx)
-            .setTitle(updating?"编辑花费":"记一笔").setView(scroll)
-            .setNegativeButton("取消",null).setPositiveButton(updating?"保存修改":"记入账本",null);
-        if(updating)builder.setNeutralButton("删除",(dialog,which)->{
+        LinearLayout buttons=k.row();
+        TextView remove=k.btn("删除",null,false);remove.setTextColor(RED);k.bg(remove,0xffffefe6,14);
+        if(updating){k.add(buttons,remove);k.gap(buttons,10);}
+        TextView save=k.btn(updating?"保存修改":"记入账本",null,true);
+        k.flex(buttons,save);
+        android.app.Dialog dialog=NativePanels.local(k,updating?"编辑花费":"记一笔",box,buttons);
+        if(updating)remove.setOnClickListener(v->{
             JSONObject payload=new JSONObject();
             try{payload.put("active",s("active")).put("id",existing.optString("id"));}
             catch(JSONException error){throw new IllegalStateException(error);}
-            k.send("il:delete",payload);
+            dialog.dismiss();k.send("il:delete",payload);
         });
-        AlertDialog dialog=builder.create();dialog.show();
-        dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
-        if(updating)dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setTextColor(RED);
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+        save.setOnClickListener(v->{
             long cents;
             try{
                 BigDecimal value=new BigDecimal(price.getText().toString().trim());
