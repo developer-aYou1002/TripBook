@@ -16,6 +16,8 @@ public final class ShareTargetTest {
         check(ShareTarget.action(target.match(Arrays.asList(invalid,other)))==CREATE);
         JSONObject mine=new JSONObject().put("id",target.id).put("valid",true).put("owner",false);
         check(ShareTarget.action(target.match(Arrays.asList(other,invalid,mine)))==MANAGE);
+        check(ShareTarget.action(mine.put("role","viewer"))==VIEWER);
+        check(ShareTarget.action(mine.put("role","editor"))==MANAGE);
         check(ShareTarget.action(mine.put("owner",true))==INVITE);
         check(ShareTarget.action(mine.put("conflict",true))==CONFLICT);
         check(ShareTarget.action(mine.put("revoked",true))==REVOKED);

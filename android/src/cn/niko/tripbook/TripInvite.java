@@ -4,7 +4,7 @@ package cn.niko.tripbook;
 final class TripInvite {
     private TripInvite() {}
     // Public HTTPS endpoint. No privileged credentials are part of an APK.
-    static final String ORIGIN="https://br-spring-resonance-br6asvmx-tripbook.compute.c-6.ap-southeast-1.aws.neon.tech";
+    static final String ORIGIN=SyncTransport.DEFAULT;
     private static final String CODE="[a-zA-Z0-9_-]{22}";
 
     static String link(String origin,String code){

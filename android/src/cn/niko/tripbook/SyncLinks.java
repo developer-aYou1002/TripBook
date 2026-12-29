@@ -80,6 +80,8 @@ final class SyncLinks {
         JSONObject meta=new JSONObject();
         for(String k:new String[]{"id","origin","device","title","revision","room","time","owner","uid"})
             meta.put(k,data.get(k));
+        meta.put("role",SyncSession.role(data));
+        if(data.has("session"))meta.put("session",data.getString("session"));
         meta.put("size",bytes.length);
         synchronized(store){
             SQLiteDatabase db=db();

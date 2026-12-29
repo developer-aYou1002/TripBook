@@ -14,6 +14,7 @@ final class SyncManager {
     interface Task<T>{T run() throws Exception;}
     static final class Deferred extends Exception {}
     final SyncLinks links;
+    final AccountStore account;
     private final MainActivity activity;
     private final Handler main=new Handler(Looper.getMainLooper());
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
@@ -41,7 +42,7 @@ final class SyncManager {
                             ||(island!=null&&!island.equals(item.optString("id"))))continue;
                         try{
                             String outcome=sync(uid,true,null,false);
-                            if(!outcome.equals("双方已同步"))tell(outcome+" · "+item.optString("title"));
+                            if(!outcome.equals("双方已同步")&&!outcome.equals(SyncSession.VIEWER_IDLE))tell(outcome+" · "+item.optString("title"));
                         }catch(Deferred e){break;}
                         catch(Exception e){
                             String before=notices.put(uid,reason(e));
@@ -59,6 +60,7 @@ final class SyncManager {
     };
     SyncManager(MainActivity activity,TravelStore store){
         this.activity=activity;links=new SyncLinks(activity,store);
+        account=new AccountStore(activity,links);
         panel=new SyncPanel(activity,this);
     }
     void foreground(boolean value){
@@ -87,7 +89,7 @@ final class SyncManager {
             }catch(Exception e){main.post(()->{if(!closed)fail.accept(e);});}
         });
     }
-    private SyncSession.Engine engine(String uid,boolean auto){
+    SyncSession.Engine engine(String uid,boolean auto){
         return new SyncSession.Engine(){
             public void check()throws Exception{
                 if(!active||closed||(!uid.isEmpty()&&!links.valid(uid)))throw new Deferred();
@@ -149,7 +151,9 @@ final class SyncManager {
     }
     String sync(String uid,boolean auto,SyncSession.Conflict resolution,boolean useLocal)throws Exception{
         JSONObject state=links.load(uid);
+        account.guard(state);
         long initial=state.getLong("revision");
+        String role=SyncSession.role(state);
         SyncSession s=new SyncSession(state,links.token(uid),engine(uid,auto));
         String result;
         if(resolution!=null){
@@ -163,15 +167,25 @@ final class SyncManager {
                 throw failure;
             }
         }
-        if(initial!=state.getLong("revision"))links.save(state,false);
+        boolean changed=!role.equals(SyncSession.role(state));
+        if(initial!=state.getLong("revision")||changed)links.save(state,false);
+        if(changed)main.post(this::detailChanged);
         if(state.optBoolean("conflict"))links.resumeAfterResolution(uid);
         notices.remove(uid);
         return result;
     }
     JSONObject manage(JSONObject m,String action,String id)throws Exception{
+        return manage(m,action,id,null);
+    }
+    JSONObject manage(JSONObject m,String action,String id,String role)throws Exception{
+        account.guard(m);
         String uid=m.getString("uid");
         SyncTransport api=new SyncTransport(m.getString("origin"));
         JSONObject data=id==null?null:new JSONObject().put("id",id);
+        if(role!=null){
+            if(data==null)data=new JSONObject();
+            data.put("role",role);
+        }
         JSONObject result=api.manage(links.token(uid),action,data);
         if(action.equals("leave")&&result.getBoolean("ok"))links.forget(uid);
         return result;

@@ -58,6 +58,7 @@ final class Pocket {
         if(dead||action==null||action.isEmpty())return;
         if(action.equals("chat")){if(chat==null)chat=new Chat(k,web,(FrameLayout)root.getParent());chat.open(data==null?"":data.optString("draft"));return;}
         if(action.equals("scanInvite")){((MainActivity)ctx).scanInvite();return;}
+        if(action.equals("account")){((MainActivity)ctx).sharing().panel.openAccount(state.optJSONArray("rows"));return;}
         if(action.equals("sync")){((MainActivity)ctx).showSync(state.optJSONArray("rows"));return;}
         if(action.equals("new")){NewTravel.show(k);return;}
         if(action.equals("ledgerTools")||action.equals("quick")||action.equals("search")||action.startsWith("more:")){

@@ -7,7 +7,7 @@ import org.json.JSONObject;
  * including multiple independent copies of the two island itineraries. */
 final class ShareTarget {
     enum Action {
-        CREATE("发起共享"), INVITE("邀请同行人"), MANAGE("管理共享"),
+        CREATE("发起共享"), INVITE("邀请同行人"), MANAGE("管理共享"), VIEWER("管理共享"),
         CONFLICT("处理冲突"), REVOKED("管理授权");
         final String label;
         Action(String name){label=name;}
@@ -32,6 +32,7 @@ final class ShareTarget {
         if(link==null)return Action.CREATE;
         if(link.optBoolean("revoked"))return Action.REVOKED;
         if(link.optBoolean("conflict"))return Action.CONFLICT;
-        return link.optBoolean("owner")?Action.INVITE:Action.MANAGE;
+        if(link.optBoolean("owner"))return Action.INVITE;
+        return "viewer".equals(link.optString("role"))?Action.VIEWER:Action.MANAGE;
     }
 }

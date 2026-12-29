@@ -23,7 +23,7 @@ import static cn.niko.tripbook.Kit.*;
 final class SyncPanel {
     private final SyncManager sync;
     private final MainActivity ctx;
-    private final Kit k;
+    final Kit k;
     private Dialog dialog;
     private LinearLayout body;
     private TextView status,title,close;
@@ -32,11 +32,16 @@ final class SyncPanel {
     private final Set<String> linked=new HashSet<>();
     private boolean busy;
     private ShareTarget focused;
-    private Runnable back;
+    Runnable back;
 
     SyncPanel(MainActivity a,SyncManager s){ctx=a;sync=s;k=new Kit(ctx,null);}
     boolean showing(){return dialog!=null&&dialog.isShowing();}
     void close(){if(dialog!=null)dialog.dismiss();dialog=null;busy=false;}
+    void openAccount(JSONArray trips){
+        if(showing()||busy||trips==null)return;
+        launch(trips);
+        new AccountPanel(this,sync,body,ctx).open("");
+    }
     private void nav(){if(!busy)back.run();}
     void open(JSONArray trips){
         if(showing()||busy||trips==null)return;
@@ -111,33 +116,33 @@ final class SyncPanel {
             (int)(ctx.getResources().getDisplayMetrics().heightPixels*.87));
     }
     private void hit(View v,Runnable r){k.touch(v);v.setOnClickListener(x->{if(!busy)r.run();});}
-    private TextView button(String name,boolean primary,Runnable r){
+    TextView button(String name,boolean primary,Runnable r){
         TextView b=k.btn(name,null,primary);hit(b,r);return b;
     }
-    private void line(LinearLayout group,View left,View right){
+    void line(LinearLayout group,View left,View right){
         LinearLayout row=k.row();k.flex(row,left);k.gap(row,8);k.flex(row,right);k.add(group,row,11);
     }
-    private void note(LinearLayout group,String text){k.add(group,k.text(text,13,MUTED,false),7);}
-    private void message(String text,boolean error){
+    void note(LinearLayout group,String text){k.add(group,k.text(text,13,MUTED,false),7);}
+    void message(String text,boolean error){
         status.setVisibility(text.isEmpty()?View.GONE:View.VISIBLE);status.setText(text);
         status.setTextColor(error?RED:GREEN);status.setBackgroundColor(error?0xfffdefe8:0xffe1f3eb);
     }
-    private void section(String name,boolean top){
+    void section(String name,boolean top){
         body.removeAllViews();scroll.scrollTo(0,0);
         title.setText(name);close.setText(top?"完成":"返回");
         back=top?this::close:()->home("");
         message("",false);
     }
-    private void confirm(String name,String detail,String action,Runnable r){
+    void confirm(String name,String detail,String action,Runnable r){
         AlertDialog a=new AlertDialog.Builder(ctx).setTitle(name).setMessage(detail)
                 .setNegativeButton("取消",null).setPositiveButton(action,(d,i)->r.run()).create();
         a.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);a.show();
     }
     private void idle(){busy=false;dialog.setCancelable(true);close.setEnabled(true);close.setAlpha(1);}
-    private <T> void task(String label,SyncManager.Task<T> fn,Consumer<T> done){
+    <T> void task(String label,SyncManager.Task<T> fn,Consumer<T> done){
         task(label,fn,done,null);
     }
-    private <T> void task(String label,SyncManager.Task<T> fn,Consumer<T> done,Consumer<Exception> fail){
+    <T> void task(String label,SyncManager.Task<T> fn,Consumer<T> done,Consumer<Exception> fail){
         if(busy||!showing())return;
         View focus=dialog.getCurrentFocus();
         if(focus!=null)((InputMethodManager)ctx.getSystemService(Context.INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(focus.getWindowToken(),0);
@@ -185,7 +190,10 @@ final class SyncPanel {
         boolean valid=m.optBoolean("valid"),auto=m.optBoolean("auto"),owner=m.optBoolean("owner");
         LinearLayout c=k.card();k.add(body,c,11);
         k.add(c,k.text(m.optString("title"),17,INK,true));
-        note(c,(owner?"发起人":"同行人")+" · "+m.optString("device")+"\n"+m.optString("origin"));
+        boolean account=m.has("session"),viewer="viewer".equals(m.optString("role"));
+        note(c,(owner?"管理员":viewer?"只读成员":"可编辑成员")+" · "+m.optString("device")+
+                (account?" · 已绑定账号":"")+"\n"+m.optString("origin"));
+        if(viewer)note(c,"只读权限仅接收同行更新。本机编辑不会上传，收到新版本时本机改动将另存到归档。");
         boolean revoked=m.optBoolean("revoked");
         if(revoked)note(c,"该设备已失去授权。本机数据仍保留，请仅本机解绑后使用新邀请码加入。");
         else if(valid){
@@ -205,11 +213,20 @@ final class SyncPanel {
             }
             else k.add(c,button("管理设备",false,()->devices(m)),10);
         }
+        if(AccountStore.allowed(m)&&!account&&sync.account.active())
+            k.add(c,button("绑定当前账号",false,()->bind(m)),10);
         TextView end=button(owner?"结束共享":"退出共享",false,()->leave(m,false));end.setTextColor(RED);k.bg(end,WHITE,10);
         TextView forget=button("仅本机解绑",false,()->leave(m,true));
         if(revoked)k.add(c,forget,9);else line(c,end,forget);
     }
-    private EditText field(LinearLayout group,String name,String value,String hint,int length,boolean secret){
+    private void bind(JSONObject m){
+        boolean owner=m.optBoolean("owner");
+        confirm("绑定当前账号？","将「"+m.optString("title")+"」的"+(owner?"管理员":"同行人")+
+            "权限绑定到 "+sync.account.email()+"。换机可恢复，无法改绑到其他账号。"+
+            (owner?"绑定后自动备份该云端旅行。":""),"确认绑定",()->
+            task("正在绑定…",()->sync.account.bind(m.getString("uid")),this::home));
+    }
+    EditText field(LinearLayout group,String name,String value,String hint,int length,boolean secret){
         k.add(group,k.text(name,14,INK,true),14);
         EditText v=new EditText(ctx);v.setTextColor(INK);v.setTextSize(15);v.setHintTextColor(MUTED);
         v.setSingleLine();v.setSaveEnabled(false);v.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
@@ -278,9 +295,16 @@ final class SyncPanel {
             }
         }else{
             k.add(c,k.text(pinned?"收到一份旅行邀请":"加入同行人的旅行",17,INK,true));
-            note(c,"确认后下载一个独立副本，双方可以编辑。原有旅行不会被覆盖。");
+            note(c,"确认后下载独立副本，编辑权限由发起人设置。原有旅行不会被覆盖。");
         }
-        EditText label=field(c,"设备名称",sync.links.deviceName(),"例如  小林的手机",64,false);
+        boolean signed=owner&&TripInvite.ORIGIN.equals(origin)&&sync.account.active();
+        EditText label=field(c,"设备名称",signed?sync.account.device():sync.links.deviceName(),"例如  小林的手机",64,false);
+        CheckBox account=new CheckBox(ctx);
+        if(signed){
+            account.setText("使用账号同步 · "+sync.account.email());
+            account.setChecked(true);account.setTextColor(INK);account.setTextSize(14);k.add(c,account,10);
+            note(c,"登录账号可换机恢复。取消勾选可沿用仅设备授权的创建密钥。");
+        }
         boolean saved=owner&&sync.links.hasCreator(origin);
         LinearLayout kept=k.col();k.add(c,kept);
         LinearLayout entry=k.col();k.add(c,entry);
@@ -303,12 +327,21 @@ final class SyncPanel {
             k.add(kept,k.text("已在本机加密保存创建密钥",14,GREEN,true),13);
             line(kept,button("更换密钥",false,replace),button("清除密钥",false,()->forget(origin)));
         }
+        if(signed){
+            account.setOnCheckedChangeListener((v,checked)->{
+                kept.setVisibility(!checked&&saved?View.VISIBLE:View.GONE);
+                entry.setVisibility(!checked&&!saved?View.VISIBLE:View.GONE);
+                secret.setText("");
+            });
+            kept.setVisibility(View.GONE);entry.setVisibility(View.GONE);
+        }
         Runnable connect=()->{
             String name=label.getText().toString().trim();
             if(name.isEmpty()){message("请填写设备名称。",true);return;}
             String value=secret.getText().toString().trim();
+            boolean useAccount=signed&&account.isChecked();
             boolean reuse=saved&&entry.getVisibility()==View.GONE;
-            if(owner&&!reuse&&!value.matches("[a-zA-Z0-9_-]{32,256}")){
+            if(owner&&!useAccount&&!reuse&&!value.matches("[a-zA-Z0-9_-]{32,256}")){
                 message("请填写正确的服务器创建密钥。",true);return;
             }
             String key=owner?(reuse?null:value):TripInvite.code(origin,value);
@@ -318,14 +351,15 @@ final class SyncPanel {
             int i=focused!=null?0:spinner.getSelectedItemPosition();
             String local=owner?(focused!=null?focused.id:ids.get(i)):"";
             boolean keep=owner&&remember.isChecked();
-            Runnable send=()->task("正在安全连接…",()->sync.connect(origin,name,local,key,keep),m->{
+            Runnable send=()->task("正在安全连接…",()->useAccount?
+                sync.account.create(local,name,sync.engine("",false)):sync.connect(origin,name,local,key,keep),m->{
                 secret.setText("");
-                home(!owner?"已加入「"+m.optString("title")+"」，可回旅行库查看。":
+                home(!owner?"已加入「"+m.optString("title")+"」 · "+("viewer".equals(m.optString("role"))?"只读":"可编辑")+"。可回旅行库查看。":
                     m.optBoolean("profileWarning")?"共享已创建，但本机密钥设置未能更新，请检查保存状态。":
                     "已创建共享，点「邀请同行人」发送邀请。");
             },err->{if(err instanceof SyncManager.CreatorFailure)replace.run();});
-            String detail=origin+"\n\n"+(owner?titles.get(i)+"\n将上传所有方案、行程备注、清单、同行人称呼和账单。照片、聊天和接口密钥留在手机。":
-                "将从这个地址下载共享副本，之后双方都能编辑。")+"\n\n加入后启用前台自动同步，可随时暂停。请仅连接受信任的服务器。";
+            String detail=origin+"\n\n"+(useAccount?"将绑定到 "+sync.account.email()+" 并启用云端自动备份。\n":"")+(owner?titles.get(i)+"\n将上传所有方案、行程备注、清单、同行人称呼和账单。照片、聊天和接口密钥留在手机。":
+                "将从这个地址下载共享副本。编辑权限由发起人设置。")+"\n\n加入后启用前台自动同步，可随时暂停。请仅连接受信任的服务器。";
             if(pinned)send.run();
             else confirm(owner?"共享这趟旅行？":"加入这趟旅行？",detail,owner?"开始共享":"确认加入",send);
         };
@@ -368,6 +402,14 @@ final class SyncPanel {
         catch(android.content.ActivityNotFoundException e){message("未找到分享应用，请使用复制。",true);}
     }
     private void invite(JSONObject m){
+        if(!TripInvite.ORIGIN.equals(m.optString("origin"))){invite(m,false);return;}
+        AlertDialog dialog=new AlertDialog.Builder(ctx).setTitle("设置邀请权限")
+                .setItems(new String[]{"可编辑 · 一起排行程、记账","只读 · 只接收共享更新"},(d,index)->invite(m,index==1))
+                .setNegativeButton("取消",null).create();
+        dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        dialog.show();
+    }
+    private void invite(JSONObject m,boolean viewer){
         String origin=m.optString("origin");
         int size=Math.min(1024,Math.min(k.dp(212),ctx.getResources().getDisplayMetrics().widthPixels-k.dp(88)));
         task("正在生成一次性邀请…",()->{
@@ -376,7 +418,7 @@ final class SyncPanel {
                 try{web=new SyncTransport(origin).supportsInvites();}
                 catch(Exception legacy){/* Original Go servers support manual invitations only. */}
             }
-            String code=sync.manage(m,"invite",null).optString("invite");
+            String code=sync.manage(m,"invite",null,viewer?"viewer":null).optString("invite");
             if(!code.matches("[A-Za-z0-9_-]{22}"))throw new SyncTransport.Failure(0,"邀请码格式异常，请检查服务。");
             String link=web?TripInvite.link(origin,code):"";
             android.graphics.Bitmap qr=null;
@@ -387,7 +429,7 @@ final class SyncPanel {
             section("邀请同行人",false);
             LinearLayout c=k.card();k.add(body,c);
             k.add(c,k.text(m.optString("title"),18,INK,true));
-            note(c,"同行人可查看并编辑。邀请 15 分钟内有效，限用一次。再次生成会使上次邀请失效。");
+            note(c,(viewer?"只读邀请 · 同行人不能修改共享内容。":"可编辑邀请 · 同行人可排行程和记账。")+"邀请 15 分钟内有效，限用一次。再次生成会使上次邀请失效。");
             boolean web=!inv.link.isEmpty();
             if(web){
                 if(inv.qr!=null){
@@ -437,27 +479,38 @@ final class SyncPanel {
         task("正在获取有权限的设备…",()->sync.manage(m,"devices",null).getJSONArray("devices"),list->{
             section("管理设备",false);
             LinearLayout c=k.card();k.add(body,c);
-            k.add(c,k.text(m.optString("title"),18,INK,true));note(c,"移除后无法继续同步，已经下载的本机数据会保留。");
+            k.add(c,k.text(m.optString("title"),18,INK,true));note(c,"已绑定成员的权限调整和移除对该账号的所有设备生效。未绑定成员按设备管理。已下载的本机数据保留。");
             for(int i=0;i<list.length();i++){
                 JSONObject row=list.optJSONObject(i);if(row==null)continue;
                 String id=row.optString("id"),name=row.optString("device");
-                boolean owner=row.optBoolean("owner");
-                LinearLayout line=k.row();
-                k.flex(line,k.text(name+"\n"+(owner?"发起人":"同行人")+" · "+id.substring(0,Math.min(id.length(),6)),14,INK,true));
-                if(!owner)k.add(line,button("移除",false,()->confirm("移除「"+name+"」？","其设备授权与当前未使用的邀请码将失效。","移除",()->
-                    task("正在撤销授权…",()->sync.manage(m,"revoke",id),ignored->devices(m)))));
-                k.add(c,k.divider(),13);k.add(c,line,12);
+                boolean owner=row.optBoolean("owner"),viewer="viewer".equals(row.optString("role"));
+                k.add(c,k.divider(),13);
+                k.add(c,k.text(name,15,INK,true),12);
+                note(c,(owner?"管理员":viewer?"只读成员":"可编辑成员")+" · "+id.substring(0,Math.min(id.length(),6)));
+                if(!owner){
+                    TextView remove=button("移除",false,()->confirm("移除「"+name+"」？","该成员的授权与当前未使用的邀请码将失效。","移除",()->
+                        task("正在撤销授权…",()->sync.manage(m,"revoke",id),ignored->devices(m))));
+                    remove.setTextColor(RED);k.bg(remove,0xffffede3,14);
+                    if(TripInvite.ORIGIN.equals(m.optString("origin"))){
+                        String action=viewer?"允许编辑":"设为只读";
+                        line(c,button(action,false,()->confirm(action+"？",name+(viewer?" 将可修改共享行程和账本。":" 将只能接收更新，本地修改不会上传。"),action,()->
+                            task("正在更新权限…",()->sync.manage(m,"role",id,viewer?"editor":"viewer"),ignored->devices(m)))),remove);
+                    }else k.add(c,remove,8);
+                }
             }
         });
     }
     private void leave(JSONObject m,boolean local){
         boolean owner=m.optBoolean("owner");
         String action=local?"仅本机解绑":owner?"结束共享":"退出共享";
-        String warn=local?"只删除本机设备凭证，服务器上的数据和其他设备权限都会保留。"+(owner?"你将失去此共享的管理权限，能连接时建议先结束共享。":"再次加入需新邀请码。"):
-            owner?"将删除服务器上的这趟旅行和全部设备授权，其他人的未同步修改不会上传。":"本机将停止同步，再次加入需要新的邀请码。";
+        boolean bound=m.has("session");
+        String warn=local?(bound?"仅解除这台设备的关联，可在账号中恢复。":"只删除本机设备凭证，服务器上的数据和其他设备权限都会保留。"+(owner?"你将失去此共享的管理权限，能连接时建议先结束共享。":"再次加入需新邀请码。")):
+            owner?"将删除服务器上的这趟旅行和全部设备授权，其他人的未同步修改不会上传。独立云端备份仍保留。":
+            (bound?"该账号全部设备将退出这趟共享。":"本机将停止同步。")+"再次加入需要新的邀请码。";
         confirm(action+"？",m.optString("title")+"\n\n"+warn+"本机旅行将保留。",action,()->
             task("正在处理…",()->{
-                if(local)sync.links.forget(m.getString("uid"));
+                if(local&&bound&&!m.optBoolean("revoked"))sync.account.detach(m);
+                else if(local)sync.links.forget(m.getString("uid"));
                 else sync.manage(m,"leave",null);
                 return true;
             },ok->home("已"+action+"，本机旅行仍然保留。")));

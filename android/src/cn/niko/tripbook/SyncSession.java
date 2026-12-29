@@ -5,6 +5,7 @@ import java.io.IOException;
 
 /** One shared travel on this device. All methods run on a single worker. */
 final class SyncSession {
+    static final String VIEWER_IDLE="仅接收同行更新，本机修改不会上传";
     interface Engine {
         // Calls the offline engine. Only travel fields cross this boundary.
         String call(String method, Object... args) throws Exception;
@@ -28,7 +29,7 @@ final class SyncSession {
     private static void revision(long n)throws Exception{
         if(n<1)throw new SyncTransport.Failure(0,"服务器返回了无效版本号。");
     }
-    private static String projection(JSONObject result)throws Exception{
+    static String projection(JSONObject result)throws Exception{
         String raw=result.getJSONObject("trip").toString();
         if(raw.getBytes("UTF-8").length>SyncTransport.MAX_TRIP)throw SyncTransport.error(413,"trip");
         return raw;
@@ -42,21 +43,36 @@ final class SyncSession {
         JSONObject reply=owner?api.create(code,device,value):api.join(code,device);
         String token=reply.getString("token");
         try{
-            long rev=reply.getLong("revision");revision(rev);
-            if(reply.getBoolean("owner")!=owner||!validToken(token))throw new IOException();
-            if(!owner){
-                JSONObject result=new JSONObject(js.call("apply","","",projection(reply),false));
-                localId=result.getString("id");value=result.getString("snapshot");
-            }
-            return new JSONObject().put("id",localId).put("title",new JSONObject(value).getString("title"))
-                    .put("origin",api.origin).put("room",reply.getString("room")).put("owner",owner)
-                    .put("device",device).put("revision",rev).put("base",value)
-                    .put("time",System.currentTimeMillis()).put("token",token);
+            if(reply.getBoolean("owner")!=owner)throw new IOException();
+            return adopt(api,device,localId,value,reply,js);
         }catch(Exception failure){
             // A failed join must not leave a usable guest credential on the server.
             if(!owner&&validToken(token))try{api.manage(token,"leave",null);}catch(Exception ignored){}
             throw failure;
         }
+    }
+    // A restored room can be owned by this account. Callers must never
+    // roll back an unsuccessful restore by deleting the original room.
+    static JSONObject adopt(SyncTransport api,String device,String localId,String value,JSONObject reply,Engine js)throws Exception{
+        long rev=reply.getLong("revision");revision(rev);
+        String token=reply.getString("token"),room=reply.getString("room");
+        boolean owner=reply.getBoolean("owner");
+        String role=role(reply);
+        if(!validToken(token)||room.isEmpty()||(!localId.isEmpty()&&!owner))throw new IOException();
+        if(localId.isEmpty()){
+            JSONObject result=new JSONObject(js.call("apply","","",projection(reply),false));
+            localId=result.getString("id");value=result.getString("snapshot");
+        }
+        return new JSONObject().put("id",localId).put("title",new JSONObject(value).getString("title"))
+                .put("origin",api.origin).put("room",room).put("owner",owner).put("role",role)
+                .put("device",device).put("revision",rev).put("base",value)
+                .put("time",System.currentTimeMillis()).put("token",token);
+    }
+    static String role(JSONObject data)throws IOException{
+        boolean owner=data.optBoolean("owner");
+        String role=data.optString("role",owner?"owner":"editor");
+        if(owner?!"owner".equals(role):!("viewer".equals(role)||"editor".equals(role)))throw new IOException();
+        return role;
     }
     private static boolean validToken(String t){return t.matches("[a-zA-Z0-9_-]{32,128}");}
     private void accept(long revision,String text)throws Exception{
@@ -66,9 +82,11 @@ final class SyncSession {
     String sync()throws Exception{
         engine.check();
         long revision=state.getLong("revision");
-        JSONObject remote=api.fetch(token,revision);
+        String previous=role(state);
+        JSONObject remote=api.fetch(token,revision,previous);
         String base=state.getString("base");
         if(remote==null){
+            if(previous.equals("viewer"))return VIEWER_IDLE;
             String local=engine.call("snapshot",id);
             if(local.equals(base))return "双方已同步";
             engine.check();
@@ -76,8 +94,28 @@ final class SyncSession {
             return "已上传本机修改";
         }
         long latest=remote.getLong("revision");revision(latest);
-        if(latest<=revision)throw new SyncTransport.Failure(0,"服务器版本回退，已停止覆盖。请核对备份。");
+        String current=remote.optString("role",previous);
+        if(!current.equals(previous)&&(previous.equals("owner")||!current.matches("editor|viewer")))throw new IOException();
+        if(latest<revision||(latest==revision&&current.equals(previous)))throw new SyncTransport.Failure(0,"服务器版本回退，已停止覆盖。请核对备份。");
         String incoming=projection(remote);
+        if(current.equals("viewer")||previous.equals("viewer")){
+            // A permission change can arrive at the same revision. Never
+            // publish edits made as a viewer, even after a promotion.
+            String local=engine.call("snapshot",id);
+            boolean archive=!local.equals(base);
+            // Photos stay on the phone and do not affect the snapshot. If
+            // the owner removed their stop, the planner detects an orphaned
+            // photo. Archive the full original before accepting that removal.
+            if(!archive&&!local.equals(incoming)){
+                JSONObject check=new JSONObject(engine.call("plan",id,base,incoming));
+                archive="conflict".equals(check.getString("status"));
+            }
+            String saved=new JSONObject(engine.call("apply",id,local,incoming,archive)).getString("snapshot");
+            accept(latest,saved);
+            state.put("role",current);
+            String status=current.equals("viewer")?"已接收只读版本":"已恢复编辑权限";
+            return archive?status+"，本机修改已存入归档副本":status;
+        }
         JSONObject plan=new JSONObject(engine.call("plan",id,base,incoming));
         String status=plan.getString("status"),local=plan.getString("local");
         if(status.equals("conflict"))
@@ -98,7 +136,8 @@ final class SyncSession {
     void resolve(Conflict c,boolean useLocal)throws Exception{
         if(!id.equals(c.id)||!c.local.equals(engine.call("snapshot",id)))
             throw new SyncTransport.Failure(0,"本机内容已变化，请重新同步后选择。");
-        if(api.fetch(token,c.revision)!=null)throw SyncTransport.error(409,"trip");
+        if("viewer".equals(role(state))||api.fetch(token,c.revision,role(state))!=null)
+            throw SyncTransport.error(409,"trip");
         if(useLocal){
             // Keep the displaced server version as an independent travel before publishing.
             engine.call("apply","","",c.remote,true);

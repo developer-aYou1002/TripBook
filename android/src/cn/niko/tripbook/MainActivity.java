@@ -316,6 +316,7 @@ public final class MainActivity extends Activity {
         inFront=false;if(web!=null)web.removeCallbacks(invitation);
         super.onPause();
     }
+    JSONArray accountRows(){return pocket.inviteRows();}
     SyncManager sharing(){return sync;}
     void showSync(JSONArray rows){if(sync!=null)sync.panel.open(rows);}
     String islandId(){

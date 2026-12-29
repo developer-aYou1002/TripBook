@@ -9,6 +9,7 @@ import javax.net.ssl.HttpsURLConnection;
 
 /** Native HTTPS only. Never follow redirects with a device or administrator credential. */
 final class SyncTransport {
+    static final String DEFAULT="https://br-spring-resonance-br6asvmx-tripbook.compute.c-6.ap-southeast-1.aws.neon.tech";
     static final int MAX_TRIP = 5 * 1024 * 1024;
     private static final int MAX_WIRE = 6 * 1024 * 1024;
     final String origin;
@@ -69,6 +70,11 @@ final class SyncTransport {
     JSONObject fetch(String token,long revision) throws Exception {
         return request("GET","trip?since="+revision,token,null);
     }
+    JSONObject fetch(String token,long revision,String role) throws Exception {
+        if(!DEFAULT.equals(origin)||"owner".equals(role))return fetch(token,revision);
+        if(!"editor".equals(role)&&!"viewer".equals(role))throw new IllegalArgumentException();
+        return request("GET","trip?since="+revision+"&role="+role,token,null);
+    }
     long push(String token,long revision,String projection) throws Exception {
         long next=request("PUT","trip",token,withTrip("revision",Long.toString(revision),projection)).getLong("revision");
         if(next!=revision+1)throw new Failure(0,"服务器版本号异常，未改变本机同步基准。");
@@ -79,15 +85,39 @@ final class SyncTransport {
         return "{"+JSONObject.quote(field)+":"+value+",\"trip\":"+trip+"}";
     }
     JSONObject manage(String token,String action,JSONObject data) throws Exception {
-        if(!action.matches("invite|devices|leave|revoke"))throw new IllegalArgumentException();
+        if(!action.matches("invite|devices|leave|revoke|role"))throw new IllegalArgumentException();
+        if(!DEFAULT.equals(origin)&&(action.equals("role")||(action.equals("invite")&&data!=null)))
+            throw new Failure(0,"自建服务不支持权限变更。");
         return request("devices".equals(action)?"GET":"POST",action,token,
                 "devices".equals(action)?null:(data==null?"{}":data.toString()));
     }
+    // The account credential can only be used at the built-in service. Do not
+    // expose a method taking a URL, arbitrary method, or a caller-supplied path.
+    JSONObject account(String route,String token,JSONObject data)throws Exception{
+        if(!DEFAULT.equals(origin))throw new Failure(0,"账号仅适用于旅行手记默认服务。");
+        if(!route.matches("auth/(send|verify|logout|revoke|me)|cloud/(list|create|bind|detach|restore|backup|read|delete)"))
+            throw new IllegalArgumentException();
+        boolean anonymous=route.equals("auth/send")||route.equals("auth/verify");
+        if(anonymous?token!=null:token==null||!token.matches("[a-zA-Z0-9_-]{43}"))
+            throw new Failure(401,"账号登录已失效，请重新登录。");
+        boolean get=route.equals("auth/me")||route.equals("cloud/list");
+        return request(get?"GET":"POST",route,token,get?null:data==null?"{}":data.toString());
+    }
     static Failure error(int code,String route) {
+        boolean cloud=route.startsWith("auth/")||route.startsWith("cloud/");
         String hint;
+        if(cloud)switch(code){
+            case 400:return new Failure(code,"请检查邮箱、验证码和设备名称。");
+            case 401:return new Failure(code,route.equals("auth/verify")?"验证码无效或已过期，请重新获取。":"账号登录已失效，请重新登录。");
+            case 403:return new Failure(code,"当前账号或设备没有权限，请核对旅行和账号。");
+            case 404:return new Failure(code,"该记录不存在或已被删除，请刷新。");
+            case 409:return new Failure(code,"该共享已绑定账号，请刷新云端旅行。");
+            case 422:return new Failure(code,"云端空间或旅行数量已达上限。");
+            case 503:return new Failure(code,"账号服务当前不可用，请稍后重试。");
+        }
         switch(code) {
             case 401: hint=route.equals("join")?"邀请码已过期、已使用或不正确。":route.equals("create")?"管理密钥不正确。":"设备授权已失效，请重新加入。"; break;
-            case 403: hint="此操作需要发起人权限。";break;
+            case 403: hint=route.equals("trip")?"当前为只读权限，本机修改已保留。":"此操作需要发起人权限。";break;
             case 409: hint="同行人刚刚更新了旅行，请重新同步。";break;
             case 413: hint="共享数据超出单趟 5 MiB 限制，请精简后重试。";break;
             case 429: hint="操作过于频繁，请稍后重试。";break;
@@ -117,7 +147,8 @@ final class SyncTransport {
             int status=c.getResponseCode();
             if(status==204&&route.startsWith("trip?"))return null;
             if(status!=200&&status!=201)throw error(status,route);
-            int limit=(route.equals("join")||route.startsWith("trip?"))?MAX_WIRE:128*1024;
+            int limit=(route.equals("join")||route.startsWith("trip?")||route.equals("cloud/read")
+                    ||route.equals("cloud/restore"))?MAX_WIRE:128*1024;
             if(c.getContentLengthLong()>limit)throw error(413,route);
             try(InputStream in=c.getInputStream();ByteArrayOutputStream data=new ByteArrayOutputStream()){
                 byte[] buf=new byte[16384];
