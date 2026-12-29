@@ -6,6 +6,9 @@ on:
     paths:
       - 'deploy/windows-server/**'
       - 'tests/server-*.mjs'
+      - 'tests/server-launchers.py'
+      - 'tests/windows-server-package.py'
+      - 'tests/win_test_folder.py'
       - '.github/workflows/windows-server.yml'
 permissions:
   contents: read
