@@ -2,13 +2,21 @@
 
 一款本地优先的旅行规划应用，支持 Android 原生版和 iPhone 主屏幕网页版。Android 版支持多趟旅行、每日行程编排、费用记录、AA 分摊、返程时间保护和文件夹备份。内置汕头与南澳岛两套旅行方案。Android 配置自己的 DeepSeek 和高德 Web 服务密钥后，可以让助手查询天气、对比路线并提出日程调整。修改前需确认。
 
-**[下载 Android v3.3.0](https://github.com/developer-aYou1002/TripBook/releases/download/v3.3.0/TripBook-v3.3.0.apk)** · [详情共享与扫一扫](docs/V3.3扫一扫.md) · [Linux 服务器安装包](https://github.com/developer-aYou1002/TripBook/releases/tag/v3.3.0) · [智能规划](docs/V2.5智能规划.md) · [换机与备份](docs/V2.4使用指南.md) · [构建说明](docs/构建与维护.md)
+**[下载 Android v3.4.0](https://github.com/developer-aYou1002/TripBook/releases/download/v3.4.0/TripBook-v3.4.0.apk)** · [账号与云端](docs/V3.4账号与云端.md) · [扫一扫](docs/V3.3扫一扫.md) · [Linux 服务器安装包](https://github.com/developer-aYou1002/TripBook/releases/tag/v3.4.0) · [智能规划](docs/V2.5智能规划.md) · [换机与备份](docs/V2.4使用指南.md) · [构建说明](docs/构建与维护.md)
 
 <p>
 <img src="docs/screenshots/v2.4.0/出行工具.png" width="30%" alt="旅行总览">
 <img src="docs/screenshots/v2.5.0/智能规划.png" width="30%" alt="智能规划">
 <img src="docs/screenshots/v2.5.0/保护设置.png" width="30%" alt="返程保护">
 </p>
+
+## 3.4 · 邮箱登录与换机恢复
+
+安卓打开「我的 → 账号与云端」，iPhone 打开「资料与备份 → 账号与云端」。用邮箱验证码登录，选旅行开启云同步。新手机登录同一邮箱后，按需恢复旅行和管理员身份。不登录仍能扫码加入。
+
+**升级前保留本机备份，换机前绑定已有共享。** 原有共享需在旧设备主动关联。旅行更新时自动保留管理员的云端版本，还能手动备份。云端合计保留最近 30 份，恢复历史版本会新增副本。原照片、聊天和密钥不随云旅行上传。
+
+[账号、角色、换机与备份步骤](docs/V3.4账号与云端.md) · [Neon 部署](neon/README.md)
 
 ## 3.3 · 在旅行总览邀请同行人
 
@@ -83,6 +91,7 @@ bash tests/run.sh
 
 | 标签 | 主要内容 |
 | --- | --- |
+| [v3.4.0](https://github.com/developer-aYou1002/TripBook/tree/v3.4.0) | 邮箱验证码、多设备同步、绑定与换机、历史备份、成员权限 |
 | [v3.3.0](https://github.com/developer-aYou1002/TripBook/tree/v3.3.0) | 旅行总览直接共享与邀请，旅行库扫一扫、相册识别及确认加入 |
 | [v3.2.0](https://github.com/developer-aYou1002/TripBook/tree/v3.2.0) | 预设服务、加密记住创建密钥、二维码、邀请链接与 App Links |
 | [v3.1.0](https://github.com/developer-aYou1002/TripBook/tree/v3.1.0) | iPhone PWA、Neon Functions + PostgreSQL、跨端邀请与离线账本 |

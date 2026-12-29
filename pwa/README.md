@@ -21,13 +21,14 @@ TRIPBOOK_ADMIN="$(openssl rand -hex 32)" PORT=8999 node pwa/serve.mjs
 
 1. 在受支持的区域选择一个专用 Neon 项目和分支。终端登录 Neon CLI，核对组织、项目、分支、额度与访问权限。在该分支上按 [数据库说明](../neon/README.md) 初始化表。复用项目时先备份原数据。迁移语句可重复执行。
 2. 使用密码管理器生成并保存随机的 64 位十六进制创建密钥，作为函数的 TRIPBOOK_ADMIN **Secret**。平台为函数提供 DATABASE_URL。避免把秘密写入明文配置、命令历史、Git、浏览器脚本或持续集成日志。首次部署可在受信任的私有终端使用下方命令，命令行参数可能对同机进程可见。部署后清理环境变量。
-3. NEON_PROJECT_ID 和 NEON_BRANCH 请设为目标项目编号、目标分支名。下列部署命令使用 Neon CLI 9.25 的参数。更新请保持同一项目、分支和函数名称，保持原始域名和创建密钥。
+3. 先按[邮箱配置说明](../neon/README.md)设置 TRIPBOOK_AUTH_URL 和 TRIPBOOK_ORIGIN。NEON_PROJECT_ID 和 NEON_BRANCH 请设为目标项目编号、目标分支名。下列部署命令使用 Neon CLI 9.25 的参数。更新请保持同一项目、分支和函数名称，保持原始域名和创建密钥。
 
 ```sh
 node pwa/build.mjs
 node pwa/package.mjs
 neon functions deploy tripbook --project-id "$NEON_PROJECT_ID" --branch "$NEON_BRANCH" \
-  --src neon/build/entry.ts --env "TRIPBOOK_ADMIN=$TRIPBOOK_ADMIN"
+  --src neon/build/entry.ts --env "TRIPBOOK_ADMIN=$TRIPBOOK_ADMIN" \
+  --env "TRIPBOOK_AUTH_URL=$TRIPBOOK_AUTH_URL" --env "TRIPBOOK_ORIGIN=$TRIPBOOK_ORIGIN"
 unset TRIPBOOK_ADMIN
 ```
 
@@ -65,7 +66,7 @@ GET /join 和 /join/ 与首页返回相同的公开应用。在 manifest 中用 
 
 ## 3.4 账号与云端
 
-在 iPhone 主屏幕版中打开「我的 → 资料与备份 → 账号与云端」，用邮箱接收 6 位验证码，首次验证后完成注册。若平时从主屏幕使用，请直接在主屏幕版登录。原邮箱再次登录可恢复已同步或备份的旅行。仅在旧手机本机保存的旅行仍需从旧设备同步或导出。
+在 iPhone 主屏幕版中打开「资料与备份 → 账号与云端」，用邮箱接收 6 位验证码，首次验证后完成注册。若平时从主屏幕使用，请直接在主屏幕版登录。原邮箱再次登录可恢复已同步或备份的旅行。仅在旧手机本机保存的旅行仍需从旧设备同步或导出。
 
 - **新旅行**。点「开启云同步」选择旅行，也可在登录后从旅行总览直接发起共享。另一台设备登录同一邮箱后，点「恢复到本机」。恢复会新建持续同步的副本，保留已有记录。
 - **原有共享**。在原设备登录后，到「已有共享」逐趟点「绑定到账号」。发起人可恢复管理员身份。旧创建密钥仍可用于原有的共享流程。不登录也能用二维码或邀请链接加入。
