@@ -38,6 +38,7 @@ final class FolderBackup {
     }
     final TravelStore store;
     final ScheduledThreadPoolExecutor io=new ScheduledThreadPoolExecutor(1);
+    private final UserSpace library;
     private final ContentResolver resolver;
     private final SharedPreferences prefs;
     private final File tmp;
@@ -46,6 +47,7 @@ final class FolderBackup {
     private ScheduledFuture<?> pending;
 
     private FolderBackup(UserSpace context){
+        library=context;
         resolver=context.getContentResolver();
         store=new TravelStore(context);
         prefs=context.getSharedPreferences("saf-folder",Context.MODE_PRIVATE);
@@ -81,9 +83,7 @@ final class FolderBackup {
     }
     private void release(Uri tree){
         if(tree!=null)try{
-            synchronized(FolderBackup.class){
-                for(FolderBackup other:instances.values())if(other!=this&&tree.equals(other.tree()))return;
-            }
+            if(library.anotherLibraryUses(tree.toString()))return;
             resolver.releasePersistableUriPermission(tree,Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
         }catch(Exception ignored){ }
     }

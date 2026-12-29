@@ -17,6 +17,13 @@ public final class UserSpaceTest {
 
     private static void isolated(Context device,UserSpace first,UserSpace second){
         check(!first.prefix.equals(second.prefix),"namespaces collided");
+        String tree="content://test/folder";
+        first.getSharedPreferences("saf-folder",0).edit().putString("tree",tree).commit();
+        check(!first.anotherLibraryUses(tree),"sole owner cannot detach its folder");
+        check(second.anotherLibraryUses(tree),"other library folder not detected");
+        second.getSharedPreferences("saf-folder",0).edit().putString("tree",tree).commit();
+        check(first.anotherLibraryUses(tree),"shared folder permission would be revoked");
+        check(!first.anotherLibraryUses("content://test/different"),"unrelated folder blocked");
         check(first.getApplicationContext()==first,"application context lost the namespace");
         check(UserSpace.of(new MainActivity(first))==first,"activity lost the namespace");
         check(UserSpace.of(first)==first,"worker lost the namespace");

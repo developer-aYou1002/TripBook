@@ -84,16 +84,21 @@ final class SyncManager {
         @Override public void run(){
             if(closed||!active||links==null||expired())return;
             main.postDelayed(this,10000);
-            if(polling||panel.showing()||!activity.readyForSharing(true))return;
+            if(polling)return;
+            // An editor or an open account panel pauses trip writes, but
+            // must not keep a remotely revoked login alive indefinitely.
+            boolean verify=android.os.SystemClock.elapsedRealtime()-checked>120000||checked==0;
+            boolean canSync=!panel.showing()&&activity.readyForSharing(true);
+            if(!verify&&!canSync)return;
             polling=true;
             String island=activity.islandId();
             worker.execute(()->{
                 try{
-                    if(android.os.SystemClock.elapsedRealtime()-checked>120000||checked==0){
+                    if(verify){
                         checkLogin();
                         if(expired())return;
                     }
-                    if(!activity.online())return;
+                    if(!canSync||closed||!active||!activity.online())return;
                     if(island==null)publishNew();
                     for(JSONObject item:links.list()){
                         String uid=item.getString("uid");

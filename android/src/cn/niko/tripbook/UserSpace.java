@@ -64,6 +64,21 @@ final class UserSpace extends ContextWrapper {
         if(ctx instanceof UserSpace)return (UserSpace)ctx;
         return ((MainActivity)ctx).space();
     }
+    // Android grants Storage Access Framework permissions to the whole app.
+    // Consult persisted namespaces too: another library may not be open in
+    // this process. Never release its folder when detaching this account.
+    boolean anotherLibraryUses(String tree){
+        if(tree==null||tree.isEmpty())return false;
+        Context app=super.getApplicationContext();
+        if(!prefix.isEmpty()&&tree.equals(app.getSharedPreferences("saf-folder",MODE_PRIVATE).getString("tree","")))return true;
+        for(java.util.Map.Entry<String,?> item:index(app).getAll().entrySet()){
+            if(!item.getKey().startsWith("space."))continue;
+            String other=String.valueOf(item.getValue());
+            if(!other.equals(prefix)&&other.matches("u[0-9a-f]{32}\\.")&&
+                    tree.equals(app.getSharedPreferences(other+"saf-folder",MODE_PRIVATE).getString("tree","")))return true;
+        }
+        return false;
+    }
     @Override public Context getApplicationContext(){return this;}
     @Override public SharedPreferences getSharedPreferences(String name,int mode){
         return super.getSharedPreferences(prefix+name,mode);
