@@ -116,7 +116,30 @@ async function test(){
      if(register)await fill(p,'确认密码',password);
      if(checkFields){
        await click(p,submit);assert.match(await status(p),/20 位/);
-       await fill(p,'注册邀请码','A'.repeat(20));await click(p,submit);
+       await fill(p,'注册邀请码','A'.repeat(20));
+       const sent=p.waitForRequest(req=>req.url()===url+'v1/auth/register');
+       await click(p,'检查注册连接');
+       const probe=await sent;
+       assert.deepEqual(probe.postDataJSON(),{probe:'connection'});
+       assert.equal(probe.headers().authorization,undefined);
+       assert.match(await status(p),/连接正常/);
+       assert.equal(await sheet(p).getByLabel('用户名',{exact:true}).inputValue(),username);
+       assert.equal(await sheet(p).getByLabel('注册邀请码',{exact:true}).inputValue(),'A'.repeat(20));
+       await p.evaluate(()=>{
+         const send=window.fetch;
+         window.fetch=async (...args)=>{
+           if(String(args[0]).endsWith('/auth/register')){
+             window.fetch=send;
+             return new Response('<html>blocked-private</html>',{status:403});
+           }
+           return send(...args);
+         };
+       });
+       await click(p,submit);
+       const denial=await status(p);
+       assert.match(denial,/注册请求被拒绝.*403/);
+       assert.ok(!/blocked-private|没有权限/.test(denial));
+       await click(p,submit);
        assert.match(await status(p),/注册邀请码无效/);
      }
      if(register)await fill(p,'注册邀请码',registration.toLowerCase());

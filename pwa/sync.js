@@ -183,6 +183,8 @@
      503:'账号服务暂时不可用，请稍后再试。'
    });
    if(path.startsWith('auth/')){
+     if(path==='auth/register')errors[403]='注册请求被拒绝（403），无法确认邀请码状态。请切换 Wi-Fi 或移动数据，再点「检查注册连接」。';
+     if(path==='auth/login'||path==='auth/reset')errors[403]='账号服务拒绝了请求（403）。请切换 Wi-Fi 或移动数据后重试。';
      const detail={
        invalid_invite_code:'注册邀请码无效、已用完或已过期，请向管理员申请新码。',
        invalid_profile:'请检查昵称或头像。',

@@ -76,7 +76,7 @@
    '<div class="web-steps"><p>用 Safari 打开本页，点「分享」。</p><p>选「添加到主屏幕」，如有「作为网页 App 打开」请开启，再点「添加」。</p><p>从主屏幕图标重新打开，点「扫一扫」扫描朋友的二维码，或粘贴邀请链接。</p></div>'+
    message('Safari 和桌面图标的本机资料可能分开保存。建议先添加到主屏幕，再加入旅行或开始记账。')+
    hint('首次保持联网，等「我的」显示可离线使用。回到前台会继续同步。'));
- actions.about=()=>modal('旅行手记 · 3.6',hint('行程与账本按账号保存在此设备。新建旅行默认联网后自动同步，也可选择仅本机。照片、AI 聊天和 API 密钥不参与同步。')+
+ actions.about=()=>modal('旅行手记 · 3.6.1',hint('行程与账本按账号保存在此设备。新建旅行默认联网后自动同步，也可选择仅本机。照片、AI 聊天和 API 密钥不参与同步。')+
    message('清除网站数据会移除本机记录和设备授权。换机前请导出旅行库，并在「账号与云端」检查同步与备份。')+
    hint('封面摄影 · 三囱崖灯塔 Dust Chan 塵寞賢，汕头小公园 Sgnpkd，青澳湾 燕难飞。来自 Wikimedia Commons，按 CC BY-SA 4.0 或 3.0 许可裁切。详见南澳攻略。'));
  for(const key of ['profile','codes','security','backups','sessions','migration','switch','logout']){
@@ -105,7 +105,7 @@
    menu('install','add','添加到主屏幕',installed?'已在独立窗口打开':'先安装，再输入邀请码')+'</article>'+
    heading('文件备份')+'<article class="card menu">'+menu('webExport','export','导出整个旅行库','含已归档行程、照片和账本 · JSON')+
    menu('import','import','导入旅行或备份','作为新的本机旅行添加，保留现有资料')+menu('example','trips','体验普通旅行','导入周末漫游示例')+
-   menu('about','info','关于旅行手记','版本 3.6 · 本机存储与共享范围')+'</article>'+
+   menu('about','info','关于旅行手记','版本 3.6.1 · 本机存储与共享范围')+'</article>'+
    '<div id="web-offline">'+text(window.tripOffline||'联网打开一次，等待离线缓存就绪')+'</div>'+
    (sync?'<div class="web-leave">'+btn('webswitch','切换账号')+btn('weblogout','退出登录')+'</div>':'')+
    hint('清理网站数据或换机前，先导出备份，存入「文件」。备份含私人资料，请妥善保管。');

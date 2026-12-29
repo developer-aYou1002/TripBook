@@ -254,6 +254,16 @@ function accountClient(){
    },'primary');
    enter(password||invite,submit);enter(device,submit);
    if(!register)button(card,'忘记密码',()=>credentials('reset',null,user.value,next),'plain');
+   else {
+     hint(card,'管理员码也填在注册邀请码栏，用户名可自选。');
+     button(card,'检查注册连接',async()=>{
+       announce('正在检查注册服务…');
+       const result=await api('auth/register','',{probe:'connection'});
+       ensure(result?.service==='tripbook'&&result.registration==='invite','未收到预期结果，请切换网络再试。');
+       announce('注册服务连接正常。检查未提交表单，也没有使用邀请码。');
+     },'plain');
+     hint(card,'只检查网络，不发送账号、密码或邀请码。');
+   }
    hint(main,'首次登录需联网。登录有效期内，离线也能编辑和记账。');
    if(!navigator.onLine)announce('已离线。请联网后登录。');
  }
