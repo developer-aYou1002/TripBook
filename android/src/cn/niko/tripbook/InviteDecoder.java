@@ -59,6 +59,27 @@ final class InviteDecoder {
             int size=Math.min(width,height);
             result=read(source.crop((width-size)/2,(height-size)/2,size,size));
         }
+        // A small screenshot can round adjacent QR modules to uneven pixel
+        // widths. Resample once, without changing the live camera path.
+        if(result.isEmpty()&&Math.max(width,height)<512){
+            int w=width>=height?512:Math.round(512f*width/height);
+            int h=height>=width?512:Math.round(512f*height/width);
+            byte[] enlarged=new byte[w*h];
+            for(int y=0;y<h;y++){
+                double sy=Math.max(0,Math.min(height-1,(y+.5)*height/h-.5));
+                int top=Math.min(height-2,(int)sy);
+                double dy=sy-top;
+                for(int x=0;x<w;x++){
+                    double sx=Math.max(0,Math.min(width-1,(x+.5)*width/w-.5));
+                    int left=Math.min(width-2,(int)sx),a=top*width+left;
+                    double dx=sx-left;
+                    double upper=(1-dx)*(gray[a]&255)+dx*(gray[a+1]&255);
+                    double lower=(1-dx)*(gray[a+width]&255)+dx*(gray[a+width+1]&255);
+                    enlarged[y*w+x]=(byte)Math.round((1-dy)*upper+dy*lower);
+                }
+            }
+            result=read(new PlanarYUVLuminanceSource(enlarged,w,h,0,0,w,h,false));
+        }
         return result.isEmpty()?read(source.invert()):result;
     }
 }

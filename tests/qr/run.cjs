@@ -1,6 +1,6 @@
 // node tests/qr/run.cjs, with JDK 17 (JAVA_HOME), Playwright WebKit
 // (PLAYWRIGHT_MODULE if outside node_modules), and ZXING_CORE_JAR set to
-// com.google.zxing:core:3.5.3 (Maven Central). The decoder is only used here.
+// com.google.zxing:core:3.5.3 (Maven Central). Use the same decoder as the Android app.
 const fs = require('node:fs'), path = require('node:path'), os = require('node:os');
 const assert = require('node:assert/strict');
 const {execFileSync} = require('node:child_process');

@@ -1,6 +1,7 @@
 package cn.niko.tripbook;
 
 import java.nio.ByteBuffer;
+import io.nayuki.qrcodegen.QrCode;
 import java.util.Arrays;
 
 /** Camera buffers with padding / nonzero offsets, and ordinary portrait screenshots.
@@ -42,7 +43,20 @@ public final class InviteDecoderTest {
         }
         check(wanted,reader.photo(data,w,h));
     }
+    // A cropped browser screenshot at fractional CSS dimensions: 45
+    // modules across 137 pixels, with some modules rounded to four pixels.
+    private static void smallScreenshot(){
+        QrCode qr=QrCode.encodeText(LINK,QrCode.Ecc.MEDIUM);
+        byte[] gray=new byte[206*207];
+        Arrays.fill(gray,(byte)255);
+        for(int y=0;y<137;y++)for(int x=0;x<137;x++){
+            if(qr.getModule((x*qr.size+68)/137,(y*qr.size+68)/137))
+                gray[206*(y+35)+x+34]=0;
+        }
+        check(SAMPLE,reader.photo(gray,206,207));
+    }
     public static void main(String[] args){
+        smallScreenshot();
         for(int degrees=0;degrees<360;degrees+=90){
             camera(degrees,1);camera(degrees,2);
         }
