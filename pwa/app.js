@@ -61,6 +61,11 @@
  homePage=()=>{
    queueMicrotask(refresh);
    const html=library();
+   if(sync&&window.tripSetupRequested){
+     const tip='<div class="web-tip"><button type="button" data-a="webMove">用新地址打开了旅行手记 <b>迁移旅行 ›</b></button>'+
+       '<button type="button" data-a="dismissMove" aria-label="关闭迁移提示">×</button></div>';
+     return html.replace('</header>',()=>'</header>'+tip);
+   }
    if(installed||PWAStore.getItem('@tip'))return html;
    if(!apple)return html+btn('install','如何添加到主屏幕？','web-install','add');
    const tip='<div class="web-tip"><button type="button" data-a="install">先添加到主屏幕，再接受邀请 <b>查看步骤 ›</b></button>'+
@@ -68,6 +73,8 @@
    return html.replace('</header>',()=>'</header>'+tip);
  };
  actions.dismissTip=()=>{PWAStore.setItem('@tip','1');render()};
+ actions.dismissMove=()=>{window.tripSetupRequested=false;render()};
+ window.addEventListener('tripsetup',()=>{if(page==='home')render()});
  actions.webSync=()=>sync?.open();
  actions.webAccount=()=>sync?.account();
  actions.webShareTrip=()=>sync?.openTrip();
@@ -76,7 +83,7 @@
    '<div class="web-steps"><p>用 Safari 打开本页，点「分享」。</p><p>选「添加到主屏幕」，如有「作为网页 App 打开」请开启，再点「添加」。</p><p>从主屏幕图标重新打开，点「扫一扫」扫描朋友的二维码，或粘贴邀请链接。</p></div>'+
    message('Safari 和桌面图标的本机资料可能分开保存。建议先添加到主屏幕，再加入旅行或开始记账。')+
    hint('首次保持联网，等「我的」显示可离线使用。回到前台会继续同步。'));
- actions.about=()=>modal('旅行手记 · 3.6.1',hint('行程与账本按账号保存在此设备。新建旅行默认联网后自动同步，也可选择仅本机。照片、AI 聊天和 API 密钥不参与同步。')+
+ actions.about=()=>modal('旅行手记 · 3.6.2',hint('行程与账本按账号保存在此设备。新建旅行默认联网后自动同步，也可选择仅本机。照片、AI 聊天和 API 密钥不参与同步。')+
    message('清除网站数据会移除本机记录和设备授权。换机前请导出旅行库，并在「账号与云端」检查同步与备份。')+
    hint('封面摄影 · 三囱崖灯塔 Dust Chan 塵寞賢，汕头小公园 Sgnpkd，青澳湾 燕难飞。来自 Wikimedia Commons，按 CC BY-SA 4.0 或 3.0 许可裁切。详见南澳攻略。'));
  for(const key of ['profile','codes','security','backups','sessions','migration','switch','logout']){
@@ -104,8 +111,9 @@
    (sync?identityCard():'<article class="card menu">')+
    menu('install','add','添加到主屏幕',installed?'已在独立窗口打开':'先安装，再输入邀请码')+'</article>'+
    heading('文件备份')+'<article class="card menu">'+menu('webExport','export','导出整个旅行库','含已归档行程、照片和账本 · JSON')+
-   menu('import','import','导入旅行或备份','作为新的本机旅行添加，保留现有资料')+menu('example','trips','体验普通旅行','导入周末漫游示例')+
-   menu('about','info','关于旅行手记','版本 3.6.1 · 本机存储与共享范围')+'</article>'+
+   (sync?menu('webMove','folder','从旧地址迁移','先恢复云端旅行，再按需补回本机资料'):'')+
+   menu('import','import','导入旅行或备份','可勾选旅行，另存为独立本机副本')+menu('example','trips','体验普通旅行','导入周末漫游示例')+
+   menu('about','info','关于旅行手记','版本 3.6.2 · 本机存储与共享范围')+'</article>'+
    '<div id="web-offline">'+text(window.tripOffline||'联网打开一次，等待离线缓存就绪')+'</div>'+
    (sync?'<div class="web-leave">'+btn('webswitch','切换账号')+btn('weblogout','退出登录')+'</div>':'')+
    hint('清理网站数据或换机前，先导出备份，存入「文件」。备份含私人资料，请妥善保管。');
@@ -114,6 +122,19 @@
    const values=Object.fromEntries(portfolio().map(t=>[prefix+t.id,JSON.stringify(t)]));
    StoragePort.save('旅行手记-'+T.iso(new Date())+'.json','application/json',JSON.stringify({format:'tripbook-library',version:1,values}));
  };
+ actions.webMove=()=>modal('从旧地址迁移',
+   hint('当前站点 '+location.host+' · '+(sync.profile()?.username||''))+
+   '<div class="web-steps"><p>保留旧图标。在旧地址的「我的」导出整个旅行库，核对未同步的行程和账本。</p>'+
+   '<p>在新地址用原账号登录。到「账号与云端」逐趟恢复已同步的旅行，保留共享关系。</p>'+
+   '<p>从旧备份勾选仍缺少的旅行。照片只随文件导入，导入会创建独立副本，不会覆盖或合并已有旅行。</p></div>'+
+   message('更换域名或端口会分开存储。确认资料完整前，请勿清除旧站数据。')+
+   btn('webMoveCloud','查看云端旅行','primary full','folder')+
+   btn('webMoveFile','从旧备份选择旅行','full','import'));
+ actions.webMoveCloud=()=>{hide();sync.account()};
+ let moving=false;
+ const pickFile=fromOld=>{moving=fromOld;getFile()};
+ actions.webMoveFile=()=>{hide();pickFile(true)};
+ actions.import=()=>pickFile(false);
  const remove=actions.remove;
  actions.remove=id=>{
    if(sync?.status(id).count){
@@ -122,6 +143,7 @@
    remove(id);
  };
  $('pick').onchange=async e=>{
+   const fromOld=moving;moving=false;
    try{
      const file=e.target.files[0];if(!file)return;
      check(file.size<=64*1024*1024,'文件超过 64 MB，请拆分导入');
@@ -130,20 +152,44 @@
      check([1,2].includes(data.version)&&data.values&&typeof data.values==='object','备份版本不兼容');
      const trips=Object.entries(data.values).map(([k,v])=>{
        const t=normalize(T.parse(v));check(k===prefix+t.id,'旅行编号不匹配');
-       return {...t,id:unique(),modified:Date.now()};
+       return t;
      });
      check(trips.length,'没有可导入的旅行');
-     confirmAction('导入 '+trips.length+' 次旅行',message('为每趟旅行建立独立本机副本，保留已有旅行与同步设置。安卓聊天记录不会导入。')+trips.slice(0,8).map(t=>moneyline(t.title,t.start)).join(''),async()=>{
+     // Matching is a suggestion. Two trips can share a name and date or the
+     // built-in island ID while having different photos or ledgers.
+     const signature=t=>JSON.stringify([t.kind,t.title,t.start]);
+     const known=new Set([...allTrips.values()].map(signature));
+     const options=trips.map(t=>{
+       const possible=allTrips.has(t.id)||known.has(signature(t));
+       const checked=fromOld&&possible?'':' checked';
+       const bills=(t.plans||[t.data?.A,t.data?.B]).reduce((n,p)=>n+(p?.entries?.length||0),0);
+       const photos=t.cover||t.plans?.some(p=>p.days.some(d=>d.items.some(a=>a.photo)));
+       const info=[t.start,t.archived?'已归档':'',bills?bills+' 笔账':'',photos?'含照片':'',possible?'可能重复，请核对':''].filter(Boolean);
+       return '<label><input type="checkbox"'+checked+'><span>'+text(t.title)+'<small>'+text(info.join(' · '))+'</small></span></label>';
+     });
+     const intro=fromOld?'本机有相同编号或同名同日的旅行时，先不勾选。请核对照片和账本后再决定。':'默认全选。只需部分旅行时，请取消其余勾选。';
+     confirmAction('选择要导入的旅行',hint(intro)+'<div class="web-import">'+options.join('')+'</div>'+
+       message('只创建本机副本，保留现有旅行与同步设置。不会导入账号、共享授权和安卓聊天记录。'),async()=>{
+       const selected=trips.filter((_,i)=>checks[i].checked).map(t=>({...t,id:unique(),modified:Date.now()}));
+       if(!selected.length)return;
        chooser=null;
        try{
          await PWAStore.flush();
          const items=Object.fromEntries(PWAStore.keys().map(k=>[k,PWAStore.getItem(k)]));
-         for(const t of trips)items[prefix+t.id]=JSON.stringify(t);
+         for(const t of selected)items[prefix+t.id]=JSON.stringify(t);
          await PWAStore.replace(items);
-         for(const t of trips)allTrips.set(t.id,t);
-         current=null;archive=false;go('home');toast('已导入 '+trips.length+' 次旅行');
+         for(const t of selected)allTrips.set(t.id,t);
+         current=null;archive=false;go('home');toast('已导入 '+selected.length+' 次旅行');
        }catch(err){fail(err)}
      },'导入副本');
+     const list=sheet.querySelector('.web-import'),checks=[...list.querySelectorAll('input')];
+     const submit=sheet.querySelector('[data-a="confirm"]');
+     list.onchange=()=>{
+       const n=checks.filter(el=>el.checked).length;
+       submit.disabled=!n;
+       submit.textContent=n?'导入 '+n+' 份副本':'请选择旅行';
+     };
+     list.onchange();
    }catch(err){fail(err)}
  };
  render();

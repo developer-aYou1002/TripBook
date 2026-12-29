@@ -6,6 +6,13 @@
  let invalid=false,pending='';
  if(seed&&!copy&&/^https?:$/.test(location.protocol)){
    function takeInvite(){
+     // The setup fragment only requests help. It never selects an API server.
+     if(location.pathname==='/'&&!location.search&&location.hash==='#tripbook-setup'){
+       history.replaceState(null,'','/');
+       window.tripSetupRequested=true;
+       window.dispatchEvent(new Event('tripsetup'));
+       return;
+     }
      if(!/^\/join\/?$/.test(location.pathname))return;
      const match=!location.search&&/^#t=([A-Za-z0-9_-]{22})$/.exec(location.hash);
      history.replaceState(null,'','/');

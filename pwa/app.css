@@ -8,6 +8,13 @@
 .web-steps p{position:relative;margin:18px 0;padding-left:38px;font-size:15px;line-height:1.6}
 .web-steps p:before{counter-increment:step;content:counter(step);position:absolute;left:0;background:#e2f1eb;color:#096961;width:26px;height:26px;text-align:center;border-radius:50%;font-weight:700}
 #web-offline{font-size:13px}
+.web-import{max-height:38vh;overflow:auto;overscroll-behavior:contain;border-block:1px solid #d8e6e0}
+#sheet .web-import label{display:flex;gap:12px;align-items:center;margin:0;padding:12px 2px;font-size:15px;font-weight:650;line-height:1.5;cursor:pointer}
+.web-import label+label{border-top:1px solid #e1eae5}
+.web-import input[type=checkbox]{flex:none;width:22px;height:22px;accent-color:#096961;margin:0;padding:0}
+.web-import span{min-width:0;overflow-wrap:anywhere}
+.web-import small{display:block;font-size:12px;color:#526d6b;font-weight:400}
+#sheet .hint,#tb-sync .ts-welcome .ts-card>p{overflow-wrap:anywhere}
 #screen .top h2{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .journal .mast .utilities .web-sync{font-size:12px;padding:0 9px}
 .journal .web-sync:before{display:none}

@@ -224,6 +224,11 @@ function accountClient(){
    node('h2',hero,register?'一起，去远方':'下一站，去哪里？');
    hint(hero,pending?'有一份同行邀请，登录后可确认加入。':register?'凭管理员发放的注册邀请码创建账号。':'登录后，行程和账本随时可用。');
    const card=node('section',main,undefined,'card');
+   if(window.tripSetupRequested&&!register){
+     hint(card,'请核对新地址 '+location.host+'。已有账号请直接登录，旧地址的本机资料不会自动转入。');
+     if(!navigator.standalone&&!matchMedia('(display-mode: standalone)').matches)
+       hint(card,'iPhone 建议先用 Safari 分享到主屏幕，再从新图标登录。请保留旧图标。');
+   }
    const tabs=node('div',card,undefined,'switch');
    const user=nameField(card,value,register);
    for(const [title,mode] of [['登录',false],['注册',true]]){
