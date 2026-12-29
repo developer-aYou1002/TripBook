@@ -134,7 +134,7 @@ async function test(){
      }
      await click(owner,'确认并共享');
      assert.equal(await vaultCheck(),'sealed');
-     await click(owner,'生成邀请码');
+     await click(owner,'邀请同行人');
      const code=await owner.locator('#tb-sync .ts-ticket code').textContent();
      assert.equal(code.length,22);
      if(built)assert.equal(await owner.locator('#tb-sync .ts-ticket svg').count(),1);
@@ -156,7 +156,11 @@ async function test(){
        await guest.locator('#tb-sync input').last().waitFor();
        assert.ok(!new URL(guest.url()).hash);
        assert.ok(!await guest.evaluate(()=>window.consumeTripInvite()));
-       assert.ok((await guest.locator('#tb-sync input').last().inputValue())===code);
+       assert.equal(await guest.locator('#tb-sync input').count(),1);
+       assert.equal(await guest.locator('#tb-sync').innerText().then(t=>t.includes(code)),false);
+       const joinBox=await button(guest,'加入旅行').boundingBox();
+       assert.ok(joinBox.y+joinBox.height<=guest.viewportSize().height);
+       assert.equal(await guest.locator('#tb-sync .ts-source small').textContent(),url);
        await click(guest,'复制邀请到主屏幕版');
        assert.ok(await guest.evaluate(()=>window.testClipboard)===link);
        if(first){

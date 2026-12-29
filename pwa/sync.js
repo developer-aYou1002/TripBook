@@ -396,7 +396,7 @@
      return field;
    };
    const device=input('设备名称','例如 小林的 iPhone','text',64);
-   device.value=name||'我的 iPhone';
+   device.value=name||(/Android/i.test(navigator.userAgent)?'我的安卓手机':'我的 iPhone');
    let secret;
    if(owner){
      const prompt=()=>{
@@ -409,16 +409,21 @@
        button(row,'更换密钥',()=>{row.remove();prompt();secret.focus()},'plain');
      }else prompt();
      hint(card,'确认后向本站共享这趟旅行的所有方案、清单、称呼及账单。');
+   }else if(invitation){
+     // The short code should never appear in a text field on the direct path.
+     const source=node('details',card,undefined,'source');
+     node('summary',source,'已识别一次性邀请 · 查看来源');
+     node('small',source,location.origin);
+     hint(card,'请确认邀请来自你的旅伴。加入后可一起编辑行程和账本，已有旅行会保留。');
    }else{
      node('small',card,'将加入 '+location.host+' 的共享旅行');
      secret=input('邀请链接或一次性邀请码','粘贴本站链接或 22 位邀请码','text',512);
-     secret.value=invitation;
      secret.addEventListener('input',()=>{
        if(secret.value.length>22){
          try{secret.value=parseInvite(secret.value)}catch{/* Validate on submit. */}
        }
      });
-     if(!invitation)button(card,'粘贴邀请',async()=>{
+     button(card,'粘贴邀请',async()=>{
        let value;
        try{value=await navigator.clipboard.readText()}
        catch{secret.focus();throw Error('请长按输入框，选择「粘贴」。')}
@@ -426,25 +431,25 @@
        announce('已填入邀请，请确认是否加入。');
      });
      hint(card,'仅接受可信旅伴的邀请。确认后双方可共同编辑行程和账本，本机原有旅行不变。');
-     if(invitation&&!navigator.standalone&&!matchMedia('(display-mode: standalone)').matches){
-       const transfer=node('aside',main,undefined,'transfer');
-       node('strong',transfer,'想从 iPhone 主屏幕使用？');
-       hint(transfer,'Safari 和主屏幕应用可能不共享数据。请先复制邀请，添加到主屏幕后，从图标打开「同行同步 → 凭码加入 → 粘贴邀请」。');
-       button(transfer,'复制邀请到主屏幕版',()=>copy(inviteBase+parseInvite(secret.value),'邀请已复制。请回到主屏幕版粘贴，避免在这里用掉邀请码。'));
-     }
+
    }
    button(main,owner?'确认并共享':'加入旅行',async()=>{
      announce(owner?'正在创建共享…':'正在加入旅行…');
-     const code=owner?(secret?secret.value.trim():await savedSecret()):parseInvite(secret.value);
+     const code=owner?(secret?secret.value.trim():await savedSecret()):(invitation||parseInvite(secret.value));
      const m=await connect(choice?.value||'',device.value.trim(),code);
      if(secret)secret.value='';
      let warning='';
      try{await remember(m.device,owner&&secret?code:null)}
      catch{warning=' 当前浏览器未能记住设置，下次可能需重新输入。'}
-     if(owner)settings(m,'共享已创建，可生成邀请码。'+warning);
+     if(owner)settings(m,'共享已创建，可邀请同行人。'+warning);
      else await home('已加入「'+m.title+'」，请从旅行库打开。'+warning);
    },'primary');
-   if(invitation)hint(main,'本次邀请限用一次。若在这里加入，请继续使用本浏览器。');
+   if(invitation&&!navigator.standalone&&!matchMedia('(display-mode: standalone)').matches){
+     const transfer=node('aside',main,undefined,'transfer');
+     node('strong',transfer,'想在主屏幕版使用？');
+     hint(transfer,'邀请只能用一次。请先复制，再从主屏幕图标打开，选择「同行同步 → 凭码加入 → 粘贴邀请」。');
+     button(transfer,'复制邀请到主屏幕版',()=>copy(inviteBase+invitation,'已复制，请在主屏幕版粘贴。'));
+   }
  }
  function confirm(title,text,job,action=title){
    const main=layout(title,true);
@@ -457,7 +462,7 @@
    node('h2',main,m.title);
    hint(main,m.device+' · '+(m.owner?'发起人':'同行人'));
    if(m.owner&&!m.revoked){
-     button(main,'生成邀请码',()=>invite(m),'primary');
+     button(main,'邀请同行人',()=>invite(m),'primary');
      button(main,'管理设备',()=>devices(m));
    }
    if(!m.revoked){
