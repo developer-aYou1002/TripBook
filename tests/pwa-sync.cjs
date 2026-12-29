@@ -1,7 +1,9 @@
 // node build.mjs && node tests/pwa-sync.cjs
 // To exercise the actual PWA with its IndexedDB mirror and worker, run:
 // node pwa/build.mjs && node tests/pwa-sync.cjs --built
-// Two isolated mobile browser profiles; one real local TripBook protocol server.
+// For the Neon API on a throwaway, in-memory PostgreSQL instance, use Node 24:
+// npm ci --prefix neon && node pwa/build.mjs && node tests/pwa-sync.cjs --neon
+// Two isolated mobile browser profiles; one local TripBook protocol server.
 // Only test data. Never use a deployed database or production credentials.
 const {webkit,chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
 const assert=require('node:assert/strict'), fs=require('node:fs'), path=require('node:path');
@@ -11,7 +13,8 @@ const root=path.join(__dirname,'..'),read=f=>fs.readFileSync(path.join(root,f),'
 const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'tripbook-sync-'));
 const admin=randomBytes(32).toString('hex');
 const button=(p,name)=>p.locator('#tb-sync').getByRole('button',{name,exact:true});
-const built=process.argv.includes('--built');
+const neon=process.argv.includes('--neon');
+const built=neon||process.argv.includes('--built');
 const release=built?JSON.parse(read('build/pwa-assets.json')).build:'';
 const script=read('pwa/sync.js'),css=read('pwa/sync.css');
 const hash=createHash('sha256').update(script).digest('base64');
@@ -24,19 +27,37 @@ const pages=new Map(['index.html','nanao.html'].map(file=>{
   return ['/'+file,doc.slice(0,at)+'<script>'+script+'</script>'+doc.slice(at)];
 }));
 async function test(){
- let server,proc,browser;
+ let server,proc,browser,pool;
  const errors=[];
  try{
-   const binary=path.join(tmp,'tripbook-server');
-   execFileSync('go',['build','-o',binary,'.'],{cwd:path.join(root,'server')});
-   const hold=http.createServer().listen(0,'127.0.0.1');await once(hold,'listening');
-   const port=hold.address().port;hold.close();await once(hold,'close');
-   proc=spawn(binary,[],{cwd:tmp,env:{TRIPBOOK_ADMIN:admin,TRIPBOOK_PORT:String(port)}});
-   await Promise.race([once(proc.stderr,'data'),once(proc,'exit').then(()=>{throw Error('server failed')})]);
-   server=http.createServer((req,res)=>{
+   let port,api;
+   if(neon){
+     const {createApi}=await import('../neon/index.ts');
+     const {createTestPool}=await import('../neon/test-pool.ts');
+     pool=await createTestPool();
+     api=createApi(pool,admin);
+   }else{
+     const binary=path.join(tmp,'tripbook-server');
+     execFileSync('go',['build','-o',binary,'.'],{cwd:path.join(root,'server')});
+     const hold=http.createServer().listen(0,'127.0.0.1');await once(hold,'listening');
+     port=hold.address().port;hold.close();await once(hold,'close');
+     proc=spawn(binary,[],{cwd:tmp,env:{TRIPBOOK_ADMIN:admin,TRIPBOOK_PORT:String(port)}});
+     await Promise.race([once(proc.stderr,'data'),once(proc,'exit').then(()=>{throw Error('server failed')})]);
+   }
+   server=http.createServer(async(req,res)=>{
      const u=new URL(req.url,'http://127.0.0.1');
      if(built&&!u.pathname.startsWith('/v1/'))res.setHeader('X-TripBook-Build',release);
      if(u.pathname.startsWith('/v1/')){
+       if(api){
+         const chunks=[];
+         for await(const chunk of req)chunks.push(chunk);
+         const request=new Request('https://tripbook.invalid'+req.url,{
+           method:req.method,headers:req.headers,body:chunks.length?Buffer.concat(chunks):undefined
+         });
+         const result=await api.fetch(request);
+         res.writeHead(result.status,Object.fromEntries(result.headers));
+         res.end(Buffer.from(await result.arrayBuffer()));return;
+       }
        const f=http.request({hostname:'127.0.0.1',port,path:req.url,method:req.method,headers:req.headers},
          r=>{res.writeHead(r.statusCode,r.headers);r.pipe(res)});
        f.on('error',()=>res.end());req.pipe(f);
@@ -48,6 +69,7 @@ async function test(){
      }else{res.writeHead(404);res.end()}
    }).listen(0,'127.0.0.1');
    await once(server,'listening');
+   console.log('PWA sync · '+(neon?'Neon API / PGlite':'Go / SQLite'));
    const url='http://127.0.0.1:'+server.address().port;
    browser=await (process.env.BROWSER==='chromium'?chromium:webkit).launch({headless:true});
    const open=async p=>{
@@ -133,6 +155,7 @@ async function test(){
    console.log('OK · PWA island auto pull, ledger persistence after reload and leave');
  }finally{
    await browser?.close();server?.close();
+   await pool?.end();
    if(proc&&proc.exitCode===null){proc.kill();await once(proc,'exit')}
    fs.rmSync(tmp,{recursive:true,force:true});
  }
