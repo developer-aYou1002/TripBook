@@ -1,0 +1,52 @@
+'use strict';
+const el=id=>document.getElementById(id);
+const token=new URLSearchParams(location.hash.slice(1)).get('control');
+history.replaceState(null,'','/');
+let inProgress=false;
+function display(data){
+  el('title').textContent=data.running?'本机服务已启动':'开始迁移到这台电脑';
+  el('live').hidden=!data.running;el('install').hidden=data.running;
+  el('exit').hidden=false;
+  el('notice').textContent=data.warning||'';
+  if(!data.running)return;
+  const url=data.origin+'/#tripbook-setup';
+  el('url').textContent=url;
+  el('qr').replaceChildren(window.tripInviteQr(url));
+  const {counts,created,file}=data.backup;
+  el('summary').textContent='上次备份　账号 '+counts.accounts+'　共享行程 '+counts.rooms+'　云端备份 '+counts.backups+'　注册码记录 '+counts.registration_codes;
+  el('time').textContent='已回读校验 · '+new Date(created).toLocaleString();
+  el('path').textContent=file;
+}
+async function run(op,origin='',file,unlock=''){
+  if(inProgress)return;
+  inProgress=true;
+  document.querySelectorAll('button').forEach(b=>b.disabled=true);
+  try{
+    if(!token)throw Error('请双击「打开管理页.cmd」重新打开。');
+    if(op==='install'&&(!origin||!file||!unlock))throw Error('请先选择备份，填写解锁码和公网地址。');
+    if(origin&&!/^[\x21-\x7e]+$/.test(origin))throw Error('请复制真实的英文 HTTPS 地址与远程端口。');
+    if(op==='install')el('notice').textContent='正在初始化数据库和校验数据，请保留此窗口…';
+    const headers={Authorization:'Bearer '+token};
+    if(origin)headers['X-TripBook-Origin']=origin;
+    if(unlock)headers['X-TripBook-Unlock']=unlock;
+    const res=await fetch('/'+op,{method:op==='status'?'GET':'POST',headers,body:file,redirect:'error',credentials:'omit'});
+    if(res.status===403)throw Error('本次管理凭据已失效，请双击「打开管理页.cmd」。');
+    const data=await res.json();
+    if(!res.ok)throw Error(data.error||'操作未完成');
+    if(data.stopped){
+      el('install').hidden=el('live').hidden=el('exit').hidden=true;
+      el('title').textContent='已请求安全停止';
+      el('hint').textContent='请关闭樱花隧道并等待服务窗口退出。';
+      el('notice').textContent='';return;
+    }
+    display(data);
+    el('file').value=el('unlock').value=el('next').value='';
+  }catch(e){el('notice').textContent=e instanceof TypeError?'管理服务暂时不可用，请重新打开管理页。':e.message}
+  finally{inProgress=false;document.querySelectorAll('button').forEach(b=>b.disabled=false)}
+}
+el('go').onclick=()=>run('install',el('origin').value.trim(),el('file').files[0],el('unlock').value.trim());
+el('change').onclick=()=>{if(confirm('确认已备份手机本机资料，并将入口改为所填地址？'))run('address',el('next').value.trim())};
+el('backup').onclick=()=>run('backup');
+el('exit').onclick=()=>{if(confirm('请先关闭樱花测试隧道。停止后手机将暂停同步，确认继续？'))run('stop')};
+el('copy').onclick=async()=>{try{await navigator.clipboard.writeText(el('url').textContent);el('note').textContent='已复制，请仅发给同行人。'}catch{el('note').textContent='请手动复制完整手机链接。'}};
+run('status');
