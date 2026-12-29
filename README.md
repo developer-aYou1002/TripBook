@@ -10,6 +10,19 @@
 <img src="docs/screenshots/v2.5.0/保护设置.png" width="30%" alt="返程保护">
 </p>
 
+## 技术架构与离线使用
+
+**关掉服务器仍可使用手机上的旅行。** 已登录且会话有效时，行程、清单和记账先保存在本机。iPhone 出发前请从主屏幕打开，确认显示「行程和账本可离线使用」。服务恢复后，已开启自动同步的旅行会在前台继续同步。首次登录、登录过期或已退出时，需要联网登录。
+
+[技术栈与三张架构图](docs/技术架构.md) · [关服和恢复操作](docs/V3.6账号与个人中心.md#电脑关机后还能用吗) · [双端关服回归测试](docs/技术架构.md#本机复现关服测试)
+
+<details>
+<summary>展开 Windows 部署图</summary>
+
+![TripBook 部署图，3000 提供网页和接口，3001 仅供电脑本机管理](docs/architecture/deployment.svg)
+
+</details>
+
 ## 3.6.2 · Windows 私人服务器
 
 [Windows x64 正式包](https://github.com/developer-aYou1002/TripBook/releases/download/v3.6.2/TripBook-v3.6.2-Windows-x64.zip) · [迁移与回退指南](deploy/windows-server/GUIDE.md) · [发布文件与校验](https://github.com/developer-aYou1002/TripBook/releases/tag/v3.6.2) · [Windows 验收](https://github.com/developer-aYou1002/TripBook/actions/runs/52555053486)
@@ -32,7 +45,7 @@ Windows 在本机运行 PostgreSQL、API 和 iPhone 网页版。公开安装包�
 
 ## 3.6 · 账号与个人中心
 
-安卓直接覆盖安装，iPhone 从原主屏幕图标联网打开，关闭全部旧窗口后重新进入。**首次使用需要联网登录。** 已注册账号直接登录，新用户向管理员索取 20 位注册邀请码。请保留用户名和最新恢复码。
+同一服务内升级时，安卓直接覆盖安装，iPhone 从原主屏幕图标联网打开，关闭全部旧窗口后重新进入。**首次使用需要联网登录。** 已注册账号直接登录，新用户向管理员索取 20 位注册邀请码。请保留用户名和最新恢复码。
 
 - **升级** 先确认当前账号，再关联旧版本机资料。可稍后处理。旧旅行不会自动上传。各账号使用独立旅行库，退出或切换保留原记录。
 - **离线** 在登录有效期内可离线查看、编排和记账。新建普通旅行默认开启云同步，也可选择仅本机。恢复联网后在前台同步，出现待核对提醒时先查云端旅行。
@@ -63,9 +76,9 @@ Windows 在本机运行 PostgreSQL、API 和 iPhone 网页版。公开安装包�
 | 目录 | 内容 |
 | --- | --- |
 | [pwa](pwa) | iPhone 主屏幕应用、IndexedDB、缓存、同源部署和本地预览 |
-| [neon](neon) | Neon Functions、PostgreSQL 迁移与接口测试 |
-| [server](server) | 私人同步服务与权限测试 |
-| [deploy](deploy) | Linux 打包、安装、HTTPS 及备份恢复 |
+| [neon](neon) | Windows 与 Neon 共用的账号和共享 API、PostgreSQL 表定义与接口测试 |
+| [server](server) | 旧版 Go + SQLite 同行服务与权限测试 |
+| [deploy](deploy) | Windows 与 Linux 部署工具、网络检测 |
 | [deploy/windows-server](deploy/windows-server) | Windows 持久数据库、同源网页与迁移备份 |
 | [deploy/workers-check](deploy/workers-check) | 独立手机直连测试工具 |
 | [android](android) | 原生界面、SQLite、文件夹备份、DeepSeek 和高德客户端 |
