@@ -4,7 +4,8 @@ import { PGlite } from '@electric-sql/pglite';
 // PGlite has one PostgreSQL session. Lease it to one caller for the full transaction.
 export async function createTestPool() {
   const db = new PGlite();
-  const schema = await readFile(new URL('./schema.sql', import.meta.url), 'utf8');
+  const schema = (await Promise.all(['./auth.sql', './schema.sql'].map(name =>
+    readFile(new URL(name, import.meta.url), 'utf8')))).join('\n');
   await db.exec(schema);
   let available = Promise.resolve();
   return {

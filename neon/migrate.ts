@@ -7,6 +7,7 @@ if (!connectionString) throw new Error('未配置 DATABASE_URL');
 const db = new pg.Client({ connectionString, connectionTimeoutMillis: 10000 });
 try {
   await db.connect();
+  await db.query(await readFile(new URL('./auth.sql', import.meta.url), 'utf8'));
   await db.query(await readFile(new URL('./schema.sql', import.meta.url), 'utf8'));
   console.log('TripBook PostgreSQL 表结构就绪');
 } catch {

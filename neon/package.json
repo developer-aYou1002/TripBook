@@ -8,8 +8,8 @@
   "scripts": {
     "migrate": "node migrate.ts",
     "typecheck": "tsc --noEmit",
-    "test": "npm run typecheck && node --test api.test.ts",
-    "test:pg": "TRIPBOOK_EPHEMERAL_POSTGRES=1 node --test api.test.ts"
+    "test": "npm run typecheck && node --test *.test.ts",
+    "test:pg": "TRIPBOOK_EPHEMERAL_POSTGRES=1 node --test *.test.ts"
   },
   "dependencies": {
     "pg": "8.23.1"

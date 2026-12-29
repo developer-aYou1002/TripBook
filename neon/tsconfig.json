@@ -9,5 +9,5 @@
     "allowImportingTsExtensions": true,
     "erasableSyntaxOnly": true
   },
-  "include": ["index.ts", "api.test.ts", "migrate.ts", "test-pool.ts"]
+  "include": ["*.ts"]
 }
