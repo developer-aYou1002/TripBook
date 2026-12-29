@@ -27,8 +27,8 @@
    if(!island&&sync){
      for(const label of document.querySelectorAll('[data-web-trip]')){
        const linked=sync.status(label.dataset.webTrip);
-       label.textContent=linked.count?(linked.conflicts?'待处理冲突':linked.paused?'共享已暂停':linked.viewers?'只读':'同行共享'):'';
-       label.hidden=!linked.count;
+       label.textContent=linked.waiting?'待同步':linked.count?(linked.conflicts?'待处理冲突':linked.paused?'共享已暂停':linked.viewers?'只读':'同行共享'):'';
+       label.hidden=!linked.count&&!linked.waiting;
      }
    }
    const status=document.getElementById('web-offline');
@@ -75,17 +75,39 @@
  actions.install=()=>modal('把手记放到主屏幕',
    '<div class="web-steps"><p>用 Safari 打开本页，点「分享」。</p><p>选「添加到主屏幕」，如有「作为网页 App 打开」请开启，再点「添加」。</p><p>从主屏幕图标重新打开，点「扫一扫」扫描朋友的二维码，或粘贴邀请链接。</p></div>'+
    message('Safari 和桌面图标的本机资料可能分开保存。建议先添加到主屏幕，再加入旅行或开始记账。')+
-   hint('首次保持联网，等「资料与备份」显示可离线使用。回到前台会继续同步。'));
- actions.about=()=>modal('旅行手记 · 3.5',hint('行程与账本默认保存在此设备。登录后可选择需要同步或备份的旅行。不登录也能扫码加入同行。照片、AI 聊天和 API 密钥不参与同步。')+
+   hint('首次保持联网，等「我的」显示可离线使用。回到前台会继续同步。'));
+ actions.about=()=>modal('旅行手记 · 3.6',hint('行程与账本按账号保存在此设备。新建旅行默认联网后自动同步，也可选择仅本机。照片、AI 聊天和 API 密钥不参与同步。')+
    message('清除网站数据会移除本机记录和设备授权。换机前请导出旅行库，并在「账号与云端」检查同步与备份。')+
    hint('封面摄影 · 三囱崖灯塔 Dust Chan 塵寞賢，汕头小公园 Sgnpkd，青澳湾 燕难飞。来自 Wikimedia Commons，按 CC BY-SA 4.0 或 3.0 许可裁切。详见南澳攻略。'));
- filesPage=()=>sectionTop('资料与备份')+
-   '<article class="card summary"><small>本机旅行库</small><h2>'+allTrips.size+' 次旅行 · '+portfolio().reduce((n,t)=>n+stats(t).plans,0)+' 套方案</h2><span id="web-offline">'+text(window.tripOffline||'联网打开一次，等待离线缓存就绪')+'</span></article>'+
-   '<article class="card menu">'+(sync?menu('webAccount','folder','账号与云端','用户名登录、恢复码和换机同步')+menu('webSync','trips','同行同步','用邀请链接或短码加入，管理已共享的旅行'):'')+
+ for(const key of ['profile','codes','security','backups','sessions','migration','switch','logout']){
+   actions['web'+key]=()=>sync?.account(key);
+ }
+ window.addEventListener('tripprofile',()=>{if(page==='files')render()});
+ function identityCard(){
+   const p=sync?.profile();
+   if(!p)return '';
+   const trips=portfolio(),archived=trips.filter(t=>t.archived).length;
+   const title=text(p.nickname);
+   return '<article class="web-user"><button class="web-identity" data-a="webprofile">'+sync.avatar(p.avatar)+
+     '<span><strong>'+title+'</strong><small>'+text(p.username)+(p.profileId?' · ID '+text(p.profileId):'')+'</small></span>'+icon('edit')+'</button>'+
+     '<div class="web-metrics">'+[['全部旅行',trips.length],['未归档',trips.length-archived],['云端关联',sync.status().count]]
+     .map(([key,n])=>'<span><b>'+n+'</b>'+key+'</span>').join('')+'</div></article>'+
+     (p.migration?'<article class="card menu">'+menu('webmigration','archive','关联旧版本机资料','升级前的行程与账本，仅可关联一次')+'</article>':'')+
+     '<article class="card menu">'+menu('webprofile','edit','个人资料','修改昵称与头像')+menu('websecurity','lock','账号与安全','修改密码、更新恢复码')+
+     menu('websessions','list','登录设备','查看和管理已登录的设备')+
+     (p.isAdmin?menu('webcodes','add','注册邀请码','生成和管理注册资格'):'')+'</article>'+
+     heading('我的旅行')+'<article class="card menu">'+menu('webAccount','folder','账号与云端','开启同步、换机恢复与管理旅行')+
+     menu('webbackups','archive','云端备份','手动备份与历史版本')+
+     menu('webSync','trips','同行同步','加入、邀请与管理同行人');
+ }
+ filesPage=()=>sectionTop(sync?'我的':'资料与备份')+
+   (sync?identityCard():'<article class="card menu">')+
    menu('install','add','添加到主屏幕',installed?'已在独立窗口打开':'先安装，再输入邀请码')+'</article>'+
    heading('文件备份')+'<article class="card menu">'+menu('webExport','export','导出整个旅行库','含已归档行程、照片和账本 · JSON')+
    menu('import','import','导入旅行或备份','作为新的本机旅行添加，保留现有资料')+menu('example','trips','体验普通旅行','导入周末漫游示例')+
-   menu('about','folder','关于旅行手记','版本 3.5 · 本机存储与共享范围')+'</article>'+
+   menu('about','info','关于旅行手记','版本 3.6 · 本机存储与共享范围')+'</article>'+
+   '<div id="web-offline">'+text(window.tripOffline||'联网打开一次，等待离线缓存就绪')+'</div>'+
+   (sync?'<div class="web-leave">'+btn('webswitch','切换账号')+btn('weblogout','退出登录')+'</div>':'')+
    hint('清理网站数据或换机前，先导出备份，存入「文件」。备份含私人资料，请妥善保管。');
  actions.webExport=()=>{
    check(allTrips.size,'还没有可导出的旅行');

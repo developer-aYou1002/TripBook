@@ -1,24 +1,25 @@
 // The shared itinerary engine expects a synchronous Storage API. Keep a
 // consistent in-memory view and acknowledge each write only at IDB commit.
-window.openTripBookStore=async function(){
+async function openTripBookStore(name,keysOnly=false){
  const connection=await new Promise((ok,no)=>{
-   const r=indexedDB.open('tripbook-library',1);
+   const r=indexedDB.open(name,1);
    r.onupgradeneeded=()=>r.result.createObjectStore('records');
    r.onsuccess=()=>ok(r.result); r.onerror=()=>no(r.error); r.onblocked=()=>no(Error('请先关闭其他旅行手记窗口'));
  });
  let memory=new Map(),serial=0,writeFailure=null,tail=Promise.resolve();
  await new Promise((ok,no)=>{
-   const req=connection.transaction('records').objectStore('records').openCursor();
+   const table=connection.transaction('records').objectStore('records');
+   const req=keysOnly?table.openKeyCursor():table.openCursor();
    req.onerror=()=>no(req.error);
    req.onsuccess=()=>{const c=req.result;if(!c)return ok();
-     if(c.key==='@serial')serial=c.value;else memory.set(c.key,c.value);c.continue()};
+     if(c.key==='@serial')serial=c.value;else memory.set(c.key,keysOnly?null:c.value);c.continue()};
  });
  const alertStorage=msg=>{
    if(document.getElementById('disk-warning'))return;
    const warning=document.createElement('div');warning.id='disk-warning';warning.role='alert';
    warning.textContent=msg;document.body.prepend(warning);
  };
- const channel=typeof BroadcastChannel==='function'?new BroadcastChannel('tripbook-library'):null;
+ const channel=typeof BroadcastChannel==='function'?new BroadcastChannel(name):null;
  function stop(err){
    writeFailure=err;alertStorage('未能保存到本机。请先导出当前行程，再关闭其他窗口并重新打开。');
  }
@@ -41,6 +42,7 @@ window.openTripBookStore=async function(){
  };
  connection.onversionchange=()=>{connection.close();stop(Error('请重新打开'))};
  const api={
+   close(){connection.close();channel?.close()},
    get length(){return memory.size},key(i){return [...memory.keys()][i]??null},
    keys(){return [...memory.keys()]},getItem(k){return memory.get(k)??null},
    setItem(k,v){v=String(v);if(memory.get(k)===v)return;commit(s=>s.put(v,k));memory.set(k,v)},
@@ -52,6 +54,6 @@ window.openTripBookStore=async function(){
      memory=next;
    }
  };
- window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()});
+ if(!keysOnly)window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()});
  return api;
 };

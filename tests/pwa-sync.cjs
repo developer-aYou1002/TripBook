@@ -13,7 +13,8 @@ const root=path.join(__dirname,'..'),read=f=>fs.readFileSync(path.join(root,f),'
 const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'tripbook-sync-'));
 const admin=randomBytes(32).toString('hex');
 const button=(p,name)=>p.locator('#tb-sync').getByRole('button',{name,exact:true});
-const neon=process.argv.includes('--neon');
+const {signup,invite}=require('./pwa-login.cjs');
+const neon=process.argv.includes('--neon')||process.argv.includes('--built');
 const built=neon||process.argv.includes('--built');
 const release=built?JSON.parse(read('build/pwa-assets.json')).build:'';
 const script=read('pwa/sync.js'),css=read('pwa/sync.css');
@@ -36,7 +37,11 @@ async function test(){
      const {createApi}=await import('../neon/index.ts');
      const {createTestPool}=await import('../neon/test-pool.ts');
      pool=await createTestPool();
-     api=createApi(pool,admin);
+     const {digest,random}=await import('../neon/protocol.ts');
+     const client=await pool.connect();
+     try{await client.query("INSERT INTO tripbook.registration_codes(id,digest,expires,remaining,grants_admin) VALUES($1,$2,clock_timestamp()+interval '1 day',2,false)",[random(),digest(invite)])}
+     finally{client.release()}
+     api=createApi(pool);
    }else{
      const binary=path.join(tmp,'tripbook-server');
      execFileSync('go',['build','-o',binary,'.'],{cwd:path.join(root,'server')});
@@ -96,7 +101,7 @@ async function test(){
        Object.defineProperty(navigator,'share',{value:async value=>{window.testShare=value}});
      });
      p.on('pageerror',e=>errors.push(e.message));p.setDefaultTimeout(4000);
-     await p.goto(url+'/index.html');await p.waitForFunction(()=>!!window.TripSync);return p;
+     await p.goto(url+'/index.html');if(built)await signup(p);await p.waitForFunction(()=>!!window.TripSync);return p;
    };
    const owner=await create(),guest=await create();
    const vaultCheck=()=>owner.evaluate(async secret=>{
@@ -119,7 +124,11 @@ async function test(){
      await open(owner);await click(owner,'发起共享');
      await owner.locator('#tb-sync select').selectOption(id);
      const password=owner.locator('#tb-sync input[type="password"]');
-     if(first){
+     if(built){
+       assert.equal(await password.count(),0);
+       if(first)await owner.locator('#tb-sync input').first().fill('我的旅行手机');
+       else assert.equal(await owner.locator('#tb-sync input').first().inputValue(),'我的旅行手机');
+     }else if(first){
        await owner.locator('#tb-sync input').first().fill('我的旅行手机');
        await password.fill('x'.repeat(64));await click(owner,'确认并共享');
        assert.equal(await vaultCheck(),'absent');
@@ -133,7 +142,7 @@ async function test(){
        assert.equal(await password.count(),0);
      }
      await click(owner,'确认并共享');
-     assert.equal(await vaultCheck(),'sealed');
+     assert.equal(await vaultCheck(),built?'absent':'sealed');
      await click(owner,'邀请同行人');
      const code=await owner.locator('#tb-sync .ts-ticket code').textContent();
      assert.equal(code.length,22);
@@ -214,7 +223,7 @@ async function test(){
    assert.equal(await owner.evaluate(()=>JSON.stringify(localStorage)).then(s=>s.includes(admin)),false);
    console.log('OK · PWA create, join, reload, manual sync, merge, both conflict paths, revoke, forget and end');
    const island=await setup('nanao');
-   await open(owner);await click(owner,'忘记创建密钥');await click(owner,'确认忘记');await click(owner,'关闭');
+   if(!built){await open(owner);await click(owner,'忘记创建密钥');await click(owner,'确认忘记');await click(owner,'关闭')}
    assert.equal(await vaultCheck(),'absent');
    assert.equal(await owner.evaluate(()=>TripSync.status().count),1);
    console.log('OK · PWA private invitation, explicit redemption and encrypted creator credential');

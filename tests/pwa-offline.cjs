@@ -1,5 +1,6 @@
 // node pwa/build.mjs && node tests/pwa-offline.cjs [--chromium]
 // The default server is ephemeral. This test never creates a shared trip.
+const {signup,invite}=require('./pwa-login.cjs');
 const {webkit,chromium,devices}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
 const {spawn}=require('node:child_process'),{randomBytes}=require('node:crypto');
 const {once}=require('node:events'),assert=require('node:assert/strict');
@@ -8,9 +9,9 @@ async function main(){
  const errors=[],tmp=fs.mkdtempSync(path.join(os.tmpdir(),'tb-web-'));
  let proc, browser;
  try{
-   let url=process.env.TRIPBOOK_WEB_TEST;
+   let url;
    if(!url){
-     proc=spawn(process.execPath,['pwa/serve.mjs'],{env:{...process.env,PORT:0,TRIPBOOK_ADMIN:randomBytes(32).toString('hex')}});
+     proc=spawn(process.execPath,['pwa/serve.mjs'],{env:{...process.env,PORT:0,TRIPBOOK_TEST_INVITE:invite,TRIPBOOK_ADMIN:randomBytes(32).toString('hex')}});
      const line=await Promise.race([once(proc.stdout,'data'),once(proc,'exit').then(()=>{throw Error('preview failed')})]);
      url=line[0].toString().match(/http:\/\/127\.0\.0\.1:\d+\//)[0];
    }
@@ -25,7 +26,7 @@ async function main(){
      const [file]=await Promise.all([p.waitForEvent('download'),click(a)]);
      const out=path.join(tmp,file.suggestedFilename());await file.saveAs(out);return out;
    };
-   await p.goto(url);await ready();
+   await p.goto(url);await signup(p);await ready();
    for(const width of [320,375,390,430]){
      await p.setViewportSize({width,height:780});
      assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);

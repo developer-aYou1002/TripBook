@@ -1,8 +1,10 @@
 // Browser counterpart to SyncSession.java. Private credentials and acknowledged
 // snapshots are deliberately separate from StoragePort (and all file exports).
-;(()=>{
- if (!window.tripSync || standalone || !/^https?:$/.test(location.protocol)) return;
- const engine=window.tripSync, sea=typeof IslandHost!=='undefined';
+;(async launch=>{
+ if (!launch&&(!window.tripSync||standalone||!/^https?:$/.test(location.protocol)))return;
+ let engine=window.tripSync,scope='',activeLogin=null,stopping=false;
+ const sea=launch?!document.getElementById('guidePayload'):typeof IslandHost!=='undefined';
+ const locked=()=>!!launch&&!engine;
  const json=JSON.stringify, parse=JSON.parse, max=5*1024*1024;
  const books=()=>sea?[IslandHost.record].filter(Boolean):[...allTrips.values()];
  const active=()=>sea?IslandHost.record?.id:current?.id;
@@ -36,7 +38,8 @@
      });
    }finally{db.close()}
  }
- const localSetting=key=>vault('readonly',s=>s.get(key));
+ const localKey=key=>key==='account'||key==='legacyOwner'?key:key+scope;
+ const localSetting=key=>vault('readonly',s=>s.get(localKey(key)));
  // Bind the ciphertext to this service origin, even if the record is copied.
  const cipher=iv=>({name:'AES-GCM',iv,additionalData:new TextEncoder().encode(location.origin)});
  async function seal(secret){
@@ -49,8 +52,8 @@
  async function remember(device,secret){
    const record=secret?await seal(secret):null;
    await vault('readwrite',s=>{
-     if(record)s.put(record,'creator');
-     return s.put(device,'device');
+     if(record)s.put(record,localKey('creator'));
+     return s.put(device,localKey('device'));
    });
  }
  async function unseal({key,iv,box}){
@@ -64,17 +67,19 @@
  }
  let links=new Map(), issues=new Map(), panel=null, busy=false, lastFocus, inactive=[];
  let generation=0, persist, pendingInvite='', waitingScreen=null;
- function sessionStore(){
-   if(!persist)persist=new Promise((resolve,reject)=>{
-     const r=indexedDB.open('tripbook-sync-v1',1);
+ function sessionStore(legacy=false){
+   if(!legacy&&persist)return persist;
+   const result=new Promise((resolve,reject)=>{
+     const r=indexedDB.open('tripbook-sync-v1'+(legacy?'':scope),1);
      r.onupgradeneeded=()=>r.result.createObjectStore('sessions',{keyPath:'id'});
      r.onsuccess=()=>{r.result.onversionchange=()=>r.result.close();resolve(r.result)};
      r.onerror=()=>reject(Error('无法打开同步记录，请检查浏览器存储权限。'));
    });
-   return persist;
+   if(!legacy)persist=result;
+   return result;
  }
- async function db(action,key){
-   const store=await sessionStore();
+ async function db(action,key,legacy=false){
+   const store=await sessionStore(legacy);
    return new Promise((resolve,reject)=>{
      const tx=store.transaction('sessions',action==='getAll'?'readonly':'readwrite');
      const table=tx.objectStore('sessions');
@@ -85,17 +90,16 @@
        const expected=links.get(key.id),get=table.get(key.id);
        get.onsuccess=()=>{
          const actual=get.result;
-         if((expected&&expected.token!==key.token)||
+         if((expected&&expected.token!==key.token&&expected.accountTag===key.accountTag)||
             ['token','revision','auto','conflict','revoked','accountTag','role'].some(k=>actual?.[k]!==expected?.[k])){
            stale=true;tx.abort();return;
          }
          r=table.put(key);
        };
-     }else if(action==='logout'){
-       r=table.getAll();
-       r.onsuccess=()=>{for(const row of r.result)if(key&&row.accountTag===key)table.delete(row.id)};
+     }else if(action==='import'){
+       for(const item of key)r=table.put(item);
      }else r=table[action](...(key===undefined?[]:[key]));
-     tx.oncomplete=()=>resolve(r.result);
+     tx.oncomplete=()=>{if(legacy)store.close();resolve(r?.result)};
      tx.onabort=()=>reject(Error(stale?'另一个窗口已更新共享，请重新打开。':'无法保存同步记录，请检查设备存储空间。'));
    });
  }
@@ -107,15 +111,31 @@
  const unsent=m=>{try{return engine.snapshot(m.id)!==m.base}catch{return true}};
  function status(id){
    const items=visible().filter(m=>id===undefined||m.id===id);
-   return {count:items.length,pending:items.filter(m=>!readOnly(m)&&unsent(m)).length,viewers:items.filter(readOnly).length,
+   const waiting=launch?books().filter(t=>(id===undefined||t.id===id)&&queued(t.id)&&!links.has(t.id)).length:0;
+   return {count:items.length,waiting,pending:waiting+items.filter(m=>!readOnly(m)&&unsent(m)).length,viewers:items.filter(readOnly).length,
      conflicts:items.filter(m=>m.conflict).length,paused:items.filter(m=>!m.auto||m.revoked||m.conflict).length,
      offline:!navigator.onLine,busy};
  }
  async function refresh(){
    const before=generation,rows=await db('getAll');
-   // Never resume a previous account's links with a different local login.
-   const tag=rows.some(m=>m.accountTag)?(await localSetting('account'))?.tag:null;
-   if(before===generation)links=new Map(rows.filter(m=>!m.accountTag||m.accountTag===tag).map(m=>[m.id,m]));
+   if(launch)await cloud.exact(activeLogin);
+   if(before===generation)links=new Map(rows.map(m=>[m.id,m]));
+ }
+ // Reissue a grant for the SAME account and keep its last acknowledged
+ // snapshot. The normal three-way merge must see every local offline edit.
+ async function renew(m){
+   if(!launch||!m.accountTag||m.accountTag===activeLogin.tag||m.revoked)return m;
+   const epoch=generation;
+   let grant;
+   try{grant=await cloud.request(activeLogin,'cloud/restore',{room:m.room,device:m.device})}
+   catch(e){
+     if(e.status===404||e.status===403)await writeState({...m,revoked:true,auto:false},epoch);
+     throw e;
+   }
+   ensure(grant?.room===m.room&&/^[a-zA-Z0-9_-]{43}$/.test(grant.token));
+   const current={...m,token:grant.token,accountTag:activeLogin.tag};
+   await writeState(current,epoch);
+   return current;
  }
  // Deleting local data or replacing the library invalidates every in-flight
  // response. A stale network operation must never recreate that association.
@@ -128,12 +148,15 @@
  function shortcut(id){
    const m=links.get(id);
    if(!m)return '发起共享';
+   if(launch&&!m.accountTag)return '绑定到账号';
    return m.owner&&!m.revoked&&!m.conflict?'邀请同行人':'管理共享';
  }
  async function showTrip(id){
    ensure(id===active()&&books().some(t=>t.id===id),'请重新打开这趟旅行。');
-   const m=links.get(id);
+   let m=links.get(id);
    if(!m)return form(true,'',id);
+   if(launch&&!m.accountTag)return cloud.bind(m);
+   m=await renew(m);
    if(!m.owner||m.revoked||m.conflict)return settings(m);
    settings(m,'正在生成新的邀请…');
    await invite(m);
@@ -161,6 +184,8 @@
    });
    if(path.startsWith('auth/')){
      const detail={
+       invalid_invite_code:'注册邀请码无效、已用完或已过期，请向管理员申请新码。',
+       invalid_profile:'请检查昵称或头像。',
        invalid_username:'用户名格式不正确，请检查后重试。',
        invalid_password:'密码需要 10–128 个字符，不能全为空白。',
        same_password:'请设置与原密码不同的新密码。',
@@ -173,16 +198,19 @@
      };
      if(Object.hasOwn(detail,reason))errors[status]=detail[reason];
    }
+   if(path==='join')errors[409]='你已加入该旅行，请到「账号与云端」恢复。';
    if(path==='trip')errors[403]='当前为只读权限，本机修改未上传。';
    return Object.assign(Error(errors[status]||'暂时无法连接同步服务。请稍后重试。'),{status});
  };
- async function api(path,token='',body){
+ async function api(path,token='',body,timeout=16000){
+   ensure(!stopping);
+   if(launch&&activeLogin&&token)await cloud.exact(activeLogin);
    ensure(window.isSecureContext,'请使用 HTTPS 打开旅行手记后再共享。');
    ensure(navigator.onLine,'当前离线，联网后可同步本机修改。');
    const headers={Accept:'application/json'};
    if(token)headers.Authorization='Bearer '+token;
    if(body)headers['Content-Type']='application/json';
-   const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),16000);
+   const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),timeout);
    try{
      let response;
      try{
@@ -217,7 +245,8 @@
    ensure(!owner||!links.has(id),'这趟旅行已经共享。');
    await flush();await health();valid(epoch);
    const raw=owner?snapshot(id):'';
-   const reply=owner?await api('create',code,{device,trip:parse(raw)}):await api('join','',{device,invite:code});
+   const reply=launch?await cloud.request(activeLogin,'join',{device,invite:code}):
+     owner?await api('create',code,{device,trip:parse(raw)}):await api('join','',{device,invite:code});
    ensure(/^[\w-]{32,128}$/.test(reply?.token));
    try{
      valid(epoch);ensure(reply.owner===owner&&typeof reply.room==='string');rev(reply.revision);
@@ -225,13 +254,13 @@
      ensure(!visible().some(x=>x.room===reply.room),'这台设备已经加入该旅行。');
      const item=owner?{id,snapshot:raw}:parse(engine.apply('','',size(json(reply.trip)),false));
      await flush();
-     const state={id:item.id,device,owner,auto:true,token:reply.token,room:reply.room,role:roleOf(reply),
+     const state={id:item.id,device,owner,auto:true,...(launch?{accountTag:activeLogin.tag}:{}),token:reply.token,room:reply.room,role:roleOf(reply),
        revision:reply.revision,time:Date.now(),base:item.snapshot,title:parse(item.snapshot).title};
      await writeState(state,epoch);
      return state;
    }catch(e){
      // Only the just-created room or just-issued membership can be rolled back.
-     try{await api('leave',reply.token,{})}catch{}
+     try{if(launch)await cloud.request(activeLogin,'cloud/detach',{token:reply.token});else await api('leave',reply.token,{})}catch{}
      throw e;
    }
  }
@@ -263,6 +292,8 @@
    const epoch=generation;
    try{
      await flush();valid(epoch);
+     if(launch&&!m.accountTag)throw Error('先将此旧版共享绑定到账号。');
+     m=await renew(m);
      const reply=await pull(m);
      await flush();valid(epoch);
      // Never publish edits made in viewer mode, even if another device
@@ -319,7 +350,10 @@
    }catch(e){
      if(epoch===generation){
        issues.set(m.id,e.message);
-       if(e.status===401)await writeState({...m,revoked:true,auto:false},epoch);
+       if(e.status===401){
+         if(launch)await cloud.verify();
+         if(epoch===generation)await writeState({...m,revoked:true,auto:false},epoch);
+       }
        if(e.status===403&&!m.owner)await writeState({...m,role:'viewer',conflict:false},epoch);
      }
      throw e;
@@ -369,7 +403,7 @@
    const heading=node('div',sheet,undefined,'heading');
    if(back)button(heading,'‹ 返回',typeof back==='function'?back:()=>home(),'plain');
    node('strong',heading,label);
-   button(heading,'关闭',close,'plain');
+   if(!locked())button(heading,'关闭',close,'plain');
    node('div',sheet,'','status').setAttribute('role','status');
    announce('');
    panel.setAttribute('aria-label',label);
@@ -378,7 +412,7 @@
  }
  const stop=()=>panel?.isConnected;
  function close(){
-   if(!panel)return;
+   if(!panel||locked())return;
    panel.remove();panel=null;waitingScreen=null;
    document.documentElement.classList.remove('ts-active');
    inactive.forEach(el=>el.inert=false);inactive=[];
@@ -399,7 +433,7 @@
    // Wait until an existing automatic request settles before reading links.
    const show=async()=>{
      await refresh();
-     if(showAccount)await cloud.open();
+     if(showAccount)await cloud.open('',typeof showAccount==='string'?showAccount:'');
      else if(target)await showTrip(target);
      else if(invitation||manual)await form(false,invitation);
      else await home();
@@ -437,20 +471,30 @@
      if(readOnly(m))hint(card,'仅可查看云端版本。本机修改不会上传。');
      if(issues.get(m.id))node('p',card,issues.get(m.id),'error');
      const row=group(card);
-     if(!m.revoked)button(row,m.conflict?'处理冲突':'立即同步',async()=>{
+     if(launch&&!m.accountTag){
+       if(sea)button(row,'返回旅行库绑定',()=>IslandHost.exit(),'primary');
+       else button(row,'绑定到账号',()=>cloud.bind(m),'primary');
+     }else if(!m.revoked)button(row,m.conflict?'处理冲突':'立即同步',async()=>{
        announce('正在与旅伴同步…');
        try{
          const done=await sync(m,true);
          if(done)await home(done);
        }catch(e){await home();throw e}
      },'primary');
-     button(row,'管理共享',()=>settings(m));
+     button(row,'管理共享',async()=>settings(await renew(m)));
+   }
+   if(launch)for(const t of books().filter(t=>queued(t.id)&&!links.has(t.id))){
+     const card=node('section',main,undefined,'card');
+     node('strong',card,t.title);
+     hint(card,issues.get(t.id)||'待开启云同步，联网后会自动重试。');
+     button(card,'立即重试',async()=>{await createPending(t.id);await home('已开启云同步。')},'primary');
+     button(card,'改为仅本机',()=>{unqueue(t.id);return home('已改为仅本机保存。')},'plain');
    }
    if(sea&&empty)hint(main,'需要加入其他旅行？请返回旅行库，选择「同行同步」。');
    if(!sea&&cloud)button(main,'账号与云端',()=>cloud.open());
    const tools=group(main);
    button(tools,'测试连接',async()=>{announce('正在连接…');await health();announce('已连接 TripBook 服务 · 协议 1')},'plain');
-   if(await localSetting('creator').catch(()=>null)){
+   if(!launch&&await localSetting('creator').catch(()=>null)){
      button(tools,'忘记创建密钥',()=>confirm('忘记创建密钥',
        '仅删除这个浏览器或主屏幕应用里保存的创建密钥。现有共享和设备权限保持不变。',async()=>{
          await vault('readwrite',s=>s.delete('creator'));await home('已从本机移除创建密钥。');
@@ -469,8 +513,9 @@
  }
  async function form(owner,invitation='',target='',useKey=false){
    const user=cloud&&!useKey?await cloud.identity().catch(()=>null):null;
+   if(launch){ensure(user?.username);await cloud.exact(user)}
    const account=owner&&user?.username?user:null;
-   const saved=owner&&!!await localSetting('creator').catch(()=>null);
+   const saved=!launch&&owner&&!!await localSetting('creator').catch(()=>null);
    const name=await localSetting('device').catch(()=>null);
    const main=layout(owner?'发起共享':invitation?'收到同行邀请':'凭码加入',true);
    const card=node('div',main,undefined,'card');
@@ -497,12 +542,12 @@
      return field;
    };
    const device=input('设备名称','例如 小林的 iPhone','text',64);
-   device.value=user?.device||name||(/Android/i.test(navigator.userAgent)?'我的安卓手机':'我的 iPhone');
+   device.value=name||user?.device||(/Android/i.test(navigator.userAgent)?'我的安卓手机':'我的 iPhone');
    let secret;
    if(account){
      node('small',card,'同步到 '+account.username);
      hint(card,'将这趟旅行的全部方案、清单、同行人称呼与账单同步到账号。只有受邀者可以加入。');
-     button(card,'改用创建密钥',()=>form(true,'',target,true),'plain');
+     if(!launch)button(card,'改用创建密钥',()=>form(true,'',target,true),'plain');
    }else if(owner){
      const prompt=()=>{
        secret=input(saved?'新的创建密钥':'创建密钥','由服务管理员提供','password',256);
@@ -548,7 +593,8 @@
      let warning='';
      try{await remember(m.device,owner&&secret?code:null)}
      catch{warning=' 当前浏览器未能记住设置，下次可能需重新输入。'}
-     if(owner)settings(m,(account?'已关联云端账号，':'共享已创建，')+'可邀请同行人。'+warning);
+     if(launch&&owner)unqueue(id);
+   if(owner)settings(m,(account?'已关联云端账号，':'共享已创建，')+'可邀请同行人。'+warning);
      else await home('已加入「'+m.title+'」，请从旅行库打开。'+(readOnly(m)?'只读权限，修改不上传。':'')+warning);
    },'primary');
    if(owner&&!account&&cloud&&!sea)button(main,'改用账号登录',async()=>{
@@ -571,17 +617,18 @@
    button(main,'取消',()=>home());
  }
  function settings(m,notice='',back=true){
+   if(launch&&m.accountTag&&m.accountTag!==activeLogin.tag&&!m.revoked)return renew(m).then(fresh=>settings(fresh,notice,back));
    const main=layout('管理共享',back);
    node('h2',main,m.title);
    hint(main,m.device+' · '+roleName(m)+(m.accountTag?' · 已绑定账号':''));
    if(readOnly(m))hint(main,'只读旅行可保留本机修改，但不会上传。需要一起编辑时，请联系管理员。');
-   if(m.owner&&!m.revoked){
+   if(m.owner&&!m.revoked&&(!launch||m.accountTag)){
      button(main,'邀请同行人',()=>invite(m),'primary');
      if(!legacyServer)button(main,'邀请只读同行人',()=>invite(m,true));
      button(main,'管理设备',()=>devices(m));
    }
-   if(!m.revoked){
-     if(cloud&&!m.accountTag&&!sea)button(main,'绑定到账号',()=>cloud.bind(m));
+   if(launch&&!m.accountTag&&!sea)button(main,'绑定到账号',()=>cloud.bind(m));
+   if(!m.revoked&&(!launch||m.accountTag)){
      if(!m.conflict)button(main,m.auto?'暂停自动同步':'恢复自动同步',async()=>{
        await writeState({...m,auto:!m.auto},generation);await home();
      });
@@ -676,14 +723,31 @@
    }
    button(main,'稍后处理',()=>home(),'plain');
  }
+ const queued=id=>window.PWAStore?.getItem('@sync:'+id)==='requested';
+ function unqueue(id){window.PWAStore?.removeItem('@sync:'+id);issues.delete(id);changed()}
+ function schedule(id){
+   window.PWAStore.setItem('@sync:'+id,'requested');changed();
+   setTimeout(poll,180);
+ }
+ async function createPending(id){
+   if(!queued(id))return;
+   if(!links.has(id)){
+     try{await cloud.create(activeLogin,id,activeLogin.device)}
+     catch(e){issues.set(id,e.message);throw e}
+   }
+   unqueue(id);
+ }
  async function poll(){
-   if(panel||busy||document.hidden||!navigator.onLine||!engine.safe())return;
+   if(stopping||!engine||panel||busy||document.hidden||!navigator.onLine||!engine.safe())return;
    busy=true;
    try{
      await refresh();
+     if(launch)for(const t of books())if(!panel&&queued(t.id)&&engine.safe(t.id)){
+       try{await createPending(t.id)}catch{/* Show failure in sync sheet, retry when online. */}
+     }
      for(const m of visible()){
        if(panel||document.hidden)break;
-       if(!m.auto||m.conflict||m.revoked||!engine.safe(m.id)||!books().some(t=>t.id===m.id))continue;
+       if((launch&&!m.accountTag)||!m.auto||m.conflict||m.revoked||!engine.safe(m.id)||!books().some(t=>t.id===m.id))continue;
        try{await sync(m,false)}catch{/* next foreground poll retries transient errors */}
      }
    }catch{/* the manual panel reports local storage failures */}
@@ -695,14 +759,24 @@
  }
  /* account-client */
  const cloud=typeof accountClient==='function'?accountClient():null;
+ /* gate */
+ if(launch){await enterAccount();await refresh()}
  window.TripSync=Object.freeze({
-   open:()=>open(),account:()=>{if(cloud&&!sea)open('','',false,true)},status,forget,reset:()=>forget(),shortcut,
+   open:()=>open(),account:action=>{if(cloud&&!sea)open('','',false,action||true)},schedule,profile:()=>cloud?.profile(),avatar:id=>avatarIcon(id).outerHTML,status,forget,reset:()=>forget(),shortcut,
    openTrip:()=>{const id=active();if(id)open('',id)},
    scan:()=>{
      if(sea||panel||!window.tripScanner)return;
      window.tripScanner({parseInvite,submit:code=>open(code,'',!code)});
    }
  });
+ if(launch){
+   launch();
+   engine=window.tripSync;
+   ensure(engine&&!standalone);
+   close();
+   await refresh();
+   changed();
+ }
  // Wait for the library's initial render. Never redeem an invitation simply
  // because a link was opened by a person, a preview or a QR reader.
  function showPendingInvite(){
@@ -722,4 +796,4 @@
  document.addEventListener('visibilitychange',()=>{if(!document.hidden)poll()});
  setInterval(poll,10000);
  setTimeout(poll,1900);
-})();
+})(/* enter */);

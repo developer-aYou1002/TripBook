@@ -1,11 +1,12 @@
 // Run node pwa/build.mjs && node tests/pwa-scan.cjs [--chromium].
 // Real QR pixels in a synthetic camera stream. Fixtures and database are temporary.
+const {signup,invite}=require('./pwa-login.cjs');
 const {webkit,chromium,devices}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
 const {spawn}=require('node:child_process'),{randomBytes}=require('node:crypto');
 const {once}=require('node:events'),assert=require('node:assert/strict');
 async function main(){
  const admin=randomBytes(32).toString('hex');
- const proc=spawn(process.execPath,['pwa/serve.mjs'],{env:{...process.env,PORT:0,TRIPBOOK_ADMIN:admin}});
+ const proc=spawn(process.execPath,['pwa/serve.mjs'],{env:{...process.env,PORT:0,TRIPBOOK_TEST_INVITE:invite,TRIPBOOK_ADMIN:admin}});
  let browser;
  try{
    const [line]=await Promise.race([once(proc.stdout,'data'),once(proc,'exit').then(()=>{throw Error('Preview failed')})]);
@@ -37,7 +38,7 @@ async function main(){
          return stream;
        }}});
      });
-     await p.goto(url);await p.waitForFunction(()=>window.TripSync&&navigator.serviceWorker.controller);
+     await p.goto(url);await signup(p);await p.waitForFunction(()=>window.TripSync&&navigator.serviceWorker.controller);
      return p;
    };
    const a=await page(),g=await page();
@@ -55,8 +56,7 @@ async function main(){
      await a.locator('#tb-sync .ts-card h2').waitFor();
      assert.equal(await a.locator('#tb-sync .ts-card h2').innerText(),title);
      assert.equal(await a.locator('#tb-sync select').count(),0);
-     if(first)await a.fill('#tb-sync input[type=password]',admin);
-     else assert.equal(await a.locator('#tb-sync input[type=password]').count(),0);
+     assert.equal(await a.locator('#tb-sync input[type=password]').count(),0);
      await panel(a,'确认并共享');await a.locator('#tb-sync').getByText('邀请同行人',{exact:true}).waitFor();
      await panel(a,'关闭');await shortcut(a,'邀请同行人');
      await a.locator('.ts-ticket svg').waitFor();

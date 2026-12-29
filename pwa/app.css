@@ -54,3 +54,24 @@
 #tb-scan .scan-actions button{flex:1}
 #tb-scan .scan-album{background:#096961;color:#fff}
 #tb-scan small{display:block;font-size:12px;color:#536d70;margin-top:14px}
+
+/* Even a direct link to the island editor has no visible template or
+   interactive controls before the signed-in library is ready. */
+html.tb-locked body>*:not(#tb-sync):not(#launch-note):not(script){display:none!important}
+html.tb-locked body{overflow:hidden;background:#eff4ef}
+.web-user{background:#124a4a linear-gradient(118deg,#0e474c,#1a695e 74%,#2d8070);padding:20px;border-radius:24px;color:#fff;margin:4px 0 15px}
+.web-identity,.web-metrics,.web-leave{display:flex;align-items:center;gap:13px}
+.web-identity{width:100%;color:inherit;background:none;text-align:left;padding:0;border:none}
+.web-identity span{min-width:0;flex:1}
+.web-identity > svg:last-child{flex:none}
+.web-identity strong,.web-identity small,.web-metrics b{display:block}
+.web-identity strong{font:700 21px/1.4 system-ui}
+.web-identity small{margin-top:4px;overflow-wrap:anywhere;color:#d9f1e8;font-size:13px}
+.web-metrics{margin:18px 0 0;border-top:1px solid #ffffff2b;padding-top:14px}
+.web-metrics span{flex:1;text-align:center;color:#d9f1e8;font-size:12px}
+.web-metrics b{color:white;font:680 22px/1.5 system-ui}
+.web-metrics span+span{border-left:1px solid #ffffff2b}
+.web-leave{margin:18px 0 14px}
+.web-leave button{flex:1;border:none;border-radius:15px;min-height:48px;background:#e3efea;color:#0a665f;font-size:15px;font-weight:600}
+.web-leave button+button{background:#f8e8df;color:#a64424}
+#web-offline{text-align:center;color:#497773}

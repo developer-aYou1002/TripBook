@@ -5,11 +5,12 @@ const {spawn}=require('node:child_process'),{randomBytes}=require('node:crypto')
 const {once}=require('node:events'),assert=require('node:assert/strict');
 const path=require('node:path');
 async function test(){
+ const ticket=randomBytes(10).toString('hex').toUpperCase();
  const admin=randomBytes(32).toString('hex');
  const unique=()=>randomBytes(17).toString('hex');
  const password=unique(),updated=unique(),replacement=unique();
  const privateValues=new Set([password,updated,replacement]);
- const proc=spawn(process.execPath,['pwa/serve.mjs'],{env:{...process.env,PORT:0,TRIPBOOK_ADMIN:admin}});
+ const proc=spawn(process.execPath,['pwa/serve.mjs'],{env:{...process.env,PORT:0,TRIPBOOK_TEST_INVITE:ticket,TRIPBOOK_ADMIN:admin}});
  const failures=[],writes=new Map();
  let browser;
  try{
@@ -30,7 +31,7 @@ async function test(){
        }
      });
      await p.goto(url);
-     await p.waitForFunction(()=>window.TripSync&&navigator.serviceWorker.controller);
+     await p.waitForFunction(()=>document.querySelector(".ts-gate")&&navigator.serviceWorker.controller);
      return p;
    };
    const proof=async(p,name)=>{
@@ -94,8 +95,9 @@ async function test(){
          !secrets.some(value=>JSON.stringify(rec).includes(value)||PWAStore.keys().some(k=>PWAStore.getItem(k).includes(value)));
      },[username,...privateValues]));
    };
-   const account=async(p,username,device,register=false,checkFields=false)=>{
-     await files(p);
+   const account=async(p,username,device,register=false,checkFields=false,registration=ticket,joining=false)=>{
+     await sheet(p).getByLabel('用户名',{exact:true}).waitFor();
+     assert.ok(await p.evaluate(()=>!window.TripSync&&!window.PWAStore&&!window.tripSync));
      if(checkFields)await proof(p,'login');
      if(register)await click(p,'注册');
      if(checkFields)await proof(p,'register');
@@ -112,23 +114,39 @@ async function test(){
      }
      await fill(p,'密码',password);
      if(register)await fill(p,'确认密码',password);
+     if(checkFields){
+       await click(p,submit);assert.match(await status(p),/20 位/);
+       await fill(p,'注册邀请码','A'.repeat(20));await click(p,submit);
+       assert.match(await status(p),/注册邀请码无效/);
+     }
+     if(register)await fill(p,'注册邀请码',registration.toLowerCase());
+     await sheet(p).locator('details summary').click();
      await fill(p,'本机名称',device);await click(p,submit);
      const code=register?await recovery(p):'';
-     await checkVault(p,username);
+     await p.waitForFunction(()=>window.TripSync&&window.PWAStore);
+     if(!joining){await files(p);await checkVault(p,username)}
      return code;
    };
    const a=await page(320),b=await page(390),guest=await page(360);
    const user='旅人_Wave-35',member='同行人35';
-   // Keep an old anonymous owner link, then explicitly associate it.
+   const firstCode=await account(a,user,'主手机',true,true);
+   await close(a);await go(a,'webprofile');
+   await fill(a,'昵称','追风');await click(a,'列车');await click(a,'保存资料');
+   await a.locator('.web-identity strong').getByText('追风').waitFor();
+   await go(a,'webcodes');await click(a,'生成注册邀请码');await click(a,'完成');
+   await click(a,'撤销');await click(a,'确认撤销');
+   assert.equal(await exact(a,'撤销').count(),0);
+   await click(a,'生成注册邀请码');
+   const registration=await sheet(a).locator('.ts-ticket code').innerText();
+   privateValues.add(registration);
+   await close(a);
    await go(a,'files');await go(a,'example');await go(a,'confirm');
    const id=await a.evaluate(()=>portfolio().find(t=>t.kind==='custom').id);
    await home(a);await sync(a);await click(a,'发起共享');
    await sheet(a).locator('select').selectOption(id);
-   await sheet(a).getByLabel('设备名称').fill('主手机');await sheet(a).locator('[type="password"]').fill(admin);
+   await sheet(a).getByLabel('设备名称').fill('主手机');assert.equal(await sheet(a).locator('[type="password"]').count(),0);
    await click(a,'确认并共享');await close(a);
-   const firstCode=await account(a,user,'主手机',true,true);
-   await click(a,'绑定到账号');await click(a,'确认绑定');
-   assert.match(await status(a),/已绑定/);
+   await files(a);
    await click(a,'开启云同步');
    await sheet(a).locator('select').selectOption('nanao');
    await click(a,'确认开启');await click(a,'‹ 返回');
@@ -142,7 +160,7 @@ async function test(){
    await click(a,'云端备份 · 3');await click(a,'删除');await click(a,'确认删除');
    assert.equal(await exact(a,'恢复副本').count(),2);
    await close(a);
-   console.log('OK · registration, encrypted login, legacy owner binding, cloud creation, backup history, independent copy and delete');
+   console.log('OK · registration, encrypted login, profile, code issue and cancellation, cloud creation, backup history, independent copy and delete');
    await account(b,user,'备用手机');
    assert.equal(await exact(b,'恢复到本机').count(),2);
    await click(b,'恢复到本机');await click(b,'确认恢复');
@@ -175,6 +193,10 @@ async function test(){
    const invite=await sheet(a).locator('.ts-ticket code').textContent();
    await close(a);
    await guest.goto(url+'join#t='+invite);
+   assert.equal(new URL(guest.url()).hash,'');
+   await account(guest,member,'同行设备',true,false,registration,true);
+   assert.equal(await guest.evaluate(()=>TripSync.profile().isAdmin),false);
+   assert.equal(await guest.evaluate(()=>TripSync.status().count),0);
    await sheet(guest).getByLabel('设备名称').fill('旅伴的手机');await click(guest,'加入旅行');assert.match(await status(guest),/只读/);await close(guest);
    const visitor=await guest.evaluate(()=>portfolio().find(t=>t.kind==='custom').id);
    await guest.evaluate(id=>{
@@ -184,10 +206,9 @@ async function test(){
    await sync(guest);await click(guest,'立即同步');assert.match(await status(guest),/只读/);
    assert.equal(writes.get(guest),0);
    await close(guest);
-   await account(guest,member,'同行设备',true);
+   await files(guest);
    assert.equal(await exact(guest,'恢复到本机').count(),0);
-   // Race the grant with binding: the viewer has not pulled the new role.
-   await click(guest,'绑定到账号');
+   assert.equal(await exact(guest,'绑定到账号').count(),0);
    const manage=async()=>{
      await sync(a);
      await sheet(a).locator('section').filter({hasText:'新手机上的旅行'}).getByRole('button',{name:'管理共享'}).click();
@@ -195,7 +216,7 @@ async function test(){
    };
    await manage();await proof(a,'members');
    await click(a,'允许编辑');await click(a,'确认更改');await close(a);
-   await click(guest,'确认绑定');await close(guest);
+   await close(guest);
    await home(guest);await sync(guest);await click(guest,'立即同步');await close(guest);
    assert.equal(writes.get(guest),0);
    assert.ok(await guest.evaluate(()=>portfolio().some(t=>t.archived&&t.title.startsWith('游客本机修改'))));
@@ -205,15 +226,15 @@ async function test(){
    },visitor);
    await sync(guest);await click(guest,'立即同步');await close(guest);
    assert.equal(writes.get(guest),1);
-   console.log('OK · anonymous viewer invitation, viewer-only edit stays local, member binding and editor grant');
+   console.log('OK · login-gated viewer invitation, viewer-only edit stays local, member binding and editor grant');
    await home(a);await files(a);await click(a,'登录设备');
    await click(a,'远程退出');await click(a,'确认退出');
    await close(a);
-   await home(b);await files(b);
-   await sheet(b).getByLabel('用户名',{exact:true}).waitFor();
-   assert.equal(await b.evaluate(()=>TripSync.status().count),0);
-   assert.equal(await b.evaluate(()=>allTrips.size),4);
-   await close(b);
+   const locked=async p=>{
+     await sheet(p).getByLabel('用户名',{exact:true}).waitFor();
+     assert.ok(await p.evaluate(()=>!window.TripSync&&!window.PWAStore&&!window.tripSync));
+   };
+   await b.reload();await locked(b);
    await home(a);
    const backupId=await a.evaluate(id=>portfolio().find(t=>t.kind==='custom'&&t.id!==id).id,id);
    await go(a,'open:'+backupId);await go(a,'webShareTrip');
@@ -222,15 +243,14 @@ async function test(){
    assert.match(await status(a),/云端账号/);
    await close(a);
    await home(a);await files(a);await click(a,'退出登录');await click(a,'确认退出');
-   assert.equal(await a.evaluate(()=>TripSync.status().count),0);
-   assert.equal(await a.evaluate(()=>allTrips.size),3);
-   await close(a);
+   await locked(a);
    await go(guest,'files');await guest.context().setOffline(true);await go(guest,'webAccount');
-   await click(guest,'退出登录');await click(guest,'仅清除本机登录');
-   assert.equal(await guest.evaluate(()=>TripSync.status().count),0);
-   assert.equal(await guest.evaluate(()=>allTrips.size),3);
-   await home(a);await account(a,user,'主手机');
-   await home(b);await account(b,user,'备用手机');
+   await click(guest,'退出登录');await click(guest,'仅清除本机登录');await locked(guest);
+   await account(a,user,'主手机');
+   await account(b,user,'备用手机');
+   assert.equal(await a.evaluate(()=>allTrips.size),3);
+   assert.equal(await b.evaluate(()=>allTrips.size),4);
+   assert.equal(await b.evaluate(()=>TripSync.profile().nickname),'追风');
    await click(a,'修改密码');
    await fill(a,'当前密码',unique());await fill(a,'新密码',updated);await fill(a,'确认密码',updated);
    await click(a,'确认修改');assert.match(await status(a),/当前密码错误/);
@@ -239,7 +259,7 @@ async function test(){
    assert.ok(secondCode!==firstCode);await checkVault(a,user);
    await click(a,'更新恢复码');await fill(a,'当前密码',updated);await click(a,'生成新恢复码');
    const thirdCode=await recovery(a);assert.ok(thirdCode!==secondCode);await close(a);
-   await close(b);await home(b);await files(b);
+   await close(b);await b.reload();await locked(b);
    await fill(b,'用户名',user.toLowerCase());await fill(b,'密码',password);await click(b,'登录账号');
    assert.match(await status(b),/密码错误/);
    await click(b,'忘记密码');
@@ -247,11 +267,9 @@ async function test(){
    await click(b,'重置密码');assert.match(await status(b),/恢复码/);
    await fill(b,'恢复码',thirdCode.toLowerCase().replaceAll('-',' '));await click(b,'重置密码');
    const latest=await recovery(b);assert.ok(latest!==thirdCode);
-   await fill(b,'密码',replacement);await click(b,'登录账号');await checkVault(b,user);
-   assert.equal(await exact(b,'恢复到本机').count(),3);
-   await home(a);await files(a);
-   await sheet(a).getByLabel('用户名',{exact:true}).waitFor();
-   assert.equal(await a.evaluate(()=>allTrips.size),3);
+   await fill(b,'密码',replacement);await click(b,'登录账号');await files(b);await checkVault(b,user);
+   assert.equal(await exact(b,'恢复到本机').count(),1);
+   await a.reload();await locked(a);
    console.log('OK · password change, invalidation, code rotation, recovery, retained cloud and local journeys');
    assert.deepEqual(failures,[]);
    console.log('OK · remote sign-out, local and offline sign-out preserve all local trips and remove account grants');
@@ -259,4 +277,4 @@ async function test(){
    await browser?.close();proc.kill();
  }
 }
-test().catch(e=>{console.error(e.name,e.stack.split('\n').filter(l=>l.includes('pwa-account.cjs')).slice(-3));process.exitCode=1});
+test().catch(e=>{console.error(e.name,e.message.slice(0,140),e.stack.split('\n').filter(l=>l.includes('pwa-account.cjs')).slice(-3));process.exitCode=1});

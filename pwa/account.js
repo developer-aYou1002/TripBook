@@ -9,18 +9,23 @@ function accountClient(){
  // A login tag is random, local only and independent of the credential. It
  // guards against stale screens, including signing out and back into the same account.
  const sameLogin=async user=>(await localSetting('account'))?.tag===user.tag;
- const exact=async user=>ensure(await sameLogin(user),changedUser);
+ const exact=async user=>ensure(user&&!stopping&&(!activeLogin||activeLogin.tag===user.tag)&&await sameLogin(user),changedUser);
  const namePattern=/^(?=.*[a-zA-Z0-9\u4e00-\u9fff])[a-zA-Z0-9_\u4e00-\u9fff-]{3,24}$/;
  const nameGuide='用户名可用 3–24 位汉字、字母、数字、下划线或短横线，至少包含一个汉字、字母或数字。';
  const displayName=user=>user.username||'旧版账号';
+ const profileFields=reply=>({
+   nickname:String(reply.nickname||reply.username||''),avatar:reply.avatar||'sea',
+   profileId:String(reply.profileId||''),isAdmin:reply.isAdmin===true
+ });
  async function identity(){
    const record=await localSetting('account');
    if(!record)return null;
    const user=parse(await unseal(record));
-   ensure(user.tag===record.tag&&user.account&&/^[\w-]{43}$/.test(user.token));
+   ensure(user.tag===record.tag&&typeof user.account==='string'&&user.account.length&&Number.isFinite(user.expires)&&/^[\w-]{43}$/.test(user.token));
    // A still authenticated 3.4 session can choose its own username. Never
    // derive that name from, or present a sign-in field for, the old email.
    ensure(namePattern.test(user.username||'')||(!user.username&&typeof user.email==='string'));
+   if(activeLogin)ensure(user.tag===activeLogin.tag&&user.account===activeLogin.account,changedUser);
    return user;
  }
  async function saveLogin(reply,device,existing=null){
@@ -28,7 +33,7 @@ function accountClient(){
    const tag=existing?.tag||Array.from(crypto.getRandomValues(new Uint8Array(16)),x=>x.toString(16).padStart(2,'0')).join('');
    // Allow-list the saved fields. Credentials typed into the form and the
    // one-time recovery code must never be serialized into the device vault.
-   const record={tag,...await seal(json({account:reply.account,username:reply.username,token:reply.token,expires:reply.expires,device,tag}))};
+   const record={tag,...await seal(json({account:reply.account,username:reply.username,token:reply.token,expires:reply.expires,device,tag,scoped:true,...profileFields(reply)}))};
    const prior=await vault('readwrite',store=>{
      const current=store.get('account');
      current.onsuccess=()=>{
@@ -37,41 +42,56 @@ function accountClient(){
      return current;
    });
    ensure(existing?prior?.tag===tag:!prior,changedUser);
-   channel?.postMessage('login');
+   if(!existing)channel?.postMessage('login');
  }
  async function eraseLogin(tag){
-   // Remove only this account's sync authorizations. Keep unbound guest
-   // invitations and every local journey, also when signed out offline.
+   // Retain the account's sync bases and local edits for reauthentication.
    generation++;
-   if(tag){
-     await db('logout',tag);
-     for(const [id,m] of links)if(m.accountTag===tag){links.delete(id);issues.delete(id)}
-   }
    await vault('readwrite',store=>{
      const get=store.get('account');
      get.onsuccess=()=>{if(get.result?.tag===tag)store.delete('account')};
      return get;
    });
-   channel?.postMessage('logout');changed();
+   channel?.postMessage('logout');await restart();
  }
- if(channel)channel.onmessage=()=>{
-   generation++;
-   if(panel&&!panel.querySelector('.ts-rescue'))close();
-   refresh().then(changed,()=>{});
+ if(channel)channel.onmessage=async()=>{
+   if(activeLogin&&!await sameLogin(activeLogin))await restart();
+   else if(!activeLogin&&await localSetting('account'))await restart();
  };
- async function request(user,path,body){
+ async function request(user,path,body,timeout){
    await exact(user);
    try{
-     const result=await api(path,user.token,body);
+     const result=await api(path,user.token,body,timeout);
      await exact(user);
      return result;
    }catch(e){
-     if(e.status===401&&await sameLogin(user)){
-       await eraseLogin(user.tag);
-       if(panel){if(sea)await home('请返回旅行库重新登录。');else login()}
-     }
+     // A spent trip invitation is independent of the login credential.
+     if(e.status===401&&path!=='join'&&await sameLogin(user))await eraseLogin(user.tag);
      throw e;
    }
+ }
+ async function verify(){
+   if(!activeLogin||stopping)return;
+   if(Date.now()>=activeLogin.expires)return eraseLogin(activeLogin.tag);
+   if(!navigator.onLine)return;
+   if(verifying)return verifying;
+   const user=activeLogin;
+   verifying=(async()=>{
+     let data;
+     try{data=await request(user,'auth/me',undefined,5000)}
+     catch(e){
+       if(stopping||!e.status||e.status>=500||e.status===429)return;
+       throw e;
+     }
+     ensure(data?.account===user.account&&Number.isFinite(data.expires));
+     const fields={username:data.username,expires:data.expires,...profileFields(data)};
+     if(data.username&&Object.keys(fields).some(k=>fields[k]!==user[k])){
+       await saveLogin({...user,...fields},user.device,user);
+       Object.assign(user,fields);
+       changed();
+     }
+   })();
+   try{await verifying}finally{verifying=null}
  }
  function field(parent,label,type,placeholder,limit,autofill='off'){
    const el=node('input',node('label',parent,label));
@@ -143,7 +163,7 @@ function accountClient(){
  function showRecovery(code,name,copyText,done){
    ensure(codeValid(code),'无法显示恢复码。请登录后在「更新恢复码」中重新生成。');
    const main=layout('保存恢复码',false);
-   panel.querySelector('.ts-heading button').remove();
+   panel.querySelector('.ts-heading button')?.remove();
    const card=node('section',main,undefined,'rescue');
    node('span',card,'仅显示这一次','attention');
    node('h2',card,name);
@@ -188,19 +208,21 @@ function accountClient(){
      throw Error('此浏览器无法保存登录。请允许本机存储后重新登录。');
    }
    const finish=async()=>{
-     await refresh();
-     if(next)await next();
-     else await open('已登录。选择旅行后才会开启同步。');
+     if(locked())return finishLogin(await identity());
+     if(next)await next();else await open();
    };
    if(registered)return showRecovery(reply.recoveryCode,reply.username,'注册成功。恢复码可用一次，之后会生成新码。',finish);
    await finish();
  }
  function login(value='',next=null,register=false){
-   const main=layout('账号与云端',false);
-   const hero=node('div',main,undefined,'hero');
-   node('small',hero,'TRIPBOOK   /   云端旅行');
-   node('h2',hero,register?'创建旅行手记账号':'换一台手机，接着旅行');
-   hint(hero,register?'注册后请保存恢复码，忘记密码时用它找回账号。':'只同步你选择的旅行。未登录也能扫码加入。');
+   const main=layout(register?'注册':'登录',false);
+   const sheet=main.closest('.ts-sheet');sheet.classList.add('ts-welcome');
+   const hero=node('div',main,undefined,'scenery');
+   const image=document.getElementById('program')?.textContent.match(/const pics=\["[^"]+","[^"]+","(data:image\/jpeg;base64,[A-Za-z0-9+/=]+)"/);
+   if(image)hero.style.backgroundImage='linear-gradient(95deg,#062c3dc7,#07283218),url("'+image[1]+'")';
+   node('small',hero,'TRIPBOOK   /   旅行手记');
+   node('h2',hero,register?'一起，去远方':'下一站，去哪里？');
+   hint(hero,pending?'有一份同行邀请，登录后可确认加入。':register?'凭管理员发放的注册邀请码创建账号。':'登录后，行程和账本随时可用。');
    const card=node('section',main,undefined,'card');
    const tabs=node('div',card,undefined,'switch');
    const user=nameField(card,value,register);
@@ -210,22 +232,29 @@ function accountClient(){
    }
    const password=register?null:passwordField(card,'密码','输入密码','current-password');
    const fresh=register?pair(card,'密码'):null;
-   const device=field(card,'本机名称','text','例如 小林的手机',64);
+   const invite=register?field(card,'注册邀请码','text','管理员提供的 20 位注册码',64):null;
+   if(invite){invite.autocorrect='off';invite.name='registration';invite.autocomplete='off'}
+   const details=node('details',card,undefined,'device');
+   const label=node('summary',details,'本机名称 · '+deviceName());
+   const device=field(details,'本机名称','text','例如 小林的手机',64);
+   device.oninput=()=>label.textContent='本机名称 · '+device.value;
    device.value=deviceName();
    const submit=button(card,register?'注册并登录':'登录账号',async()=>{
      const username=user.value.trim(),name=device.value.trim();
      ensure(namePattern.test(username),nameGuide);
      const secret=register?fresh.read():password.value;
+     const inviteCode=invite?.value.replace(/[\s-]/g,'').toUpperCase();
+     if(register)ensure(/^[A-Z0-9]{20}$/.test(inviteCode),'请输入 20 位注册邀请码。旅行邀请链接用于登录后加入行程。');
      ensure(secret&&[...secret].length<=128,'请输入密码。');
      ensure(name&&[...name].length<=64,'请填写设备名称。');
      ensure(!await localSetting('account'),changedUser);
      announce(register?'正在注册…':'正在登录…');
-     const reply=await api(register?'auth/register':'auth/login','',{username,password:secret,device:name});
-     scrub(card);await signedIn(reply,name,next,register);
+     const reply=await api(register?'auth/register':'auth/login','',{username,password:secret,device:name,...(register?{inviteCode}:{})});
+     if(invite)invite.value='';scrub(card);await signedIn(reply,name,next,register);
    },'primary');
-   enter(password||fresh.last,submit);enter(device,submit);
+   enter(password||invite,submit);enter(device,submit);
    if(!register)button(card,'忘记密码',()=>credentials('reset',null,user.value,next),'plain');
-   button(main,'继续使用本机旅行',close,'plain');
+   hint(main,'首次登录需联网。登录有效期内，离线也能编辑和记账。');
    if(!navigator.onLine)announce('已离线。请联网后登录。');
  }
  function legacy(user,notice=''){
@@ -280,26 +309,26 @@ function accountClient(){
      showRecovery(reply.recoveryCode,reply.username||username,reset?'密码已重置。请保存新恢复码，再用新密码登录。':
        setup?'已更新原账号，原有旅行和备份已保留。':rotate?'已生成新恢复码，旧码已失效。':'密码已修改，旧恢复码已失效。',async()=>{
          if(reset){login(username,next);announce('密码已重置，请用新密码登录。')}
+         else if(setup&&locked())await finishLogin(await identity());
          else await open();
        });
    },'primary');
    enter(fresh?.last||current,submit);
  }
- function logout(user,local=false){
-   const back=()=>open();
-   const onlyLocal=local||!navigator.onLine;
-   prompt('退出登录',displayName(user)+' · 将保留全部本机旅行和未绑定的扫码共享，其他人使用本机仍能看到这些资料。账号旅行会停止同步。'+
-     (onlyLocal?'离线退出只清除此设备的凭证，请用其他已登录设备撤销此会话。':'重新登录后可从云端恢复为新副本。'),
-     onlyLocal?'仅清除本机登录':'确认退出',async()=>{
+ function logout(user,local=false,switching=false){
+   const back=()=>open(),onlyLocal=local||!navigator.onLine;
+   prompt(switching?'切换账号':'退出登录','即将退出「'+displayName(user)+'」。本机资料会保留，仅此账号重新登录后可见。'+
+     (onlyLocal?'离线退出只清除此设备的登录，请在其他设备撤销此会话。':'联网后，未上传的修改将随原账号继续同步。'),
+     onlyLocal?'仅清除本机登录':switching?'退出并切换':'确认退出',async()=>{
+       try{await flush()}catch{throw Error('本机尚未保存，请先导出备份。')}
        if(!onlyLocal){
          try{await request(user,'auth/logout',{})}
          catch(e){
-           if(e.status===401)throw e;
-           logout(user,true);throw Error('暂时连不上服务。可稍后重试，或只清除本机登录。');
+           if(stopping)return;
+           logout(user,true,switching);throw Error('暂时连不上服务。可稍后重试，或只清除本机登录。');
          }
        }
        await eraseLogin(user.tag);
-       login();announce('已退出登录，旅行仍保存在本机。');
      },back,true);
  }
  async function sessions(user,notice=''){
@@ -406,7 +435,7 @@ function accountClient(){
        ensure(result?.room===m.room&&result.owner===m.owner);
        // Keep the last acknowledged role until pull. A viewer promoted
        // during binding must archive private edits before gaining write access.
-       await writeState({...links.get(m.id),accountTag:user.tag},epoch);
+       await writeState({...links.get(m.id),accountTag:user.tag,revoked:false},epoch);
        await open('已绑定「'+m.title+'」，其他设备登录后可恢复。');
    },back);
  }
@@ -442,17 +471,106 @@ function accountClient(){
    }
    announce(notice);
  }
- async function open(notice=''){
+ function securityPanel(user){
+   const main=layout('账号与安全',()=>open());
+   const hero=node('section',main,undefined,'hero');
+   node('small',hero,'登录账号');node('h2',hero,user.username);
+   hint(hero,'登录有效期至 '+time(user.expires));
+   button(main,'修改密码',()=>credentials('change',user));
+   button(main,'更新恢复码',()=>credentials('recovery',user));
+   button(main,'登录设备',()=>sessions(user));
+   hint(main,'密码或恢复码更新后，请保留最新的恢复码。');
+ }
+ function profileEditor(user){
+   const main=layout('个人资料',()=>open());
+   const card=node('section',main,undefined,'card');
+   node('small',card,user.username+(user.profileId?' · ID '+user.profileId:''));
+   const nickname=field(card,'昵称','text','1–24 个字符');
+   nickname.value=user.nickname||user.username;
+   const choices=node('div',card,undefined,'avatars');
+   let selected=user.avatar||'sea';
+   for(const [id,name] of Object.entries(avatarNames)){
+     const b=button(choices,name,()=>{
+       selected=id;
+       for(const el of choices.children)el.setAttribute('aria-pressed',String(el===b));
+     });
+     b.prepend(avatarIcon(id));b.setAttribute('aria-pressed',String(id===selected));
+   }
+   button(main,'保存资料',async()=>{
+     const name=nickname.value.trim();
+     ensure(name&&[...name].length<=24,'昵称需要 1–24 个字符。');
+     const data=await request(user,'auth/profile',{nickname:name,avatar:selected});
+     ensure(data.profileId&&data.nickname&&Object.hasOwn(avatarNames,data.avatar));
+     const next={...user,...profileFields(data)};
+     await saveLogin(next,user.device,user);
+     Object.assign(activeLogin,profileFields(next));
+     window.dispatchEvent(new Event('tripprofile'));
+     close();
+   },'primary');
+   hint(main,'昵称和头像会在已登录的设备间同步，登录用户名保持不变。');
+ }
+ async function manageInvites(user,notice=''){
+   const main=layout('注册邀请码',()=>open());
+   const intro=node('section',main,undefined,'card');
+   node('h3',intro,'邀请新用户');
+   hint(intro,'此码仅用于注册账号。共享某趟旅行时，请另发同行邀请。');
+   const row=group(intro);
+   const number=(title,maximum,value)=>{
+     const el=field(row,title,'number','');
+     el.min='1';el.max=String(maximum);el.step='1';el.value=value;el.inputMode='numeric';
+     return el;
+   };
+   const days=number('有效天数 · 1–30',30,'7'),uses=number('可用次数 · 1–10',10,'1');
+   button(intro,'生成注册邀请码',async()=>{
+     ensure(days.value&&days.validity.valid&&uses.value&&uses.validity.valid,'请填写 1–30 天、1–10 次。');
+     const data=await request(user,'auth/invite',{days:String(+days.value),uses:String(+uses.value)});
+     ensure(/^[A-Z0-9]{4}(?:-[A-Z0-9]{4}){4}$/.test(data.inviteCode));
+     const ticket=layout('保存注册邀请码',false);
+     const card=node('section',ticket,undefined,'ticket');
+     node('small',card,'仅显示一次 · 编号 '+data.id.slice(-6));
+     node('code',card,data.inviteCode);
+     hint(card,'可用 '+data.remaining+' 次 · '+time(data.expires)+' 到期');
+     button(card,'复制注册邀请码',()=>copy(data.inviteCode,'已复制，请私下发送给受邀人。'),'primary');
+     button(ticket,'完成',()=>manageInvites(user));
+   },'primary');
+   const rowTitle=node('h3',main,'有效邀请码');
+   announce('正在读取…');
+   const list=await request(user,'auth/invites');
+   ensure(Array.isArray(list.invites));
+   rowTitle.textContent+=' · '+list.invites.length;
+   for(const data of list.invites){
+     const card=node('section',main,undefined,'card'),line=node('div',card,undefined,'strip');
+     node('strong',line,'编号 '+data.id.slice(-6)+' · 剩余 '+data.remaining+' 次');
+     button(line,'撤销',()=>prompt('撤销注册码','撤销编号 '+data.id.slice(-6)+' 的注册码？已注册账号不受影响。','确认撤销',async()=>{
+       ensure((await request(user,'auth/cancel',{id:data.id})).ok);
+       await manageInvites(user,'邀请码已撤销。');
+     },()=>manageInvites(user),true),'plain');
+     hint(card,time(data.expires)+' 到期');
+   }
+   announce(notice);
+ }
+
+ async function open(notice='',action=''){
    let user;
    try{user=await identity()}
    catch{
      const record=await localSetting('account');
      const main=layout('账号与云端',false);
-     hint(main,'无法读取本机登录信息，现有旅行可以继续使用。');
+     hint(main,'无法读取本机登录信息，请重新登录。');
      if(record)button(main,'清除失效登录',async()=>{await eraseLogin(record.tag);login()},'danger');
      return;
    }
-   if(!user)return login();
+   if(!user)return locked()?login():restart();
+   if(action==='profile')return profileEditor(user);
+   if(action==='codes'&&user.isAdmin)return manageInvites(user);
+   if(action==='logout'||action==='switch')return logout(user,false,action==='switch');
+   if(action==='security')return securityPanel(user);
+   if(action==='backups')return backups(user);
+   if(action==='sessions')return sessions(user);
+   if(action==='migration'&&checkingLegacy)return prompt('关联旧版资料','将旧版旅行和账本关联至「'+user.username+'」。保留现有旅行，同编号会另存副本。关联后只有该账号可使用旧版资料。','确认关联',async()=>{
+     await migrateLegacy(user,window.PWAStore);await restart();
+   },()=>open());
+   if(locked()&&user.username)return finishLogin(user);
    if(!user.username){
      if(navigator.onLine){
        layout('账号与云端',false);announce('正在检查原有登录…');
@@ -465,7 +583,7 @@ function accountClient(){
          }
        }catch(e){
          if(e.status===401)throw e;
-         return legacy(user,'连接失败，请重试或继续使用本机旅行。');
+         return legacy(user,'连接失败，请联网后重试。');
        }
      }
      if(!user.username)return legacy(user);
@@ -498,7 +616,9 @@ function accountClient(){
      }
    }
    hint(main,'同步与云端备份不含照片、聊天和密钥。请另外导出本机旅行库。');
-   button(main,'退出登录',()=>logout(user),'plain');
+   const signout=group(main);
+   button(signout,'切换账号',()=>logout(user,false,true),'plain');
+   button(signout,'退出登录',()=>logout(user),'plain');
    if(!navigator.onLine)return announce('已离线。可继续使用本机旅行，联网后再查看云端。');
    announce('正在读取云端旅行…');
    const data=await request(user,'cloud/list');
@@ -518,5 +638,5 @@ function accountClient(){
    }
    announce(notice);
  }
- return {open,identity,bind,detach,signIn:next=>login('',next),create:(user,id,device)=>accountLink(user,{id},device)};
+ return {open,identity,bind,detach,request,verify,legacy,exact,profile:()=>currentProfile(),clear:eraseLogin,signOut:logout,signIn:next=>login('',next),create:(user,id,device)=>accountLink(user,{id},device)};
 }

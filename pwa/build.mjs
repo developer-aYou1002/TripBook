@@ -11,10 +11,14 @@ const assets={};
 function write(name,data){fs.writeFileSync(dir+name,data);assets[name]=data}
 for(const name of ['icon-180.png','icon-192.png','icon-512.png','manifest.webmanifest'])write(name,fs.readFileSync('pwa/'+name));
 const css=read('pwa/app.css')+(minimal?'':read('pwa/sync.css'));
-const boot=read('pwa/storage.js')+'\n'+read('pwa/boot.js');
+
 const patch=(s,a,b)=>{
  if(!s.includes(a))throw Error('Missing build target '+a.slice(0,56));return s.replace(a,()=>b);
 };
+const session=minimal?"window.PWAStore=await openTripBookStore('tripbook-preview');renderLibrary();":
+ 'await '+patch(patch(patch(read('pwa/sync.js').replace(';(async launch','(async launch'),'/* account-client */',read('pwa/account.js')),
+  '/* gate */',read('pwa/gate.js')),'/* enter */','renderLibrary');
+const boot=patch(patch(read('pwa/boot.js'),'/* storage */',read('pwa/storage.js')),'/* launch */',session);
 function appendScript(html,code){
  const at=html.lastIndexOf('</body>');
  if(at===-1)throw Error('Missing document body');
@@ -26,7 +30,15 @@ for(const name of ['index.html','nanao.html']){
  let html=read('build/web-source/'+name);
  html=patch(html,'const fallback=()=>window.localStorage;', 'const fallback=()=>window.PWAStore||window.localStorage;');
  html=patch(html,'Object.keys(fallback())', '(window.PWAStore?.keys()||Object.keys(fallback()))');
+ html=html.replaceAll('window.localStorage.getItem(pref)','(window.PWAStore||window.localStorage).getItem(pref)')
+          .replaceAll('window.localStorage.setItem(pref','(window.PWAStore||window.localStorage).setItem(pref');
  if(!sea){
+   html=patch(html,"seeded=localStorage.getItem('seeded')==='yes'","seeded=!window.PWAStore&&localStorage.getItem('seeded')==='yes'");
+   if(!minimal){
+     html=patch(html,"['files','folder','资料与备份']","['files','folder','我的']");
+     html=patch(html,"imageField(t?.cover||'','选择封面照片'),","imageField(t?.cover||'','选择封面照片')+(!id&&window.TripSync?select('syncMode','保存方式',{cloud:'本机和云端 · 联网后自动同步',local:'仅保存在本机'},'cloud'):' '),");
+     html=patch(html,"else if(!id){archive=false;goTrip(next.id)}","else if(!id){archive=false;goTrip(next.id);if(f.syncMode==='cloud')window.TripSync?.schedule(next.id)}");
+   }
    html=patch(html,'document.documentElement.outerHTML.replace','(window.cleanWebTemplate||document.documentElement.outerHTML).replace');
    html=patch(html,"if(!keys.length&&!seeded)","if(!keys.length&&!seeded&&!window.PWAStore?.getItem('@seeded'))");
    html=patch(html,"try{localStorage.setItem('seeded','yes')}catch{}", "if(window.PWAStore&&!PWAStore.getItem('@seeded'))PWAStore.setItem('@seeded','yes');else if(!window.PWAStore)try{localStorage.setItem('seeded','yes')}catch{}");
@@ -39,7 +51,7 @@ for(const name of ['index.html','nanao.html']){
    html=patch(html,'整库自动备份请在「我的」中设置。','整库导出请返回旅行库，进入「我的」。');
  }
  const scanner=sea||minimal?'':read('pwa/jsqr.js')+'\n'+read('pwa/scan.js')+'\n';
- const sharing=minimal?'':read('pwa/qr.js')+'\n'+patch(read('pwa/sync.js'),'/* account-client */',read('pwa/account.js'));
+ const sharing=minimal?'':read('pwa/qr.js');
  const extra=scanner+sharing+'\n'+read('pwa/app.js');
  html=appendScript(html,extra);
  const hashes=[hash(boot)];
@@ -53,6 +65,7 @@ for(const name of ['index.html','nanao.html']){
  <link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/icon-180.png">
  <meta name="apple-mobile-web-app-title" content="旅行手记"><meta name="apple-mobile-web-app-capable" content="yes">
  <style>${css}</style></head>`);
+ html=patch(html,'<html lang="zh-CN">','<html lang="zh-CN" class="tb-locked">');
  html=html.replace(/<body[^>]*>/,m=>m+'<div id="launch-note">正在打开旅行手记…</div>');
  write(name,appendScript(html,boot));
 }

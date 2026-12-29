@@ -73,10 +73,11 @@ test('generated Neon entry serves the exact offline shell and only public assets
 
 test('loopback preview pairs two private devices, synchronizes, and rejects stale or revoked writes',
      {timeout:30000}, async t => {
+  const invitation=randomBytes(10).toString('hex').toUpperCase();
   const admin = randomBytes(32).toString('hex');
   const child = spawn(process.execPath,['pwa/serve.mjs'],{
     cwd:new URL('../',import.meta.url),
-    env:{PORT:'0',TRIPBOOK_ADMIN:admin},
+    env:{PORT:'0',TRIPBOOK_ADMIN:admin,TRIPBOOK_TEST_INVITE:invitation},
     stdio:['ignore','pipe','inherit'],
   });
   const closed = once(child,'exit');
@@ -108,9 +109,13 @@ test('loopback preview pairs two private devices, synchronizes, and rejects stal
   assert.deepEqual(await api('health'),{service:'tripbook',protocol:1});
   await api('create',undefined,{device:'甲',trip:{}},401);
   const trip = {title:'南澳岛',bills:[]};
-  const {token} = await api('create',admin,{device:'安卓',trip});
-  const {invite} = await api('invite',token,{});
-  const guest = await api('join',undefined,{device:'iPhone',invite});
+  await api('create',admin,{device:'安卓',trip},401);
+  const register=username=>api('auth/register',undefined,{username,password:randomBytes(12).toString('hex'),inviteCode:invitation,device:'本机'});
+  const owner=await register('旅客甲'),member=await register('旅客乙');
+  const {token}=await api('cloud/create',owner.token,{device:'安卓',trip});
+  const {invite}=await api('invite',token,{});
+  await api('join',undefined,{device:'iPhone',invite},401);
+  const guest=await api('join',member.token,{device:'iPhone',invite});
   assert.deepEqual(guest.trip,trip);
   await api('trip?since=1',guest.token,undefined,204);
   trip.bills.push({cents:853});

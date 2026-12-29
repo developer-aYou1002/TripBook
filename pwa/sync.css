@@ -115,3 +115,42 @@ html.ts-active,html.ts-active body{overflow:hidden}
 #tb-sync .ts-rescue code{font:650 17px/1.7 ui-monospace,monospace;text-align:center;letter-spacing:.025em;padding:15px 8px;width:100%;background:#edf5ef;border-radius:16px;word-break:normal;overflow-wrap:normal}
 #tb-sync .ts-rescue code[hidden]{display:none}
 #tb-sync .ts-rescue button.ts-plain{justify-self:center;margin:-8px auto}
+
+/* Full-page account entrance and travel-themed profile marks. */
+#tb-sync.ts-gate{align-items:center;background:radial-gradient(ellipse at right top,#d4ebe0,transparent 68%),#edf2ec;backdrop-filter:none}
+#tb-sync.ts-gate .ts-sheet{max-height:100%;padding-top:env(safe-area-inset-top);border-radius:26px}
+#tb-sync.ts-gate .ts-sheet.ts-welcome{padding-top:0}
+#tb-sync .ts-welcome .ts-heading{display:none}
+#tb-sync .ts-welcome .ts-status:not([hidden]){position:sticky;top:0;z-index:2;margin:0;border-radius:0;padding-top:calc(10px + env(safe-area-inset-top))}
+#tb-sync .ts-welcome .ts-main{padding:0 0 24px;gap:0}
+#tb-sync .ts-scenery{min-height:clamp(188px,33dvh,330px);padding:calc(26px + env(safe-area-inset-top)) 25px 56px;display:flex;flex-direction:column;justify-content:flex-end;background:linear-gradient(110deg,#0a4148,#408678);background-size:cover;background-position:58% 49%;color:white}
+#tb-sync .ts-scenery small{color:white;letter-spacing:.16em;font:700 13px/1.4 system-ui;margin-bottom:auto}
+#tb-sync .ts-scenery h2{font-size:28px;letter-spacing:.025em;margin:18px 0 5px}
+#tb-sync .ts-scenery p{color:#fafefe;font-size:14px;text-shadow:0 1px 6px #003131}
+#tb-sync .ts-welcome .ts-card{position:relative;margin:-32px 16px 16px;padding:20px;border:none;background:#fff;box-shadow:0 10px 35px #0d443e10;border-radius:26px;gap:14px}
+#tb-sync .ts-welcome .ts-card>p{margin-top:-10px;font-size:12px}
+#tb-sync .ts-welcome .ts-main>p{text-align:center;font-size:12px;padding:0 24px;color:#63807b}
+#tb-sync .ts-welcome .ts-switch{margin-bottom:1px}
+#tb-sync .ts-welcome .ts-plain{min-height:36px}
+#tb-sync .ts-device{font:500 13px/1.5 system-ui;cursor:pointer;color:#536d70}
+#tb-sync .ts-device summary{padding:5px 0}
+#tb-sync .ts-device label{padding:6px 0 0}
+#tb-sync .ts-welcome button.ts-primary{min-height:50px}
+#tb-sync .ts-avatars{display:grid;grid-template-columns:repeat(3,1fr);gap:9px}
+#tb-sync .ts-avatars button{display:grid;justify-items:center;gap:6px;padding:9px 3px;font-size:13px;background:#f8faf7;border:2px solid transparent}
+#tb-sync .ts-avatars button[aria-pressed=true]{border-color:var(--sea);background:#eff8ed}
+.ts-avatar{display:block;flex:none;box-sizing:border-box;width:53px;height:53px;padding:12px;border-radius:50%;background:#e0f8f3;color:#0e615b;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.ts-avatar.ts-mountain{background:#e1f0cf;color:#3e6b42}
+.ts-avatar.ts-sun{background:#ffecc1;color:#ad561f}
+.ts-avatar.ts-train{background:#ffdcca;color:#934118}
+.ts-avatar.ts-tent{background:#f6eed7;color:#7a6132}
+.ts-avatar.ts-plane{background:#d9edfc;color:#245890}
+@media(max-width:540px){
+  #tb-sync.ts-gate{background:#f6f7f2}
+  #tb-sync.ts-gate .ts-sheet{border-radius:0;box-shadow:none;width:100%;height:100%}
+}
+@media(max-width:345px),(max-height:695px){
+  #tb-sync .ts-welcome .ts-card{margin-left:10px;margin-right:10px;padding:14px;gap:10px}
+  #tb-sync .ts-scenery{min-height:177px;padding:calc(20px + env(safe-area-inset-top)) 18px 45px}
+  #tb-sync .ts-scenery h2{font-size:24px}
+}
