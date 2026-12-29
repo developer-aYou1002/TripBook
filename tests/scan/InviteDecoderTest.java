@@ -33,6 +33,9 @@ public final class InviteDecoderTest {
         check("",reader.frame(plane,w,h,row,stride,560));
     }
     private static void picture(String text,String wanted,int size,boolean inverse){
+        picture(reader,text,wanted,size,inverse);
+    }
+    private static void picture(InviteDecoder decoder,String text,String wanted,int size,boolean inverse){
         int w=720,h=1472;
         int[] pixels=InviteQr.bitmap(text,size).pixels;
         byte[] data=new byte[w*h];
@@ -41,7 +44,23 @@ public final class InviteDecoderTest {
             int gray=pixels[y*size+x]&0xff;
             data[((h-size)/2+y+127)*w+(w-size)/2+x]=(byte)(inverse?255-gray:gray);
         }
-        check(wanted,reader.photo(data,w,h));
+        check(wanted,decoder.photo(data,w,h));
+    }
+    private static void privateService(){
+        String host="https://private.example.invalid:4422",setup=host+"/#tripbook-setup";
+        String invite=TripInvite.link(host,SAMPLE);
+        InviteDecoder configReader=new InviteDecoder(TripInvite.ORIGIN,true);
+        picture(configReader,host,host,320,false);
+        picture(configReader,setup,host,320,true);
+        picture(configReader,invite,InviteDecoder.INVALID,320,false);
+        picture(configReader,LINK,InviteDecoder.INVALID,320,false);
+        picture(configReader,host+"/#check=test",InviteDecoder.INVALID,320,false);
+        InviteDecoder travelReader=new InviteDecoder(host,false);
+        picture(travelReader,invite,SAMPLE,320,false);
+        picture(travelReader,invite.replace(":4422",":4423"),InviteDecoder.OTHER,320,false);
+        picture(travelReader,LINK,InviteDecoder.OTHER,320,false);
+        picture(travelReader,setup,InviteDecoder.INVALID,320,false);
+        picture(travelReader,SAMPLE,SAMPLE,320,false);
     }
     // A cropped browser screenshot at fractional CSS dimensions: 45
     // modules across 137 pixels, with some modules rounded to four pixels.
@@ -56,6 +75,7 @@ public final class InviteDecoderTest {
         check(SAMPLE,reader.photo(gray,206,207));
     }
     public static void main(String[] args){
+        privateService();
         smallScreenshot();
         for(int degrees=0;degrees<360;degrees+=90){
             camera(degrees,1);camera(degrees,2);
@@ -69,6 +89,6 @@ public final class InviteDecoderTest {
         picture("not a travel invitation",InviteDecoder.INVALID,240,false);
         check("",reader.photo(new byte[640*480],640,480));
         check("",reader.photo(new byte[1000],1600,1600));
-        System.out.println("OK QR scanner: rotation, row/pixel strides, screenshots, inverted QR, foreign links, malformed codes and blank images");
+        System.out.println("OK QR scanner: private setup and invite mode separation, port checks, rotation, row/pixel strides, screenshots, inverted QR, foreign links, malformed codes and blank images");
     }
 }

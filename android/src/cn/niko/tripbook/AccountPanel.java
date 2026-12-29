@@ -89,6 +89,19 @@ final class AccountPanel {
     }
     void welcome(){
         if(!account.active()){login();return;}
+        if(!account.approved()){
+            p.section("确认本机资料",true);
+            LinearLayout c=card("找到相同账号 ID 的旅行库");
+            p.note(c,account.name()+"  ·  "+account.origin);
+            p.note(c,"仅在你已确认原服务器数据库迁到这里时继续。允许后能打开本机资料。已有共享需逐趟重新授权，不会自动转移旧凭据。");
+            k.add(c,p.button("确认是原账号，使用本机资料",true,()->{
+                if(account.approve())ctx.authenticated();
+                else p.message("无法保存，请检查手机存储空间。",true);
+            }),12);
+            k.add(c,p.button("换个账号登录",false,()->leave(true)),9);
+            serverEntry(c,this::welcome);
+            return;
+        }
         if(account.needsSetup()){register(true,"");return;}
         legacyChoice(true);
     }
@@ -130,7 +143,7 @@ final class AccountPanel {
     private void connectionCheck(LinearLayout card){
         k.add(card,p.button("检查注册连接",false,()->p.task("正在检查注册服务…",()->{
             try{
-                new SyncTransport(SyncTransport.DEFAULT).checkRegistration();
+                new SyncTransport(account.origin).checkRegistration();
             }catch(SyncTransport.Failure known){throw known;}
             catch(javax.net.ssl.SSLException bad){throw bad;}
             catch(java.io.IOException unreachable){
@@ -142,12 +155,62 @@ final class AccountPanel {
         },notice->p.message(notice,false))),8);
         p.note(card,"只检查网络，不发送账号、密码或邀请码。");
     }
+    private void serverEntry(LinearLayout c,Runnable back){
+        k.add(c,p.button("账号服务器",false,()->server(back)),9);
+        p.note(c,account.builtIn()?"当前为默认服务，可扫码或粘贴私人配置链接。":"当前登录地址  "+account.origin);
+    }
+    private void server(Runnable back){
+        p.section("账号服务器",false);
+        p.back=back;
+        LinearLayout c=card(account.builtIn()?"当前使用默认服务":"当前使用私人服务");
+        p.note(c,account.origin);
+        LinearLayout form=card("连接私人服务");
+        p.note(form,"只使用管理员私下提供的 HTTPS 地址或配置二维码。此处无需密码、数据库连接串或邀请码。");
+        EditText field=p.field(form,"服务地址或配置链接","","https://域名:端口",0,false);
+        field.setImeOptions(field.getImeOptions()|android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
+        if(android.os.Build.VERSION.SDK_INT>=29)field.setImportantForContentCapture(View.IMPORTANT_FOR_CONTENT_CAPTURE_NO);
+        p.line(form,p.button("扫码导入",false,()->ctx.scanSetup(value->{
+            if(!field.isAttachedToWindow())return;
+            field.setText(value);
+            p.message("已填入地址，请核对域名和端口，再点「检测连接」。",false);
+        })),p.button("检测连接",true,()->checkService(field.getText().toString())));
+        p.note(form,"检测只核对健康状态和注册接口，不会注册账号或发送任何凭据。切换前会再次确认。");
+        String previous=account.previous();
+        if(!previous.isEmpty()&&!previous.equals(account.origin)&&!previous.equals(TripInvite.ORIGIN)){
+            p.note(c,"上次使用  "+previous);
+            k.add(c,p.button("检测上次使用的服务",false,()->checkService(previous)),9);
+        }
+        if(!account.builtIn())k.add(c,p.button("恢复默认服务",false,()->confirmService(TripInvite.ORIGIN,false)),9);
+    }
+    private void checkService(String input){
+        String host=TripInvite.setup(input);
+        if(host.isEmpty()){
+            p.message("请粘贴 HTTPS 根地址或以 /#tripbook-setup 结尾的配置链接。不能带账号、参数或其他路径。",true);
+            return;
+        }
+        p.task("正在检查服务和注册接口…",()->{
+            SyncTransport candidate=new SyncTransport(host);
+            candidate.health();
+            candidate.checkRegistration();
+            return candidate.origin;
+        },value->{
+            if(value.equals(account.origin))p.message("当前服务器的两项检测均通过。",false);
+            else confirmService(value,true);
+        });
+    }
+    private void confirmService(String host,boolean checked){
+        p.confirm(checked?"两项检测通过，切换服务器？":"切回默认服务？",
+            host+"\n\n"+(checked?"检测通过仅代表接口可用，请向管理员核实域名和端口。":"将使用内置地址，未检测网络。")+
+            "此服务将接收后续登录和同步数据。\n\n原服务的登录和本机资料保留，旧凭据不转发。首次使用新地址需重新登录，迁移后请用原账号登录，不要重复注册。",
+            "确认切换",()->p.task("正在保存服务器…",()->account.select(host),ctx::relock));
+    }
     private void login(){login("");}
     private void login(String user){
         if(!ctx.locked()){ctx.relock("");return;}
         p.section("旅行手记",true);
         hero();
         LinearLayout c=card("欢迎回来");
+        serverEntry(c,()->login(user));
         EditText name=username(c,user);
         EditText pass=password(c,"密码","输入密码");
         reveal(c,pass);
@@ -172,6 +235,7 @@ final class AccountPanel {
     private void register(boolean setup,String initial){
         p.section(setup?"设置登录信息":"注册账号",false);
         LinearLayout c=card(setup?"为原账号设置用户名和密码":"创建旅行手记账号");
+        serverEntry(c,()->register(setup,initial));
         if(setup)p.note(c,"保留现有旅行、权限和本次登录，其他设备需重新登录。");
         p.note(c,"用户名可用汉字、英文字母、数字、下划线和短横线。请记住用户名，找回密码时会用到。");
         EditText name=username(c,initial);
@@ -201,6 +265,7 @@ final class AccountPanel {
     private void reset(String initial){
         p.section("找回密码",false);
         LinearLayout c=card("使用恢复码重置密码");
+        p.note(c,"当前账号服务器  "+account.origin);
         p.note(c,"使用最近一次保存的恢复码。重置后所有设备都会退出账号，旧恢复码同时失效。");
         EditText name=username(c,initial);
         p.back=()->login(name.getText().toString());
@@ -278,6 +343,7 @@ final class AccountPanel {
             case "profile":profile();break;
             case "security":security();break;
             case "devices":devices();break;
+            case "server":server(p::close);break;
             case "register":invitations();break;
             case "switch":logout(true);break;
             case "logout":logout(false);break;
@@ -373,6 +439,7 @@ final class AccountPanel {
         p.note(header,"用户名 "+account.name()+"  ·  ID "+account.profileId());
         k.add(header,p.button("个人资料",false,this::profile),8);
         k.add(header,k.text("当前设备  ·  "+account.device(),13,BLUE,true),8);
+        serverEntry(header,()->open(""));
         if(account.needsSetup()){
             p.note(header,"请先设置用户名和密码，方便换机登录，已有数据和授权保留。");
             k.add(header,p.button("设置用户名和密码",true,()->register(true,"")),11);
@@ -441,7 +508,8 @@ final class AccountPanel {
         run("正在获取云端旅行…",()->{
             JSONObject cloud=account.list();
             Map<String,JSONObject> bound=new HashMap<>();
-            for(JSONObject m:sync.links.list())if(AccountStore.allowed(m))bound.put(m.getString("room"),m);
+            for(JSONObject m:sync.links.list())if(account.allowed(m)||account.foreign(m)&&account.eligible(m))
+                bound.put(m.getString("room"),m);
             JSONArray rooms=cloud.getJSONArray("rooms");
             for(int i=0;i<rooms.length();i++){
                 JSONObject row=rooms.getJSONObject(i);
@@ -463,7 +531,10 @@ final class AccountPanel {
                 if(saved==null)k.add(c,p.button("恢复到这台设备",true,()->p.confirm("恢复「"+title+"」？",
                         "将在旅行库新增副本并开启前台同步。原有同名旅行保留。","恢复并同步",()->
                         submit("正在恢复…",()->account.restore(row.getString("room"),sync.engine("",false))))),11);
-                else{
+                else if(account.foreign(saved)){
+                    p.note(c,"本机已有原服务的副本，重新授权可保留本机修改。");
+                    k.add(c,p.button("接续原共享",true,()->p.reconnect(saved,this::rooms)),11);
+                }else{
                     String state=saved.optBoolean("conflict")?"待处理冲突":saved.optBoolean("auto")?"已启用自动同步":"已暂停自动同步";
                     k.add(c,k.text("已在本机 · "+state,14,GREEN,true),10);
                     p.note(c,"在对应旅行总览中管理同行人和同步。");
@@ -504,10 +575,10 @@ final class AccountPanel {
     private void bind(){
         nested("绑定已有共享");
         run("正在核对设备授权…",sync.links::list,list->{
-            p.note(body,"可绑定默认服务上的未关联共享。管理员绑定后会生成首份云端备份。成员权限由发起人管理。");
+            p.note(body,"可绑定当前账号服务器上的未关联共享。管理员绑定后会生成首份云端备份。成员权限由发起人管理。");
             int count=0;
             for(JSONObject m:list){
-                if(!AccountStore.allowed(m)||m.has("session"))continue;
+                if(!account.allowed(m)||m.has("session"))continue;
                 count++;
                 String title=m.optString("title");
                 LinearLayout c=card(title);

@@ -14,16 +14,24 @@ import java.util.Collections;
 final class InviteDecoder {
     static final String OTHER="other-service", INVALID="unrecognized";
     private final QRCodeReader reader=new QRCodeReader();
+    private final String origin;
+    private final boolean setup;
     private byte[] square;
+    InviteDecoder(){this(TripInvite.ORIGIN,false);}
+    InviteDecoder(String selected,boolean setup){this.origin=selected;this.setup=setup;}
 
     static boolean valid(String result){
         return result!=null&&result.matches("[a-zA-Z0-9_-]{22}");
     }
-    private static String check(String text){
-        String code=TripInvite.code(TripInvite.ORIGIN,text);
+    private String check(String text){
+        if(setup){
+            String address=TripInvite.setup(text);
+            return address.isEmpty()?INVALID:address;
+        }
+        String code=TripInvite.code(origin,text);
         if(!code.isEmpty())return code;
         return text!=null&&text.startsWith("https://")&&text.contains("/join")
-                &&!text.startsWith(TripInvite.ORIGIN+"/")?OTHER:INVALID;
+                &&!text.startsWith(origin+"/")?OTHER:INVALID;
     }
     private String read(LuminanceSource image){
         try{

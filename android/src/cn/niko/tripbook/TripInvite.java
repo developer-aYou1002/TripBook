@@ -30,7 +30,19 @@ final class TripInvite {
         return "";
     }
     // An exported Activity can also receive explicit intents outside its filter.
-    static String fromView(String uri){
-        return uri!=null&&uri.startsWith(ORIGIN+"/join")&&uri.equals(uri.trim())?code(ORIGIN,uri):"";
+    static String fromView(String uri){return fromView(ORIGIN,uri);}
+    static String fromView(String selected,String uri){
+        return uri!=null&&uri.startsWith(selected+"/join")&&uri.equals(uri.trim())?code(selected,uri):"";
+    }
+    // Separate, user-initiated import. Invitations and setup codes are never interchangeable.
+    static String setup(String input){
+        if(input==null||input.length()>512)return "";
+        String s=input.trim(),marker="/#tripbook-setup";
+        if(!s.regionMatches(true,0,"https://",0,8))return "";
+        if(s.endsWith(marker)){
+            s=s.substring(0,s.length()-marker.length());
+            if(s.endsWith("/"))return "";
+        }
+        try{return SyncTransport.origin(s);}catch(SyncTransport.Failure invalid){return "";}
     }
 }

@@ -53,6 +53,8 @@ public final class MainActivity extends Activity {
         }catch(Exception unavailable){return true;}
     }
     private static final int PICK_DIR=20,IMPORT=21,RESTORE=22,EXPORT=23,PHOTO=25,ISLAND_BACKUP=26,SCAN_INVITE=27;
+    private static final int SCAN_SETUP=28;
+    private java.util.function.Consumer<String> setupResult;
     private static final int PAPER=0xfff5f7f9;
     private FolderBackup data;
     private DeepSeekClient planner;
@@ -130,7 +132,10 @@ public final class MainActivity extends Activity {
     void authenticated(){
         if(locking||isFinishing()||isDestroyed())return;
         AccountStore session=sync.account;
-        if(!session.available()||session.needsSetup()||UserSpace.needsChoice(getApplicationContext(),session.identity())){
+        if(session.available()&&!session.approved()&&!UserSpace.known(getApplicationContext(),session.identity())){
+            if(!session.approve()){toast("未能保存服务器选择，请检查存储空间。");finish();return;}
+        }
+        if(!session.available()||!session.approved()||session.needsSetup()||UserSpace.needsChoice(getApplicationContext(),session.identity())){
             frame.removeAllViews();
             sync.panel.gate(frame);
             return;
@@ -322,7 +327,7 @@ public final class MainActivity extends Activity {
         in.setData(null);
         setIntent(new Intent(this,MainActivity.class).setAction(Intent.ACTION_MAIN));
         if((in.getFlags()&Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY)!=0)return;
-        String code=TripInvite.fromView(url);
+        String code=TripInvite.fromView(AccountStore.selected(getApplicationContext()),url);
         if(code.isEmpty()){toast("邀请链接不完整，请复制完整链接或使用邀请码。");return;}
         queueInvitation(code,false);
     }
@@ -330,6 +335,12 @@ public final class MainActivity extends Activity {
         if(!readyForSharing(true)||sync==null||sync.panel.showing()||pending!=0)return;
         try{startActivityForResult(new Intent(this,ScanActivity.class),SCAN_INVITE);}
         catch(android.content.ActivityNotFoundException e){queueInvitation("",true);}
+    }
+    void scanSetup(java.util.function.Consumer<String> done){
+        if(locking||pending!=0||setupResult!=null)return;
+        setupResult=done;
+        try{startActivityForResult(new Intent(this,ScanActivity.class).putExtra("setup",true),SCAN_SETUP);}
+        catch(android.content.ActivityNotFoundException e){setupResult=null;toast("请手动粘贴服务器地址。");}
     }
     private void queueInvitation(String code,boolean manual){
         manualJoin=manual;incoming=code;explainedWait=false;
@@ -495,6 +506,15 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onActivityResult(int request,int result,Intent intent){
         super.onActivityResult(request,result,intent);
+        if(request==SCAN_SETUP){
+            java.util.function.Consumer<String> done=setupResult;setupResult=null;
+            if(!locking&&done!=null&&result==RESULT_OK&&intent!=null){
+                String address=TripInvite.setup(intent.getStringExtra("address"));
+                intent.removeExtra("address");
+                if(!address.isEmpty())done.accept(address);
+            }
+            return;
+        }
         if(locked()||locking)return;
         if(request==SCAN_INVITE){
             // Only this private activity can return an invite. Check the code
@@ -503,7 +523,7 @@ public final class MainActivity extends Activity {
             else if(result==RESULT_OK&&intent!=null){
                 String code=intent.getStringExtra("code");
                 intent.removeExtra("code");
-                if(InviteDecoder.valid(code))queueInvitation(code,false);
+                if(InviteDecoder.valid(code)&&sync.account.origin.equals(intent.getStringExtra("service")))queueInvitation(code,false);
                 else toast("未识别到有效的旅行邀请。");
             }
             return;

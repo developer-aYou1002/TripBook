@@ -103,7 +103,7 @@ final class SyncManager {
                     for(JSONObject item:links.list()){
                         String uid=item.getString("uid");
                         if(!active||closed||expired())break;
-                        if(TripInvite.ORIGIN.equals(item.optString("origin"))&&!item.has("session"))continue;
+                        if(account.foreign(item)||account.unbound(item))continue;
                         if(!item.optBoolean("valid")||!item.optBoolean("auto")
                             ||(island!=null&&!island.equals(item.optString("id"))))continue;
                         try{
@@ -186,7 +186,8 @@ final class SyncManager {
         for(JSONObject m:links.list())if(!local.isEmpty()&&local.equals(m.getString("id"))&&m.optBoolean("valid"))
             throw new SyncTransport.Failure(0,"这趟旅行已共享。");
         SyncTransport api=new SyncTransport(addr);
-        if(TripInvite.ORIGIN.equals(api.origin))throw new SyncTransport.Failure(0,"默认服务需要通过当前账号共享。");
+        if(TripInvite.ORIGIN.equals(api.origin)||account.origin.equals(api.origin))
+            throw new SyncTransport.Failure(0,"请切换到对应的账号服务器后共享。");
         boolean owner=!local.isEmpty(),reused=owner&&credential==null;
         if(reused){
             try{credential=links.creator(api.origin);}
@@ -223,10 +224,10 @@ final class SyncManager {
     String sync(String uid,boolean auto,SyncSession.Conflict resolution,boolean useLocal)throws Exception{
         JSONObject state=links.load(uid);
         account.renew(state);
-        account.guard(state);
+        SyncTransport service=account.transport(state);
         long initial=state.getLong("revision");
         String role=SyncSession.role(state);
-        SyncSession s=new SyncSession(state,links.token(uid),engine(uid,auto));
+        SyncSession s=new SyncSession(state,links.token(AccountStore.grant(state)),engine(uid,auto),service);
         String result;
         if(resolution!=null){
             s.resolve(resolution,useLocal);
@@ -254,15 +255,14 @@ final class SyncManager {
     }
     JSONObject manage(JSONObject m,String action,String id,String role)throws Exception{
         account.renew(m);
-        account.guard(m);
         String uid=m.getString("uid");
-        SyncTransport api=new SyncTransport(m.getString("origin"));
+        SyncTransport api=account.transport(m);
         JSONObject data=id==null?null:new JSONObject().put("id",id);
         if(role!=null){
             if(data==null)data=new JSONObject();
             data.put("role",role);
         }
-        JSONObject result=api.manage(links.token(uid),action,data);
+        JSONObject result=api.manage(links.token(AccountStore.grant(m)),action,data);
         if(action.equals("leave")&&result.getBoolean("ok"))links.forget(uid);
         return result;
     }

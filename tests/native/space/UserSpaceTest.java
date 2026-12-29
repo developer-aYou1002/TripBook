@@ -44,8 +44,10 @@ public final class UserSpaceTest {
 
     private static void fresh(Context device){
         check(UserSpace.inspect(device,""),"initial inspection");
+        check(!UserSpace.known(device,"")&&!UserSpace.known(device,"A"),"unknown account was treated as migrated");
         check(!UserSpace.needsChoice(device,"A"),"new installation prompted for migration");
         UserSpace a=UserSpace.open(device,"A"), b=UserSpace.open(device,"B");
+        check(UserSpace.known(device,"A")&&!UserSpace.known(device,"C"),"server switch missed account-specific data");
         isolated(device,a,b);
         check(UserSpace.open(device,"A").prefix.equals(a.prefix),"account did not reopen its own library");
         try{
@@ -58,11 +60,13 @@ public final class UserSpaceTest {
         Path old=device.getDatabasePath("tripbook.db").toPath();
         Files.writeString(old,"legacy trip");
         check(UserSpace.inspect(device,"A"),"reserve original owner");
+        check(UserSpace.known(device,"A")&&!UserSpace.known(device,"B"),"server switch missed reserved data");
         check(UserSpace.inspect(device,"B"),"repeat preflight");
         check(!UserSpace.canClaim(device,"B"),"reservation was reassigned after a sign-out");
         check(UserSpace.needsChoice(device,"A"),"missing confirmation for original owner");
         check(!UserSpace.useLegacy(device,"B",true),"another user claimed old files");
         check(UserSpace.useLegacy(device,"A",true),"original owner could not claim");
+        check(UserSpace.known(device,"A"),"claimed library missing on server switch");
         check(!UserSpace.useLegacy(device,"B",true),"second claim succeeded");
         UserSpace a=UserSpace.open(device,"A"), b=UserSpace.open(device,"B");
         check(a.prefix.isEmpty(),"old database path changed");

@@ -13,21 +13,38 @@ import java.util.*;
 final class SyncLinks {
     private final TravelStore store;
     private final Context context;
-    SyncLinks(Context ctx,TravelStore store){this.store=store;this.context=UserSpace.of(ctx);}
+    private final String origin;
+    SyncLinks(Context ctx,TravelStore store){
+        this.store=store;this.context=UserSpace.of(ctx);
+        origin=AccountStore.selected(ctx.getApplicationContext());
+    }
     private SQLiteDatabase db(){return store.getWritableDatabase();}
     void queue(String id){
         synchronized(store){
+            // A pending offline upload belongs to the service that queued it.
+            try(Cursor c=db().rawQuery("SELECT 1 FROM cloud_pending WHERE local=?",new String[]{id})){
+                if(c.moveToFirst())return;
+            }
+            if(!profiles().edit().putString("queue."+id,origin).commit())throw new IllegalStateException();
             db().execSQL("INSERT OR IGNORE INTO cloud_pending(local) SELECT ? WHERE EXISTS(SELECT 1 FROM records WHERE k=?)",new Object[]{id,"tb_"+id});
         }
     }
     List<String> pending(){
         List<String> ids=new ArrayList<>();
         synchronized(store){
-            try(Cursor c=db().rawQuery("SELECT local FROM cloud_pending",null)){while(c.moveToNext())ids.add(c.getString(0));}
+            try(Cursor c=db().rawQuery("SELECT local FROM cloud_pending",null)){
+                while(c.moveToNext()){
+                    String id=c.getString(0);
+                    if(origin.equals(profiles().getString("queue."+id,TripInvite.ORIGIN)))ids.add(id);
+                }
+            }
         }
         return ids;
     }
-    void drop(String id){synchronized(store){db().delete("cloud_pending","local=?",new String[]{id});}}
+    void drop(String id){synchronized(store){
+        db().delete("cloud_pending","local=?",new String[]{id});
+        profiles().edit().remove("queue."+id).apply();
+    }}
     private DeepSeekVault vault(String uid){return new DeepSeekVault(context,uid);}
     // Only profile metadata is in this index. Each server has a private vault separate from device tokens.
     private SharedPreferences profiles(){
@@ -35,8 +52,9 @@ final class SyncLinks {
     }
     String deviceName(){return profiles().getString("device","我的手机");}
     String address(boolean owner){
-        String saved=profiles().getString(owner?"owner":"guest",TripInvite.ORIGIN);
-        try{return SyncTransport.origin(saved);}catch(SyncTransport.Failure invalid){return TripInvite.ORIGIN;}
+        if(!TripInvite.ORIGIN.equals(origin))return origin;
+        String saved=profiles().getString(owner?"owner":"guest",origin);
+        try{return SyncTransport.origin(saved);}catch(SyncTransport.Failure invalid){return origin;}
     }
     void rememberProfile(boolean owner,String origin,String device){
         profiles().edit().putString(owner?"owner":"guest",origin).putString("device",device).apply();
@@ -94,7 +112,7 @@ final class SyncLinks {
         for(String k:new String[]{"id","origin","device","title","revision","room","time","owner","uid"})
             meta.put(k,data.get(k));
         meta.put("role",SyncSession.role(data));
-        if(data.has("session"))meta.put("session",data.getString("session"));
+        for(String k:new String[]{"session","account","grant"})if(data.has(k))meta.put(k,data.getString(k));
         meta.put("size",bytes.length);
         synchronized(store){
             SQLiteDatabase db=db();
@@ -167,7 +185,13 @@ final class SyncLinks {
     void reauthorize(String uid,String token)throws Exception{vault(uid).put(token);}
     String token(String uid)throws Exception{return vault(uid).read();}
     void forget(String uid)throws Exception{
-        synchronized(store){db().delete("sync_links","uid=?",new String[]{uid});}
-        vault(uid).erase();
+        String grant=uid;
+        synchronized(store){
+            try(Cursor c=db().rawQuery("SELECT meta FROM sync_links WHERE uid=?",new String[]{uid})){
+                if(c.moveToFirst())grant=AccountStore.grant(new JSONObject(c.getString(0)));
+            }
+            db().delete("sync_links","uid=?",new String[]{uid});
+        }
+        vault(grant).erase();
     }
 }

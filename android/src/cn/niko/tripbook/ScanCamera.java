@@ -34,7 +34,7 @@ final class ScanCamera implements TextureView.SurfaceTextureListener {
     private final Handler worker;
     private final TextureView view;
     private final Listener events;
-    private final InviteDecoder decoder=new InviteDecoder();
+    private final InviteDecoder decoder;
     private CameraDevice camera;
     private CameraCaptureSession session;
     private CaptureRequest.Builder request;
@@ -45,7 +45,8 @@ final class ScanCamera implements TextureView.SurfaceTextureListener {
     private volatile int generation,window;
     private long lastFrame;
 
-    ScanCamera(TextureView view,Handler worker,Listener events){
+    ScanCamera(TextureView view,Handler worker,Listener events,InviteDecoder decoder){
+        this.decoder=decoder;
         this.view=view;this.worker=worker;this.events=events;
     }
     void start(){

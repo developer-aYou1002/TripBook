@@ -23,8 +23,12 @@ final class SyncSession {
     final Engine engine;
     private final JSONObject state;
     SyncSession(JSONObject data,String deviceToken,Engine js)throws Exception{
+        this(data,deviceToken,js,new SyncTransport(data.getString("origin")));
+    }
+    SyncSession(JSONObject data,String deviceToken,Engine js,SyncTransport service)throws Exception{
         state=data; id=data.getString("id"); token=deviceToken;
-        api=new SyncTransport(data.getString("origin"));engine=js;
+        if(!service.origin.equals(data.getString("origin")))throw new IOException();
+        api=service;engine=js;
     }
     private static void revision(long n)throws Exception{
         if(n<1)throw new SyncTransport.Failure(0,"服务器返回了无效版本号。");

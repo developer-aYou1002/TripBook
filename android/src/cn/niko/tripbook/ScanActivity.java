@@ -45,11 +45,17 @@ public final class ScanActivity extends Activity implements ScanCamera.Listener 
     private boolean active,choosing,reading,done,requested,asking,torch;
     private long warningUntil;
     private String pending;
-    private static final String GUIDE="把旅伴的邀请二维码放入框内";
+    private boolean setup;
+    private String origin;
+    private String guide(){return setup?"把管理员提供的服务器配置二维码放入框内":"把旅伴的邀请二维码放入框内";}
+    private String alternative(){return setup?"也可以选择配置截图，或手动粘贴地址":"也可以选择邀请截图，或粘贴邀请链接";}
     private boolean permitted(){return checkSelfPermission(Manifest.permission.CAMERA)==PackageManager.PERMISSION_GRANTED;}
 
     @Override protected void onCreate(Bundle state){
         super.onCreate(state);
+        setup=getIntent().getBooleanExtra("setup",false);
+        origin=AccountStore.selected(getApplicationContext());
+        if(setup)getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
         thread.start();worker=new Handler(thread.getLooper());
         kit=new Kit(this,null);
         requested=state!=null&&state.getBoolean("requested");
@@ -75,7 +81,7 @@ public final class ScanActivity extends Activity implements ScanCamera.Listener 
 
         LinearLayout top=kit.row();kit.pad(top,9,4);
         TextView cancel=button("返回",PINE,WHITE,this::finish);
-        TextView title=kit.text("扫一扫",18,WHITE,true);title.setGravity(Gravity.CENTER);
+        TextView title=kit.text(setup?"导入服务器":"扫一扫",18,WHITE,true);title.setGravity(Gravity.CENTER);
         lamp=button("补光灯",PINE,MINT,this::toggle);
         lamp.setVisibility(View.INVISIBLE);
         top.addView(cancel,kit.dp(82),WRAP);kit.flex(top,title);top.addView(lamp,kit.dp(82),WRAP);kit.add(root,top);
@@ -91,7 +97,7 @@ public final class ScanActivity extends Activity implements ScanCamera.Listener 
         fallback.addView(controls,MATCH,WRAP);area.addView(fallback,MATCH,MATCH);
         root.addView(area,new LinearLayout.LayoutParams(MATCH,0,1));
         LinearLayout bottom=kit.col();kit.pad(bottom,18,14);
-        status=kit.text(GUIDE,14,WHITE,false);status.setGravity(Gravity.CENTER);
+        status=kit.text(guide(),14,WHITE,false);status.setGravity(Gravity.CENTER);
         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         kit.add(bottom,status);
         LinearLayout options=kit.row();
@@ -136,7 +142,7 @@ public final class ScanActivity extends Activity implements ScanCamera.Listener 
         if(!active||done||choosing||reading||asking||camera!=null)return;
         if(permitted()){
             fallback.setVisibility(View.VISIBLE);retry.setVisibility(View.GONE);info.setText("正在打开相机…");
-            camera=new ScanCamera(surface,worker,this);
+            camera=new ScanCamera(surface,worker,this,new InviteDecoder(origin,setup));
             camera.start();
         }else if(!requested)request();
         else unavailable("未获得相机权限",shouldShowRequestPermissionRationale(Manifest.permission.CAMERA)?"开启相机":"前往设置");
@@ -161,7 +167,7 @@ public final class ScanActivity extends Activity implements ScanCamera.Listener 
         stop();
         fallback.setVisibility(View.VISIBLE);info.setText(message);
         retry.setText(button);retry.setVisibility(View.VISIBLE);
-        setHint("也可以选择邀请截图，或粘贴邀请链接");
+        setHint(alternative());
     }
     private void toggle(){
         if(camera!=null&&camera.torch(!torch)){
@@ -170,7 +176,7 @@ public final class ScanActivity extends Activity implements ScanCamera.Listener 
     }
     @Override public void available(boolean flash){
         fallback.setVisibility(View.GONE);guide.setVisibility(View.VISIBLE);
-        lamp.setVisibility(flash?View.VISIBLE:View.INVISIBLE);setHint(GUIDE);
+        lamp.setVisibility(flash?View.VISIBLE:View.INVISIBLE);setHint(guide());
     }
     @Override public void failed(){unavailable("相机暂时不可用","重试相机");}
     private void setHint(String text){
@@ -183,13 +189,17 @@ public final class ScanActivity extends Activity implements ScanCamera.Listener 
         status.removeCallbacks(clearWarning);status.postDelayed(clearWarning,3600);
     }
     private final Runnable clearWarning=()->{
-        if(active&&!done&&!reading)setHint(camera==null?"也可以选择邀请截图，或粘贴邀请链接":GUIDE);
+        if(active&&!done&&!reading)setHint(camera==null?alternative():guide());
     };
     @Override public void decoded(String result){
         if(done)return;
         if(!active){pending=result;return;}
-        if(InviteDecoder.valid(result))finishWith(RESULT_OK,new Intent().putExtra("code",result));
-        else if(InviteDecoder.OTHER.equals(result))warn("这是其他服务的邀请，请在手动加入时切换服务");
+        if(setup){
+            String address=TripInvite.setup(result);
+            if(!address.isEmpty())finishWith(RESULT_OK,new Intent().putExtra("address",address));
+            else warn("请使用服务器配置二维码，旅行邀请不能用来切换服务");
+        }else if(InviteDecoder.valid(result))finishWith(RESULT_OK,new Intent().putExtra("code",result).putExtra("service",origin));
+        else if(InviteDecoder.OTHER.equals(result))warn("这份邀请来自其他服务，请先核对账号服务器");
         else if(InviteDecoder.INVALID.equals(result))warn("这不是旅行手记的有效邀请，请重新扫码");
         else warn("未识别到邀请二维码，请选择清晰、完整的截图");
     }
@@ -203,7 +213,7 @@ public final class ScanActivity extends Activity implements ScanCamera.Listener 
         try{
             startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
                     .addCategory(Intent.CATEGORY_OPENABLE).setType("image/*"),PHOTO);
-        }catch(RuntimeException error){choosing=false;warn("无法打开系统相册，请尝试粘贴邀请链接");update();}
+        }catch(RuntimeException error){choosing=false;warn("无法打开系统相册，请尝试手动粘贴");update();}
     }
     @Override protected void onActivityResult(int request,int result,Intent data){
         super.onActivityResult(request,result,data);
@@ -253,7 +263,7 @@ public final class ScanActivity extends Activity implements ScanCamera.Listener 
                 }
             }
         }finally{bitmap.recycle();}
-        return new InviteDecoder().photo(gray,width,height);
+        return new InviteDecoder(origin,setup).photo(gray,width,height);
     }
 
     private final class FrameGuide extends View {

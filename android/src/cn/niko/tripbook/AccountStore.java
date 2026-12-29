@@ -11,15 +11,51 @@ import org.json.JSONObject;
 final class AccountStore {
     private final Context context;
     private final SharedPreferences profile;
+    private final SharedPreferences services;
+    final String origin;
     private final SyncLinks links;
     private String ownerSession;
+    private static SharedPreferences services(Context app){
+        return app.getSharedPreferences("account.services",Context.MODE_PRIVATE);
+    }
+    static String selected(Context app){
+        return services(app).getString("current",TripInvite.ORIGIN);
+    }
     AccountStore(Context activity,SyncLinks links){
         this.context=activity.getApplicationContext();
-        profile=context.getSharedPreferences("account.profile",Context.MODE_PRIVATE);
+        services=services(context);
+        origin=selected(context);
+        String slot=services.getString("slot."+origin,"");
+        // Preserve 3.6.1's profile and Keystore references under their original name.
+        if(!builtIn()&&!slot.matches("[a-f0-9-]{36}"))throw new IllegalStateException();
+        profile=context.getSharedPreferences(builtIn()?"account.profile":"account.profile."+slot,Context.MODE_PRIVATE);
         this.links=links;
         ownerSession=session();
     }
-    private SyncTransport api()throws Exception{return new SyncTransport(TripInvite.ORIGIN);}
+    boolean builtIn(){return TripInvite.ORIGIN.equals(origin);}
+    String previous(){return services.getString("previous","");}
+    private boolean current(){return origin.equals(selected(context));}
+    // The only write to the active route. Call on the serial worker after explicit confirmation.
+    // Names and private URLs never appear in filenames, exported backups or JavaScript.
+    String select(String address)throws Exception{
+        if(!current()||!SyncTransport.origin(address).equals(address))throw invalid();
+        String key="slot."+address;
+        String slot=services.getString(key,UUID.randomUUID().toString());
+        if(!services.edit().putString(key,slot).putString("previous",origin).putString("current",address).commit())
+            throw new IOException();
+        return "已切换账号服务器。原服务的登录和本机资料已保留。";
+    }
+    private String permission(){return "library."+origin+"/"+identity();}
+    boolean approved(){return builtIn()||"yes".equals(services.getString(permission(),""));}
+    boolean approve(){return available()&&(approved()||services.edit().putString(permission(),"yes").commit());}
+    private SyncTransport api()throws Exception{
+        if(!current())throw invalid();
+        return SyncTransport.forAccount(origin);
+    }
+    SyncTransport transport(JSONObject m)throws Exception{
+        guard(m);
+        return m.has("session")?api():new SyncTransport(m.getString("origin"));
+    }
     String name(){return profile.getString("username","原有账号");}
     boolean needsSetup(){return active()&&profile.getString("username","").isEmpty();}
     String device(){return profile.getString("device",links==null?"我的手机":links.deviceName());}
@@ -33,9 +69,11 @@ final class AccountStore {
         catch(NumberFormatException e){return true;}
     }
     boolean available(){
-        return active()&&!identity().isEmpty()&&session().equals(ownerSession)&&!expired();
+        return current()&&active()&&!identity().isEmpty()&&session().equals(ownerSession)&&!expired()
+            &&origin.equals(profile.getString("service",TripInvite.ORIGIN));
     }
     void verifyLocal()throws Exception{
+        if(!current())throw invalid();
         if(!active())return;
         String id=session();
         try{
@@ -63,10 +101,9 @@ final class AccountStore {
     boolean active(){return !session().isEmpty();}
     void guard(JSONObject state)throws SyncTransport.Failure{
         if(!available())throw invalid();
-        if(TripInvite.ORIGIN.equals(state.optString("origin"))&&!state.has("session"))
-            throw new SyncTransport.Failure(0,"请将升级前的共享绑定当前账号后再同步。");
-        if(state.has("session")&&(!session().equals(state.optString("session"))||!active()||
-                !TripInvite.ORIGIN.equals(state.optString("origin"))))throw invalid();
+        if(unbound(state))throw new SyncTransport.Failure(0,"请先在原服务器绑定这趟共享。");
+        if(state.has("session")&&(!session().equals(state.optString("session"))||!sameAccount(state)
+                ||!origin.equals(state.optString("origin"))))throw invalid();
     }
     private DeepSeekVault vault(String id){return new DeepSeekVault(context,id);}
     private SyncTransport.Failure invalid(){return new SyncTransport.Failure(401,"账号登录已失效，请重新登录。");}
@@ -88,12 +125,12 @@ final class AccountStore {
         String id=UUID.randomUUID().toString(),code="";
         try{
             if(!AccountInput.username(name)||!name.equalsIgnoreCase(username)||!token.matches("[a-zA-Z0-9_-]{43}")||
-                response.getString("account").isEmpty()||response.getLong("expires")<=0)throw new IOException();
+                !response.getString("account").matches("[a-zA-Z0-9_-]{1,128}")||response.getLong("expires")<=0)throw new IOException();
             if(create)code=issued(response);
             vault(id).put(token);
             ownerSession=id;
             if(!profile.edit().clear().putString("session",id).putString("expires",response.getString("expires")).putString("username",name)
-                    .putString("device",device).putString("account",response.getString("account")).commit())
+                    .putString("device",device).putString("service",origin).putString("account",response.getString("account")).commit())
                 throw new IOException();
             updateProfile(response);
         }catch(Exception failure){
@@ -139,7 +176,7 @@ final class AccountStore {
         if(id.isEmpty()||!id.equals(ownerSession)||!id.equals(session()))return;
         if(!profile.edit().clear().commit())throw new IOException();
         try{vault(id).erase();}finally{
-            if(links!=null)for(JSONObject m:links.list())if(id.equals(m.optString("session")))links.retire(m.getString("uid"));
+            if(links!=null)for(JSONObject m:links.list())if(id.equals(m.optString("session")))links.retire(grant(m));
         }
     }
     String logout(boolean localOnly)throws Exception{
@@ -179,8 +216,23 @@ final class AccountStore {
         request("cloud/backup",new JSONObject().put("trip",new JSONObject(raw)));
         return "已手动备份当前版本。";
     }
-    static boolean allowed(JSONObject m){
-        return TripInvite.ORIGIN.equals(m.optString("origin"))&&m.optBoolean("valid")&&!m.optBoolean("revoked");
+    static String grant(JSONObject m)throws Exception{return m.optString("grant",m.getString("uid"));}
+    private boolean sameAccount(JSONObject m){
+        // 3.6.1 links predate this field. They are already isolated by UserSpace.
+        return !m.has("account")||identity().equals(m.optString("account"));
+    }
+    boolean unbound(JSONObject m){
+        String host=m.optString("origin");
+        return !m.has("session")&&(TripInvite.ORIGIN.equals(host)||origin.equals(host));
+    }
+    boolean foreign(JSONObject m){
+        return m.has("session")&&!origin.equals(m.optString("origin"));
+    }
+    boolean eligible(JSONObject m){
+        return sameAccount(m)&&m.optBoolean("valid")&&!m.optBoolean("revoked");
+    }
+    boolean allowed(JSONObject m){
+        return origin.equals(m.optString("origin"))&&eligible(m);
     }
     String bind(String uid)throws Exception{
         JSONObject m=links.load(uid);
@@ -193,18 +245,18 @@ final class AccountStore {
         // promoted a viewer just before binding, that pull must archive
         // any pending viewer-only edits instead of silently uploading them.
         SyncSession.role(result);
-        m.put("session",session());
+        m.put("session",session()).put("account",identity());
         links.save(m,false);
         return "已绑定当前账号，可在其他设备恢复。";
     }
     String detach(JSONObject m)throws Exception{
-        if(!available()||!m.has("session")||!TripInvite.ORIGIN.equals(m.optString("origin")))throw invalid();
+        if(!available()||!m.has("session")||!sameAccount(m)||foreign(m))throw invalid();
         String uid=m.getString("uid");
         if(!session().equals(m.optString("session"))){
             links.forget(uid);
             return "已解除原登录的同步，本机副本保留。";
         }
-        try{request("cloud/detach",new JSONObject().put("token",links.token(uid)));}
+        try{request("cloud/detach",new JSONObject().put("token",links.token(grant(m))));}
         catch(SyncTransport.Failure failure){if(failure.status!=403)throw failure;}
         links.forget(uid);
         return "已解除这台设备的同步，云端旅行与本机副本均已保留。";
@@ -238,9 +290,33 @@ final class AccountStore {
         SyncSession.role(result);
         String uid=m.getString("uid");
         JSONObject saved=links.load(uid);
-        links.reauthorize(uid,token);
-        links.save(saved.put("session",session()),false);
-        m.put("session",session());
+        links.reauthorize(grant(saved),token);
+        links.save(saved.put("session",session()).put("account",identity()),false);
+        m.put("session",session()).put("account",identity());
+    }
+    // A different origin never receives an old session or grant. Prove access via the new
+    // login and room ID, then switch the credential reference and binding in one DB transaction.
+    String reconnect(String uid)throws Exception{
+        JSONObject m=links.load(uid);
+        if(!approved()||!foreign(m)||!eligible(m))throw invalid();
+        String room=m.getString("room"),old=grant(m);
+        JSONObject reply=request("cloud/restore",new JSONObject().put("room",room).put("device",device()));
+        String token=reply.getString("token");
+        if(!room.equals(reply.getString("room"))||m.getBoolean("owner")!=reply.getBoolean("owner")
+                ||!token.matches("[a-zA-Z0-9_-]{32,128}")||reply.getLong("revision")<m.getLong("revision"))
+            throw new SyncTransport.Failure(0,"云端房间、权限或版本不符。请检查迁移进度，原绑定已保留。");
+        SyncSession.role(reply);
+        String fresh=UUID.randomUUID().toString();
+        links.reauthorize(fresh,token);
+        try{
+            links.save(m.put("origin",origin).put("account",identity()).put("session",session())
+                .put("grant",fresh),false);
+        }catch(Exception failure){
+            try{links.retire(fresh);}catch(Exception ignored){}
+            throw failure;
+        }
+        try{links.retire(old);}catch(Exception ignored){}
+        return "已在当前服务重新授权。保留本机修改和原同步进度。";
     }
     String restore(String room,SyncSession.Engine engine)throws Exception{
         for(JSONObject m:links.list())if(allowed(m)&&room.equals(m.optString("room")))
@@ -255,7 +331,7 @@ final class AccountStore {
     private JSONObject adopt(JSONObject reply,String device,String local,String raw,SyncSession.Engine engine)throws Exception{
         try{
             JSONObject state=SyncSession.adopt(api(),device,local,raw,reply,engine);
-            state.put("session",session());
+            state.put("session",session()).put("account",identity());
             links.register(state);
             return state;
         }catch(Exception failure){

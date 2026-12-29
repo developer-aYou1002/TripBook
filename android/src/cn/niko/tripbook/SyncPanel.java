@@ -73,7 +73,7 @@ final class SyncPanel {
     }
     boolean openInvite(JSONArray trips,String code){
         if(showing()||busy||trips==null||code==null||!code.matches("[A-Za-z0-9_-]{22}"))return false;
-        launch(trips);form(false,TripInvite.ORIGIN,code);return true;
+        launch(trips);form(false,sync.account.origin,code);return true;
     }
     void openTrip(ShareTarget item,ShareTarget.Action requested){
         if(showing()||busy||item==null||!ctx.readyForSharing(true))return;
@@ -98,7 +98,7 @@ final class SyncPanel {
             }
             linked.add(item.id);byId.put(item.id,m);
             card(m);
-            if(TripInvite.ORIGIN.equals(m.optString("origin"))&&!m.has("session"))return;
+            if(sync.account.foreign(m)||sync.account.unbound(m))return;
             ShareTarget.Action active=ShareTarget.action(m);
             if(active==ShareTarget.Action.INVITE&&requested==active)invite(m);
             else if(active==ShareTarget.Action.CONFLICT&&requested==active)runSync(m.optString("uid"),null,false);
@@ -219,9 +219,14 @@ final class SyncPanel {
         boolean account=m.has("session"),viewer="viewer".equals(m.optString("role"));
         note(c,(owner?"管理员":viewer?"只读成员":"可编辑成员")+" · "+m.optString("device")+
                 (account?" · 已绑定账号":"")+"\n"+m.optString("origin"));
-        if(!account&&TripInvite.ORIGIN.equals(m.optString("origin"))){
-            note(c,"升级前的设备共享需要先绑定账号。行程和未同步的修改仍在本机。");
-            if(AccountStore.allowed(m))k.add(c,button("绑定当前账号",true,()->bind(m)),10);
+        if(sync.account.foreign(m)){
+            note(c,"这是原账号服务器的共享，已暂停同步。可切回原服务，或在数据库迁移完成后接续。");
+            if(sync.account.eligible(m))k.add(c,button("接续原共享",true,()->reconnect(m,()->home("已接续原共享，本机修改已保留。"))),10);
+            return;
+        }
+        if(sync.account.unbound(m)){
+            note(c,"升级前的设备共享需要先在原服务器绑定账号。行程和未同步的修改仍在本机。");
+            if(sync.account.allowed(m))k.add(c,button("绑定当前账号",true,()->bind(m)),10);
             k.add(c,button("仅本机解绑",false,()->leave(m,true)),9);
             return;
         }
@@ -248,6 +253,13 @@ final class SyncPanel {
         TextView end=button(owner?"结束共享":"退出共享",false,()->leave(m,false));end.setTextColor(RED);k.bg(end,WHITE,10);
         TextView forget=button("仅本机解绑",false,()->leave(m,true));
         if(revoked)k.add(c,forget,9);else line(c,end,forget);
+    }
+    void reconnect(JSONObject m,Runnable done){
+        confirm("接续「"+m.optString("title")+"」？",
+            "原服务  "+m.optString("origin")+"\n当前服务  "+sync.account.origin+
+            "\n\n确认已迁移同一数据库。将用当前账号和房间编号重新取得设备授权，不会发送原凭据。"+
+            "接续后保留本机修改和同步设置。"+(m.optBoolean("auto")?"恢复自动同步后，本机修改可能上传。":""),
+            "确认接续",()->task("正在核对房间和权限…",()->sync.account.reconnect(m.getString("uid")),ok->done.run()));
     }
     private void bind(JSONObject m){
         boolean owner=m.optBoolean("owner");
@@ -277,17 +289,18 @@ final class SyncPanel {
         section("选择同步服务",false);
         back=()->form(owner,origin,"");
         LinearLayout c=k.card();k.add(body,c);
-        k.add(c,k.text("TripBook 默认服务",16,INK,true));
-        note(c,TripInvite.ORIGIN);
-        k.add(c,button("使用默认服务",true,()->form(owner,TripInvite.ORIGIN,"")),10);
-        for(String known:sync.links.creators())if(owner&&!known.equals(TripInvite.ORIGIN)){
+        k.add(c,k.text("当前账号服务器",16,INK,true));
+        note(c,sync.account.origin);
+        k.add(c,button("使用账号服务器",true,()->form(owner,sync.account.origin,"")),10);
+        for(String known:sync.links.creators())if(owner&&!known.equals(sync.account.origin)){
             note(c,known);
             k.add(c,button("使用已记住的服务",false,()->form(true,known,"")),8);
         }
         LinearLayout custom=k.card();k.add(body,custom,12);
-        k.add(custom,k.text("自建服务",16,INK,true));
+        k.add(custom,k.text("旧版独立共享服务",16,INK,true));
+        note(custom,"此处只更换单趟共享服务。登录或迁移账号请到「我的 → 账号服务器」。");
         note(custom,"仅填写可信的 HTTPS 根地址。不要填数据库连接串、密钥或 /v1。更换后请重新填写邀请信息。");
-        EditText host=field(custom,"服务器地址",TripInvite.ORIGIN.equals(origin)?"":origin,"https:// 或公网 IP",0,false);
+        EditText host=field(custom,"服务器地址",sync.account.origin.equals(origin)?"":origin,"https:// 或公网 IP",0,false);
         k.add(custom,button("测试并使用",false,()->{
             String input=host.getText().toString();
             task("正在检查服务和证书…",()->{SyncTransport t=new SyncTransport(input);t.health();return t.origin;},url->{
@@ -327,7 +340,7 @@ final class SyncPanel {
             k.add(c,k.text(pinned?"收到一份旅行邀请":"加入同行人的旅行",17,INK,true));
             note(c,"确认后下载独立副本，编辑权限由发起人设置。原有旅行不会被覆盖。");
         }
-        boolean signed=TripInvite.ORIGIN.equals(origin)&&sync.account.active();
+        boolean signed=sync.account.origin.equals(origin)&&sync.account.active();
         EditText label=field(c,"设备名称",signed?sync.account.device():sync.links.deviceName(),"例如  小林的手机",64,false);
         if(signed)note(c,"将关联账号 "+sync.account.name()+"，可在其他设备恢复。");
         boolean saved=!signed&&owner&&sync.links.hasCreator(origin);
@@ -382,7 +395,7 @@ final class SyncPanel {
             if(pinned)send.run();
             else confirm(owner?"共享这趟旅行？":"加入这趟旅行？",detail,owner?"开始共享":"确认加入",send);
         };
-        k.add(c,k.text(TripInvite.ORIGIN.equals(origin)?"TripBook 默认服务":"自建服务",14,INK,true),13);
+        k.add(c,k.text(signed?"当前账号服务器":"旧版独立共享服务",14,INK,true),13);
         note(c,origin);
         if(pinned)note(c,"加入后会在前台自动同步，随时可暂停或退出。");
         k.add(c,button(owner?"确认共享内容":pinned?"确认加入":"加入旅行",true,connect),14);
@@ -421,7 +434,7 @@ final class SyncPanel {
         catch(android.content.ActivityNotFoundException e){message("未找到分享应用，请使用复制。",true);}
     }
     private void invite(JSONObject m){
-        if(!TripInvite.ORIGIN.equals(m.optString("origin"))){invite(m,false);return;}
+        if(!sync.account.origin.equals(m.optString("origin"))){invite(m,false);return;}
         AlertDialog dialog=new AlertDialog.Builder(ctx).setTitle("设置邀请权限")
                 .setItems(new String[]{"可编辑 · 一起排行程、记账","只读 · 只接收共享更新"},(d,index)->invite(m,index==1))
                 .setNegativeButton("取消",null).create();
@@ -432,7 +445,7 @@ final class SyncPanel {
         String origin=m.optString("origin");
         int size=Math.min(1024,Math.min(k.dp(212),ctx.getResources().getDisplayMetrics().widthPixels-k.dp(88)));
         task("正在生成一次性邀请…",()->{
-            boolean web=TripInvite.ORIGIN.equals(origin);
+            boolean web=sync.account.origin.equals(origin);
             if(!web){
                 try{web=new SyncTransport(origin).supportsInvites();}
                 catch(Exception legacy){/* Original Go servers support manual invitations only. */}
@@ -459,7 +472,7 @@ final class SyncPanel {
                     c.addView(qr,new LinearLayout.LayoutParams(MATCH,size));
                 }
                 line(c,button("复制链接",false,()->copy("邀请链接",inv.link,true)),button("分享链接",true,()->share(inv.link)));
-                note(c,"请私下发送。安卓可直接打开或在「凭码加入」粘贴链接。iPhone 用相机扫码或在 Safari 打开。");
+                note(c,"请私下发送。安卓先确认账号服务器一致，再用应用内扫一扫或在「凭码加入」粘贴链接。iPhone 可在 Safari 打开。");
             }else note(c,"此服务未确认支持邀请链接。请同行人在「我的 → 同行同步 → 凭码加入」中选择同一服务，再填写邀请码。");
             LinearLayout manual=k.col();
             if(web){
@@ -510,7 +523,7 @@ final class SyncPanel {
                     TextView remove=button("移除",false,()->confirm("移除「"+name+"」？","该成员的授权与当前未使用的邀请码将失效。","移除",()->
                         task("正在撤销授权…",()->sync.manage(m,"revoke",id),ignored->devices(m))));
                     remove.setTextColor(RED);k.bg(remove,0xffffede3,14);
-                    if(TripInvite.ORIGIN.equals(m.optString("origin"))){
+                    if(sync.account.origin.equals(m.optString("origin"))){
                         String action=viewer?"允许编辑":"设为只读";
                         line(c,button(action,false,()->confirm(action+"？",name+(viewer?" 将可修改共享行程和账本。":" 将只能接收更新，本地修改不会上传。"),action,()->
                             task("正在更新权限…",()->sync.manage(m,"role",id,viewer?"editor":"viewer"),ignored->devices(m)))),remove);

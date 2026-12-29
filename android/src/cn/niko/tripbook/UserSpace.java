@@ -35,6 +35,11 @@ final class UserSpace extends ContextWrapper {
     static boolean needsChoice(Context app,String id){
         return canClaim(app,id)&&!index(app).contains("space."+id);
     }
+    static boolean known(Context app,String id){
+        SharedPreferences state=index(app);
+        return !id.isEmpty()&&(state.contains("space."+id)||id.equals(state.getString(CLAIM,""))
+                ||id.equals(state.getString(RESERVED,"")));
+    }
     static boolean hasBoth(Context app,String id){
         return !id.isEmpty()&&id.equals(index(app).getString(CLAIM,""))&&index(app).contains("space."+id);
     }

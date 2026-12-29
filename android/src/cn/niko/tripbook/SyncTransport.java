@@ -13,6 +13,7 @@ final class SyncTransport {
     static final int MAX_TRIP = 5 * 1024 * 1024;
     private static final int MAX_WIRE = 6 * 1024 * 1024;
     final String origin;
+    private final boolean accountService;
 
     static final class Failure extends IOException {
         final int status;
@@ -36,7 +37,14 @@ final class SyncTransport {
         } catch (URISyntaxException ignored) {}
         throw new Failure(0,"请填 HTTPS 域名或公网 IP，可带端口，不含路径、账号或参数。");
     }
-    SyncTransport(String address) throws Failure {origin=origin(address);}
+    SyncTransport(String address) throws Failure {this(address,false);}
+    private SyncTransport(String address,boolean selected) throws Failure {
+        origin=origin(address);
+        accountService=DEFAULT.equals(origin)||selected;
+    }
+    // Only AccountStore supplies its captured, explicitly confirmed service.
+    // Neither legacy sharing nor a QR reader can sign in through a generic transport.
+    static SyncTransport forAccount(String selected)throws Failure{return new SyncTransport(selected,true);}
     void health() throws Exception {
         JSONObject info=request("GET","health",null,null);
         if(info==null || !"tripbook".equals(info.optString("service")) || info.optInt("protocol")!=1)
@@ -73,7 +81,7 @@ final class SyncTransport {
         return request("GET","trip?since="+revision,token,null);
     }
     JSONObject fetch(String token,long revision,String role) throws Exception {
-        if(!DEFAULT.equals(origin)||"owner".equals(role))return fetch(token,revision);
+        if(!accountService||"owner".equals(role))return fetch(token,revision);
         if(!"editor".equals(role)&&!"viewer".equals(role))throw new IllegalArgumentException();
         return request("GET","trip?since="+revision+"&role="+role,token,null);
     }
@@ -88,15 +96,15 @@ final class SyncTransport {
     }
     JSONObject manage(String token,String action,JSONObject data) throws Exception {
         if(!action.matches("invite|devices|leave|revoke|role"))throw new IllegalArgumentException();
-        if(!DEFAULT.equals(origin)&&(action.equals("role")||(action.equals("invite")&&data!=null)))
+        if(!accountService&&(action.equals("role")||(action.equals("invite")&&data!=null)))
             throw new Failure(0,"自建服务不支持权限变更。");
         return request("devices".equals(action)?"GET":"POST",action,token,
                 "devices".equals(action)?null:(data==null?"{}":data.toString()));
     }
-    // The account credential can only be used at the built-in service. Do not
+    // The account credential can only be used at its selected service. Do not
     // expose a method taking a URL, arbitrary method, or a caller-supplied path.
     JSONObject account(String route,String token,JSONObject data)throws Exception{
-        if(!DEFAULT.equals(origin))throw new Failure(0,"账号仅适用于旅行手记默认服务。");
+        if(!accountService)throw new Failure(0,"请先在「账号服务器」中确认这个地址。");
         if(!route.matches("join|auth/(register|login|reset|change|recovery|setup|logout|revoke|me|profile|invite|invites|cancel)|cloud/(list|create|bind|detach|restore|backup|read|delete)"))
             throw new IllegalArgumentException();
         boolean anonymous=route.equals("auth/register")||route.equals("auth/login")||route.equals("auth/reset");
@@ -108,7 +116,7 @@ final class SyncTransport {
     // Same host, HTTP method and path as registration. This call accepts no
     // form data, does not attach a session, and must never retry a signup.
     void checkRegistration()throws Exception{
-        JSONObject result=account("auth/register",null,new JSONObject().put("probe","connection"));
+        JSONObject result=request("POST","auth/register",null,new JSONObject().put("probe","connection").toString());
         if(!"tripbook".equals(result.optString("service"))||!"invite".equals(result.optString("registration")))
             throw new Failure(0,"注册服务返回异常，请切换网络后再试。");
     }

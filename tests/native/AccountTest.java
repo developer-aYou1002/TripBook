@@ -28,7 +28,11 @@ public final class AccountTest {
         }
     }
     private static void expect(String method,String path,String key,int status,String raw){
-        expectedPath=TripInvite.ORIGIN+"/v1/"+path;
+        expectAt(TripInvite.ORIGIN,method,path,key,status,raw);
+    }
+    private static void expectAt(String origin,String method,String path,String key,int status,String raw){
+        check(expectedPath==null);
+        expectedPath=origin+"/v1/"+path;
         expectedMethod=method;bearer=key==null?null:"Bearer "+key;expectedStatus=status;reply=raw;
     }
     private static final class Stub extends HttpsURLConnection {
@@ -252,6 +256,89 @@ public final class AccountTest {
         rejected(401,store::verifyLocal);
         check(!store.active()&&!store.available());
     }
+    private static void migrateService()throws Exception{
+        String host="https://private.example.invalid:4422",anotherPort=host.replace(":4422",":4423");
+        String user="Migrator",pass="only-a-test-password",newToken="b".repeat(43);
+        android.content.Context phone=new android.content.Context();
+        SyncLinks links=new SyncLinks();
+        AccountStore original=new AccountStore(phone,links);
+        JSONObject login=new JSONObject().put("account","same-account-id").put("username",user)
+            .put("token",AUTH).put("expires",System.currentTimeMillis()+60000);
+        expect("POST","auth/login",null,200,login.toString());
+        original.signIn(user,pass,"手机",null);
+        // Pre-3.6.2 credentials and links lack service and account labels.
+        phone.prefs.edit().remove("service").commit();
+        String priorSession=original.session();
+        JSONObject row=new JSONObject().put("origin",TripInvite.ORIGIN).put("session",priorSession)
+            .put("room","original-room").put("owner",false).put("role","viewer")
+            .put("base",INITIAL).put("revision",3).put("id","local-ID");
+        links.register(row);
+        String uid=row.getString("uid"),oldGrant="o".repeat(43);
+        links.reauthorize(uid,oldGrant);
+        SyncTransport probe=new SyncTransport(host);
+        expectAt(host,"GET","health",null,200,new JSONObject().put("service","tripbook").put("protocol",1).toString());
+        probe.health();
+        check(last.sent.size()==0);
+        expectAt(host,"POST","auth/register",null,403,"<html>PRIVATE</html>");
+        denied("注册请求被拒绝",probe::checkRegistration);
+        expectAt(host,"POST","auth/register",null,200,new JSONObject().put("service","tripbook").put("registration","invite").toString());
+        probe.checkRegistration();
+        check(sent().length()==1&&"connection".equals(sent().getString("probe")));
+        check(original.available()&&AccountStore.selected(phone).equals(TripInvite.ORIGIN));
+        rejected(0,()->probe.account("auth/me",AUTH,null));
+
+        original.select(host);
+        rejected(401,original::me);
+        AccountStore migrated=new AccountStore(phone,links);
+        check(!original.available()&&!migrated.active()&&migrated.origin.equals(host));
+        expectAt(host,"POST","auth/login",null,200,login.put("token",newToken).toString());
+        migrated.signIn(user,pass,"手机",null);
+        check(!migrated.approved()&&migrated.foreign(row)&&!priorSession.equals(migrated.session()));
+        rejected(401,()->migrated.reconnect(uid));
+        check(migrated.approve());
+        rejected(401,()->migrated.guard(row));
+        row.put("account","other-account");
+        rejected(401,()->migrated.reconnect(uid));
+        row.remove("account");
+        JSONObject grant=new JSONObject().put("token",DEVICE).put("room","wrong-room")
+            .put("owner",false).put("role","editor").put("revision",4);
+        expectAt(host,"POST","cloud/restore",newToken,200,grant.toString());
+        rejected(0,()->migrated.reconnect(uid));
+        grant.put("room","original-room").put("revision",2);
+        expectAt(host,"POST","cloud/restore",newToken,200,grant.toString());
+        rejected(0,()->migrated.reconnect(uid));
+        check(migrated.foreign(row)&&row.getString("session").equals(priorSession)&&!links.retired.contains(uid));
+        check(links.token(uid).equals(oldGrant));
+        expectAt(host,"POST","cloud/restore",newToken,200,grant.put("revision",4).toString());
+        migrated.reconnect(uid);
+        check(sent().length()==2&&sent().getString("room").equals("original-room")&&sent().has("device"));
+        check(!migrated.foreign(row)&&migrated.session().equals(row.getString("session")));
+        check(row.getString("base").equals(INITIAL)&&row.getLong("revision")==3&&row.getString("role").equals("viewer"));
+        check(!uid.equals(AccountStore.grant(row))&&links.retired.contains(uid));
+        String key=links.token(AccountStore.grant(row));
+        check(key.equals(DEVICE)&&!links.grants.containsValue(oldGrant));
+        expectAt(host,"GET","trip?since=3&role=viewer",DEVICE,204,"");
+        new SyncSession(row,key,new Travel(),migrated.transport(row)).sync();
+
+        migrated.select(anotherPort);
+        AccountStore alternate=new AccountStore(phone,links);
+        check(!alternate.active()&&!migrated.available());
+        alternate.select(TripInvite.ORIGIN);
+        AccountStore first=new AccountStore(phone,links);
+        check(first.available()&&first.session().equals(priorSession));
+        rejected(401,()->first.guard(row));
+        expect("GET","auth/me",AUTH,200,login.toString());
+        first.me();
+        first.select(host);
+        AccountStore second=new AccountStore(phone,links);
+        check(second.available()&&second.approved()&&second.session().equals(migrated.session()));
+        expectAt(host,"GET","auth/me",newToken,401,"{}");
+        rejected(401,second::me);
+        check(!links.grants.containsKey(AccountStore.grant(row)));
+        second.select(TripInvite.ORIGIN);
+        check(new AccountStore(phone,links).available()&&DeepSeekVault.slots.containsKey(priorSession));
+        check(expectedPath==null);
+    }
     public static void main(String[] args)throws Exception{
         URL.setURLStreamHandlerFactory(protocol->new URLStreamHandler(){
             protected URLConnection openConnection(URL url){return last=new Stub(url);}
@@ -287,6 +374,8 @@ public final class AccountTest {
         check(last.sent.toString().contains(DEVICE));
         permissions(api);
         check(requests==before+12&&expectedPath==null);
+        migrateService();
+        System.out.println("OK Android private service: anonymous probes, isolated sessions by origin/port, explicit room reauthorization, preserved merge base and return to old login");
         System.out.println("OK invitation-only accounts, offline and expired login, profile and invite management, reconnect preserving merge base, one-time recovery, legacy setup, host isolation, private restore, viewer changes, promotion/demotion, invitations");
     }
 }

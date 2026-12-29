@@ -43,7 +43,9 @@ final class SharingStrip extends LinearLayout {
         if(!isAttachedToWindow())return;
         int pass=++request;
         sync.submit(()->{
-            ShareTarget.Action mode=ShareTarget.action(target.match(sync.links.list()));
+            org.json.JSONObject link=target.match(sync.links.list());
+            ShareTarget.Action mode=link!=null&&(sync.account.foreign(link)||sync.account.unbound(link))?
+                ShareTarget.Action.MANAGE:ShareTarget.action(link);
             return mode==ShareTarget.Action.CREATE&&sync.links.pending().contains(target.id)?null:mode;
         },mode->{
             if(pass!=request||!isAttachedToWindow())return;

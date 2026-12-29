@@ -11,9 +11,13 @@ final class SyncLinks {
     String deviceName(){return "测试手机";}
     final Set<String> retired=new HashSet<>();
     void hold(String id,boolean revoked){retired.add(id);}
-    void retire(String id){retired.add(id);}
-    void reauthorize(String id,String token){if(!token.equals("d".repeat(43)))throw new AssertionError();retired.remove(id);}
-    String token(String id){return "d".repeat(43);}
+    final Map<String,String> grants=new HashMap<>();
+    void retire(String id){retired.add(id);grants.remove(id);}
+    void reauthorize(String id,String token){grants.put(id,token);retired.remove(id);}
+    String token(String id){
+        if(!grants.containsKey(id))throw new AssertionError("missing or retired grant");
+        return grants.get(id);
+    }
     void save(JSONObject row,boolean fresh)throws Exception{rows.put(row.getString("uid"),row);}
     JSONObject load(String id){return rows.get(id);}
     void register(JSONObject row)throws Exception{
