@@ -40,3 +40,9 @@ tests/island-saved.*
 .wrangler/
 .dev.vars
 .dev.vars.*
+
+# Private server profiles, local snapshots and recovery material
+*.tbk
+*.dpapi
+TripBook-Server/
+解锁码.txt

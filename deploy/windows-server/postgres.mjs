@@ -49,7 +49,10 @@ export async function openDatabase(root,config,seed,bin=clusterBin){
   const fresh=!!seed;
   const run=(cmd,args,ok=[0])=>{
     try {
-      execFileSync(join(bin,cmd+(windows?'.exe':'')),args,{windowsHide:true,timeout:95000,stdio:'pipe',
+      execFileSync(join(bin,cmd+(windows?'.exe':'')),args,{windowsHide:true,timeout:95000,
+        // On Windows pg_ctl starts a long-lived cmd.exe child. A captured pipe
+        // can remain open after pg_ctl exits. The server already logs to -l.
+        stdio:'ignore',
         cwd:bin,
         env:{...process.env,PATH:bin+(windows?';':':')+process.env.PATH,PGDATABASE:'postgres',PGHOST:'127.0.0.1',PGPASSWORD:'',PGOPTIONS:'',PGSERVICE:'',PGSSLMODE:'disable',LC_ALL:'C'}});
       return 0;
