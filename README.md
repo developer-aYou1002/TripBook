@@ -10,6 +10,14 @@
 <img src="docs/screenshots/v2.5.0/保护设置.png" width="30%" alt="返程保护">
 </p>
 
+## 3.6.2 试运行 · Windows 与樱花内网穿透
+
+[下载 Windows x64 检测包（39 MiB）](https://github.com/developer-aYou1002/TripBook/releases/download/v3.6.2-pre.1/TripBook-v3.6.2-pre.1-Windows-x64.zip) · [配置教程与故障排查](deploy/windows-probe/GUIDE.md) · [SHA-256](https://github.com/developer-aYou1002/TripBook/releases/download/v3.6.2-pre.1/TripBook-v3.6.2-pre.1-Windows-x64.zip.sha256) · [Windows 自动测试](https://github.com/developer-aYou1002/TripBook/actions/runs/52544347403)
+
+在 Windows 10 或 11 上完整解压，双击 `一键启动.cmd`，等电脑控制页显示「本机检测通过」。按教程配置一条樱花 TCP 隧道和 HTTPS 子域名，再从控制页生成手机测试码。安卓系统浏览器和 iPhone Safari 关闭 VPN 后，各测一次 Wi-Fi 和一次移动数据。四组通过后先复制汇总，再关闭测试隧道并双击 `停止检测.cmd`。
+
+本次预发布仅检测网络与接口，使用内存数据库和模拟行程。无需填写 TripBook 登录信息，未接入正式 Neon 数据库。请保留现有 Android 和 iPhone 网页版的服务器设置。
+
 ## 3.6.1 · 注册连接检查
 
 管理员注册码和普通注册邀请码都填在「注册邀请码」栏，**用户名可自选**。在「注册账号」点「检查注册连接」可以通过同一接口测试访问，无需提交表单，也不会消耗邀请码。若显示注册请求被拒绝（403），请在 Wi-Fi 和移动数据之间切换后重试。仅凭通用 403 无法判断邀请码状态。
