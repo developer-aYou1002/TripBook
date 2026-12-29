@@ -64,7 +64,7 @@ final class SyncManager {
     private void tell(String text){main.post(()->{if(active&&!closed)Toast.makeText(activity,text,Toast.LENGTH_SHORT).show();});}
     static String reason(Exception e){
         if(e instanceof SyncSession.Conflict)return "双方修改冲突，请点「立即同步」处理。";
-        if(e instanceof SyncTransport.Failure)return e.getMessage();
+        if(e instanceof SyncTransport.Failure||e instanceof CreatorFailure)return e.getMessage();
         if(e instanceof Deferred)return "请完成编辑并返回旅行库，再重新同步。";
         if(e instanceof SSLException)return "HTTPS 证书校验或握手失败，请检查证书是否匹配域名或 IP。";
         if(e instanceof java.security.GeneralSecurityException)return "本机设备密钥不可用，请重新授权。";
@@ -101,17 +101,44 @@ final class SyncManager {
             }
         };
     }
-    JSONObject connect(String addr,String device,String local,String credential)throws Exception{
+    static final class CreatorFailure extends Exception {
+        CreatorFailure(String hint){super(hint);}
+    }
+    // A null credential requests server-bound reuse. The saved key never enters an EditText.
+    JSONObject connect(String addr,String device,String local,String credential,boolean remember)throws Exception{
         for(JSONObject m:links.list())if(!local.isEmpty()&&local.equals(m.getString("id"))&&m.optBoolean("valid"))
             throw new SyncTransport.Failure(0,"这趟旅行已共享。");
         SyncTransport api=new SyncTransport(addr);
-        JSONObject state=SyncSession.link(api,device,local,credential,engine("",false));
+        boolean owner=!local.isEmpty(),reused=owner&&credential==null;
+        if(reused){
+            try{credential=links.creator(api.origin);}
+            catch(Exception unavailable){
+                throw new CreatorFailure("这台手机无法读取已保存的创建密钥，请重新填写或清除。");
+            }
+        }
+        JSONObject state;
+        try{state=SyncSession.link(api,device,local,credential,engine("",false));}
+        catch(SyncTransport.Failure failure){
+            if(reused&&failure.status==401)
+                throw new CreatorFailure("已记住的创建密钥未获授权，请更换密钥。已有共享不受影响。");
+            throw failure;
+        }
         String token=state.getString("token");
         try{links.register(state);}
         catch(Exception e){
             // Roll back only the just-created link or membership, never an existing room.
             try{api.manage(token,"leave",null);}catch(Exception ignored){}
             throw e;
+        }
+        links.rememberProfile(owner,api.origin,device);
+        if(owner&&!reused){
+            try{
+                if(remember)links.rememberCreator(api.origin,credential);
+                else links.forgetCreator(api.origin);
+            }catch(Exception failed){
+                // The server and local membership already exist. Never retry creation for a preference error.
+                state.put("profileWarning",true);
+            }
         }
         return state;
     }

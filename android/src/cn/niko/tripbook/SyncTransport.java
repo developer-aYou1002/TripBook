@@ -40,7 +40,9 @@ final class SyncTransport {
             throw new Failure(0,"未找到兼容的 TripBook 同步服务。");
     }
     // Explicit opt-in probe only. No room, token or invitation ever goes to the web root.
-    String webAddress() throws Exception {
+    String webAddress() throws Exception {webManifest();return origin+"/";}
+    boolean supportsInvites() throws Exception {return webManifest().optInt("tripbook_invites")==1;}
+    private JSONObject webManifest() throws Exception {
         JSONObject info;
         try {
             info=request("GET","manifest.webmanifest",null,null);
@@ -51,7 +53,7 @@ final class SyncTransport {
             throw failure;
         }
         if(info==null||info.optInt("tripbook_protocol")!=1)throw noWeb();
-        return origin+"/";
+        return info;
     }
     private static Failure noWeb(){
         return new Failure(0,"此地址尚未提供兼容的网页版。请在同一域名部署 TripBook 网页版，原安卓同步仍可用。");

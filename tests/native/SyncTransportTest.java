@@ -15,7 +15,23 @@ public class SyncTransportTest {
         try{op.run();throw new AssertionError("accepted invalid request");}
         catch(SyncTransport.Failure e){check(e.status==code);}
     }
+    private static void creatorBinding()throws Exception{
+        String key="x".repeat(256),host="https://trip.example";
+        String stored=SyncCreator.pack(host,key);
+        check(stored.matches("[A-Za-z0-9_~.+/=-]{12,512}"));
+        check(SyncCreator.unpack("HTTPS://TRIP.example:443/",stored).equals(key));
+        for(String other:new String[]{host+":8443",host+".example","https://guest.example"}){
+            try{SyncCreator.unpack(other,stored);throw new AssertionError("cross-origin creator reuse");}
+            catch(java.security.GeneralSecurityException ok){}
+        }
+        for(String invalid:new String[]{key,"",stored.substring(0,55),stored+"!"}){
+            try{SyncCreator.unpack(host,invalid);throw new AssertionError("invalid saved creator");}
+            catch(java.security.GeneralSecurityException ok){}
+        }
+        reject(0,()->SyncCreator.unpack(host+"?key=test",stored));
+    }
     public static void main(String[] args)throws Exception{
+        creatorBinding();
         check(SyncTransport.origin(" 127.0.0.1:443/ ").equals("https://127.0.0.1"));
         check(SyncTransport.origin("HTTPS://TRIP.example:8443").equals("https://trip.example:8443"));
         for(String s:new String[]{"http://localhost","https://x@host","host/a","a?b","host#x","x:0","a:70000","file:///foo","x:","x\\@y",""})
@@ -41,6 +57,7 @@ public class SyncTransportTest {
                     case 2: status=302;e.getResponseHeaders().add("Location","https://"+origin+"/v1/health");break;
                     case 3: response="<html />";break;
                     case 4: response="{\"tripbook_protocol\":2}";break;
+                    case 5: response="{\"tripbook_protocol\":1,\"tripbook_invites\":1}";break;
                     default: response="{\"tripbook_protocol\":1}";
                 }
             }else if(route.equals("/v1/health"))response="{\"service\":\"tripbook\",\"protocol\":1}";
@@ -72,10 +89,13 @@ public class SyncTransportTest {
             manifestStatus.set(2);reject(302,t::webAddress);
             manifestStatus.set(3);reject(0,t::webAddress);
             manifestStatus.set(4);reject(0,t::webAddress);
-            check(hits.get()==11);
+            manifestStatus.set(0);check(!t.supportsInvites());
+            manifestStatus.set(5);check(t.supportsInvites());
+            manifestStatus.set(2);reject(302,t::supportsInvites);
+            check(hits.get()==14);
             try{new SyncTransport("localhost:"+s.getAddress().getPort()).health();throw new AssertionError("hostname mismatch");}
             catch(SSLHandshakeException ok){}
-            System.out.println("Native transport: HTTPS IP, cert name, redirect, errors, request limits, same-origin iPhone invite probe OK");
+            System.out.println("Native transport: HTTPS IP, cert name, redirect, errors, request limits, bound creator keys, same-origin web invite and legacy compatibility OK");
         }finally{s.stop(0);}
     }
 }

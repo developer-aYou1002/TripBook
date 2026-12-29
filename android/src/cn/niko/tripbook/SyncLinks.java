@@ -1,6 +1,7 @@
 package cn.niko.tripbook;
 
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
 import org.json.JSONObject;
@@ -15,6 +16,54 @@ final class SyncLinks {
     SyncLinks(Context ctx,TravelStore store){this.store=store;this.context=ctx.getApplicationContext();}
     private SQLiteDatabase db(){return store.getWritableDatabase();}
     private DeepSeekVault vault(String uid){return new DeepSeekVault(context,uid);}
+    // Only profile metadata is in this index. Each server has a private vault separate from device tokens.
+    private SharedPreferences profiles(){
+        return context.getSharedPreferences("sync.profiles",Context.MODE_PRIVATE);
+    }
+    String deviceName(){return profiles().getString("device","我的手机");}
+    String address(boolean owner){
+        String saved=profiles().getString(owner?"owner":"guest",TripInvite.ORIGIN);
+        try{return SyncTransport.origin(saved);}catch(SyncTransport.Failure invalid){return TripInvite.ORIGIN;}
+    }
+    void rememberProfile(boolean owner,String origin,String device){
+        profiles().edit().putString(owner?"owner":"guest",origin).putString("device",device).apply();
+    }
+    private static final String SLOT="creator.";
+    Set<String> creators(){
+        Set<String> known=new TreeSet<>();
+        for(String k:profiles().getAll().keySet())if(k.startsWith(SLOT))known.add(k.substring(SLOT.length()));
+        return known;
+    }
+    boolean hasCreator(String origin){return profiles().contains(SLOT+origin);}
+    String creator(String origin)throws Exception{
+        String host=SyncTransport.origin(origin);
+        String id=profiles().getString(SLOT+host,"");
+        return SyncCreator.unpack(host,vault(id).read());
+    }
+    void rememberCreator(String origin,String key)throws Exception{
+        String host=SyncTransport.origin(origin);
+        String entry=SLOT+host;
+        String previous=profiles().getString(entry,null);
+        String uid=UUID.randomUUID().toString();
+        // Do not replace a working credential until the new key was accepted and encrypted.
+        try{
+            vault(uid).put(SyncCreator.pack(host,key));
+            if(!profiles().edit().putString(entry,uid).commit())throw new java.io.IOException();
+        }catch(Exception failure){
+            profiles().edit().putString(entry,previous).apply();
+            vault(uid).erase();
+            throw failure;
+        }
+        if(previous!=null)vault(previous).erase();
+    }
+    void forgetCreator(String origin)throws Exception{
+        String slot=SLOT+SyncTransport.origin(origin);
+        String id=profiles().getString(slot,null);
+        if(id!=null){
+            vault(id).erase();
+            if(!profiles().edit().remove(slot).commit())throw new java.io.IOException();
+        }
+    }
     void register(JSONObject data)throws Exception{
         String uid=UUID.randomUUID().toString();
         String token=data.getString("token");
