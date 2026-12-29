@@ -1,6 +1,6 @@
 # TripBook Web 与 Neon 部署
 
-[双端使用步骤](../docs/V3.2同行邀请.md) · [后端、数据库与限流](../neon/README.md) · [Neon Functions](https://neon.com/docs/compute/functions/get-started)
+[双端使用步骤](../docs/V3.3扫一扫.md) · [后端、数据库与限流](../neon/README.md) · [Neon Functions](https://neon.com/docs/compute/functions/get-started)
 
 一套 HTTPS 入口同时提供应用与 /v1/ 接口。公开页面只带内置示例，不含私人旅行、部署地址、数据库凭据或共享密钥。安卓与 PWA 共用协议 1、排程引擎、南澳校验和冲突合并规则。Android 继续使用本机 SQLite。网页按来源使用 IndexedDB，公开文件由 Service Worker 缓存，接口禁用缓存。
 
@@ -56,3 +56,9 @@ GET /join 和 /join/ 与首页返回相同的公开应用。在 manifest 中用 
 创建密钥与授权保存在两个独立的 IndexedDB 库里。Web Crypto 生成不可导出的 AES-GCM 密钥，密文绑定站点来源。同源脚本有能力使用这些权限，务必控制站点部署权限，保留内容安全策略，避免引入第三方脚本。清除创建密钥无需删除整个网站数据。
 
 /.well-known/assetlinks.json 提供签名关联。自建站点可保持普通网页邀请功能。如需由自有 App 接管邀请链接，请将这个文件替换为自有包名和签名证书指纹，并相应更新 Android 端的主机名与默认服务地址。[域名验证配置](https://developer.android.com/training/app-links/configure-assetlinks)
+
+## 3.3 详情共享与扫码
+
+从总览发起共享或邀请，按本地旅行 ID 绑定。扫描只在用户打开「扫一扫」后请求相机权限。使用 HTTPS 或回环地址，允许本站使用相机。相机不可用时仍可选择邀请截图或粘贴链接。画面和选中的图片由本地 [jsQR 1.4.0](https://github.com/cozmo/jsQR) 解码，授权保留在 pwa/jsqr.js 中。构建会将解码器打进公开资源，无需外部 CDN。
+
+安装 Playwright 与浏览器后，先执行 `node pwa/build.mjs`，再运行 `node tests/pwa-scan.cjs` 和 `node tests/pwa-scan.cjs --chromium`。预览使用隔离测试库，确认前不会提交加入请求。

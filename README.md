@@ -2,13 +2,21 @@
 
 一款本地优先的旅行规划应用，支持 Android 原生版和 iPhone 主屏幕网页版。Android 版支持多趟旅行、每日行程编排、费用记录、AA 分摊、返程时间保护和文件夹备份。内置汕头与南澳岛两套旅行方案。Android 配置自己的 DeepSeek 和高德 Web 服务密钥后，可以让助手查询天气、对比路线并提出日程调整。修改前需确认。
 
-**[下载 Android v3.2.0](https://github.com/developer-aYou1002/TripBook/releases/download/v3.2.0/TripBook-v3.2.0.apk)** · [扫码与链接邀请](docs/V3.2同行邀请.md) · [Linux 服务器安装包](https://github.com/developer-aYou1002/TripBook/releases/tag/v3.2.0) · [智能规划](docs/V2.5智能规划.md) · [换机与备份](docs/V2.4使用指南.md) · [构建说明](docs/构建与维护.md)
+**[下载 Android v3.3.0](https://github.com/developer-aYou1002/TripBook/releases/download/v3.3.0/TripBook-v3.3.0.apk)** · [详情共享与扫一扫](docs/V3.3扫一扫.md) · [Linux 服务器安装包](https://github.com/developer-aYou1002/TripBook/releases/tag/v3.3.0) · [智能规划](docs/V2.5智能规划.md) · [换机与备份](docs/V2.4使用指南.md) · [构建说明](docs/构建与维护.md)
 
 <p>
 <img src="docs/screenshots/v2.4.0/出行工具.png" width="30%" alt="旅行总览">
 <img src="docs/screenshots/v2.5.0/智能规划.png" width="30%" alt="智能规划">
 <img src="docs/screenshots/v2.5.0/保护设置.png" width="30%" alt="返程保护">
 </p>
+
+## 3.3 · 在旅行总览邀请同行人
+
+- **发起人**打开一趟旅行，在「总览」点「发起共享」。已有共享时，直接点「邀请同行人」给对方扫码。普通旅行和南澳双方案都支持。
+- **同行人**在旅行库顶部点「扫一扫」，对准二维码或选择邀请截图。确认后加入，已有旅行保留。也可以粘贴完整链接。
+- **管理共享**可从旅行总览进入。「我的 → 同行同步」仍可集中管理所有共享和创建密钥。
+
+[扫码、相册和权限说明](docs/V3.3扫一扫.md)
 
 ## 3.2 · 一次配置，扫码同行
 
@@ -75,6 +83,7 @@ bash tests/run.sh
 
 | 标签 | 主要内容 |
 | --- | --- |
+| [v3.3.0](https://github.com/developer-aYou1002/TripBook/tree/v3.3.0) | 旅行总览直接共享与邀请，旅行库扫一扫、相册识别及确认加入 |
 | [v3.2.0](https://github.com/developer-aYou1002/TripBook/tree/v3.2.0) | 预设服务、加密记住创建密钥、二维码、邀请链接与 App Links |
 | [v3.1.0](https://github.com/developer-aYou1002/TripBook/tree/v3.1.0) | iPhone PWA、Neon Functions + PostgreSQL、跨端邀请与离线账本 |
 | [v3.0.0](https://github.com/developer-aYou1002/TripBook/tree/v3.0.0) | 私人服务器、同行邀请、离线合并、冲突处理与设备管理 |
