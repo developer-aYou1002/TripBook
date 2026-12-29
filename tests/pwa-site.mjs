@@ -47,6 +47,21 @@ test('generated Neon entry serves the exact offline shell and only public assets
   assert.equal((await (await get('/manifest.webmanifest')).json()).tripbook_protocol,1);
   assert.ok((await (await get('/sw.js')).text()).includes('tripbook-shell-'+manifest.build));
   assert.ok(read('index.html').equals(Buffer.from(await (await get('/')).arrayBuffer())));
+  assert.equal((await (await get('/manifest.webmanifest')).json()).tripbook_invites,1);
+  for (const join of ['/join','/join/']){
+    const page=await get(join);
+    verifyHeaders(page);
+    assert.ok(read('index.html').equals(Buffer.from(await page.arrayBuffer())));
+  }
+  const proof=await get('/.well-known/assetlinks.json');
+  assert.equal(proof.status,200);
+  assert.equal(proof.headers.get('content-type'),'application/json');
+  const [entry]=await proof.json();
+  assert.equal(entry.target.package_name,'cn.niko.tripbook');
+  assert.deepEqual(entry.relation,['delegate_permission/common.handle_all_urls']);
+  assert.match(entry.target.sha256_cert_fingerprints[0],/^([A-F0-9]{2}:){31}[A-F0-9]{2}$/);
+  assert.equal((await get('/.well-known/assetlinks.json',{method:'POST'})).status,405);
+  assert.equal((await get('/join-other')).status,404);
   const nanao = await get('/nanao.html?id=example&plan=1');
   assert.ok(read('nanao.html').equals(Buffer.from(await nanao.arrayBuffer())));
   for (const path of ['/.env','/schema.sql','/index.ts','/neon/build/entry.ts','/icon.svg',

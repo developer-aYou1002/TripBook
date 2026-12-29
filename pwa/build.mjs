@@ -38,7 +38,7 @@ for(const name of ['index.html','nanao.html']){
    html=patch(html,"const exit=()=>location.replace('index.html')","const exit=()=>webVisit('index.html')");
    html=patch(html,'整库自动备份请在「我的」中设置。','整库导出请返回旅行库，进入「我的」。');
  }
- const extra=(minimal?'':read('pwa/sync.js'))+'\n'+read('pwa/app.js');
+ const extra=(minimal?'':read('pwa/qr.js')+'\n'+read('pwa/sync.js'))+'\n'+read('pwa/app.js');
  html=appendScript(html,extra);
  const hashes=[hash(boot)];
  html=html.replace(/<script( id="[^"]+")?>([\s\S]*?)<\/script>/g,(_,id,code)=>{

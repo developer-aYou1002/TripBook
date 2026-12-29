@@ -68,7 +68,16 @@ html.ts-active,html.ts-active body{overflow:hidden}
 #tb-sync input:focus,#tb-sync select:focus{outline:2px solid #409080}
 #tb-sync .ts-ticket{border:1px dashed #74a597;background:white;text-align:center;justify-items:center}
 #tb-sync code{font:600 14px/1.6 ui-monospace,monospace;color:#0f625e;-webkit-user-select:text;user-select:text;overflow-wrap:anywhere}
-#tb-sync .ts-ticket code{font-size:clamp(15px,4.5vw,21px)}
+#tb-sync .ts-ticket code{font-size:clamp(15px,4.5vw,21px);min-width:0;max-width:100%}
+#tb-sync .ts-ticket svg{display:block;width:min(212px,100%,31dvh);height:auto;aspect-ratio:1;max-width:100%;background:white}
+#tb-sync .ts-transfer{display:grid;gap:8px;padding:15px 16px;border-radius:17px;background:#e0efe8}
+#tb-sync .ts-transfer button{background:white}
+#tb-sync .ts-manual{display:block;padding-top:8px;word-break:break-all}
+#tb-sync .ts-main>code,#tb-sync .ts-strip>*{min-width:0;max-width:100%;overflow-wrap:anywhere}
+#tb-sync .ts-strip>button.ts-plain{flex-shrink:0}
+#tb-sync .ts-status:not([hidden]){overflow-wrap:anywhere}
+#tb-sync .ts-main>.ts-buttons button{flex:1 1 auto}
+#tb-sync .ts-card>label,#tb-sync .ts-card>label input{min-width:0}
 @media(min-width:670px){#tb-sync{align-items:center}#tb-sync .ts-sheet{border-radius:26px}}
 @media(prefers-reduced-motion:no-preference){
   #tb-sync .ts-sheet{animation:ts-rise .2s cubic-bezier(.15,.75,.2,1)}

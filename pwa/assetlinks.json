@@ -1,0 +1,14 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "cn.niko.tripbook",
+      "sha256_cert_fingerprints": [
+        "C5:86:56:76:A3:F3:37:DC:67:D6:DA:79:2A:BC:09:F7:4A:BE:35:80:0E:82:A8:D3:FE:B2:9C:11:A4:4E:BD:90"
+      ]
+    }
+  }
+]

@@ -1,5 +1,6 @@
 // The production Function and the localhost preview use the same routing table.
 // No file paths, query values, cookies or request headers enter this public map.
+import appLinks from './assetlinks.json' with {type:'json'};
 import { gunzipSync } from 'node:zlib';
 
 export const types = Object.freeze({
@@ -30,7 +31,16 @@ export function createSite(api, {build, assets}) {
     async fetch(request) {
       const {pathname} = new URL(request.url);
       if (pathname.startsWith('/v1/')) return api.fetch(request);
-      const file = files.get(pathname === '/' ? '/index.html' : pathname);
+      // Public package and certificate fingerprint. Android looks this up at
+      // the origin root even though only /join is claimed by our manifest.
+      if(pathname==='/.well-known/assetlinks.json'){
+        if(!['GET','HEAD'].includes(request.method))return new Response(null,{status:405,headers:{Allow:'GET, HEAD'}});
+        return new Response(request.method==='HEAD'?null:JSON.stringify(appLinks),{headers:{
+          'Content-Type':'application/json', 'Cache-Control':'public, max-age=3600',
+          'X-Content-Type-Options':'nosniff', 'Referrer-Policy':'no-referrer'
+        }});
+      }
+      const file = files.get(['/','/join','/join/'].includes(pathname) ? '/index.html' : pathname);
       if (!file) return new Response(null, {status:404, headers:{'Cache-Control':'no-store'}});
       if (request.method !== 'GET' && request.method !== 'HEAD') {
         return new Response(null, {status:405, headers:{Allow:'GET, HEAD','Cache-Control':'no-store'}});

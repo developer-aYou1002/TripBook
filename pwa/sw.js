@@ -17,7 +17,7 @@ self.addEventListener('activate',event=>event.waitUntil((async()=>{
 self.addEventListener('fetch',event=>{
  const request=event.request,url=new URL(request.url);
  if(request.method!=='GET'||url.origin!==location.origin)return;
- const path=url.pathname==='/'?'/index.html':url.pathname;
+ const path=['/','/join','/join/'].includes(url.pathname)?'/index.html':url.pathname;
  if(!files.includes(path))return;
  event.respondWith((async()=> (await (await caches.open(VERSION)).match(path))||fetch(request))());
 });

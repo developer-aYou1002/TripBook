@@ -8,8 +8,61 @@
  const active=()=>sea?IslandHost.record?.id:current?.id;
  const ensure=(ok,why='服务返回的数据不符合协议，未替换行程。')=>{if(!ok)throw Error(why)};
  const flush=()=>window.PWAStore?.flush();
+ const inviteBase=location.origin+'/join#t=';
+ const isInvite=value=>typeof value==='string'&&/^[\w-]{22}$/.test(value);
+ function parseInvite(value){
+   const raw=value.trim();
+   const base=raw.startsWith(location.origin+'/join/#t=')?location.origin+'/join/#t=':inviteBase;
+   const code=raw.startsWith(base)?raw.slice(base.length):raw;
+   ensure(isInvite(code),'请粘贴本站完整邀请链接或 22 位邀请码。其他站点的邀请请到原站打开。');
+   return code;
+ }
+ // Device settings never enter the library, exported files or service worker
+ // cache. Keep the non-extractable key and authenticated ciphertext together in
+ // one atomic IDB write. Do not fall back to plaintext on unsupported browsers.
+ async function vault(mode,work){
+   const db=await new Promise((ok,no)=>{
+     const r=indexedDB.open('tripbook-creator-v1',1);
+     r.onupgradeneeded=()=>r.result.createObjectStore('private');
+     r.onsuccess=()=>ok(r.result);
+     r.onerror=()=>no(r.error);
+   });
+   try{
+     return await new Promise((ok,no)=>{
+       const tx=db.transaction('private',mode);
+       tx.onabort=()=>no(Error('无法更新本机设置，请检查存储空间。'));
+       const req=work(tx.objectStore('private'));
+       tx.oncomplete=()=>ok(req?.result);
+     });
+   }finally{db.close()}
+ }
+ const localSetting=key=>vault('readonly',s=>s.get(key));
+ // Bind the ciphertext to this service origin, even if the record is copied.
+ const cipher=iv=>({name:'AES-GCM',iv,additionalData:new TextEncoder().encode(location.origin)});
+ async function remember(device,secret){
+   let record;
+   if(secret){
+     const key=await crypto.subtle.generateKey({name:'AES-GCM',length:256},false,['encrypt','decrypt']);
+     const iv=crypto.getRandomValues(new Uint8Array(12));
+     const bytes=new TextEncoder().encode(secret);
+     try{record={key,iv,box:await crypto.subtle.encrypt(cipher(iv),key,bytes)}}
+     finally{bytes.fill(0)}
+   }
+   await vault('readwrite',s=>{
+     if(record)s.put(record,'creator');
+     return s.put(device,'device');
+   });
+ }
+ async function savedSecret(){
+   try{
+     const {key,iv,box}=await localSetting('creator');
+     ensure(!key.extractable&&key.algorithm.name==='AES-GCM');
+     const bytes=new Uint8Array(await crypto.subtle.decrypt(cipher(iv),key,box));
+     try{return new TextDecoder().decode(bytes)}finally{bytes.fill(0)}
+   }catch{throw Error('无法读取本机创建密钥，请选择「更换密钥」后重试。')}
+ }
  let links=new Map(), issues=new Map(), panel=null, busy=false, lastFocus, inactive=[];
- let generation=0, persist;
+ let generation=0, persist, pendingInvite='';
  function sessionStore(){
    if(!persist)persist=new Promise((resolve,reject)=>{
      const r=indexedDB.open('tripbook-sync-v1',1);
@@ -219,7 +272,7 @@
    if(!panel)return;
    const note=panel.querySelector('[role="status"]');
    note.textContent=value;note.hidden=!value;note.classList.toggle('ts-error',bad);
-   if(bad)panel.querySelector('.ts-sheet').scrollTop=0;
+   if(value)panel.querySelector('.ts-sheet').scrollTop=0;
  }
  function layout(label,back){
    panel.replaceChildren();
@@ -241,8 +294,9 @@
    document.documentElement.classList.remove('ts-active');
    inactive.forEach(el=>el.inert=false);inactive=[];
    lastFocus?.focus({preventScroll:true});
+   queueMicrotask(showPendingInvite);
  }
- function open(){
+ function open(invitation=''){
    if(stop())return;
    lastFocus=document.activeElement;
    inactive=[...document.body.children].filter(el=>!el.inert&&el.matches('div,main,header,section,footer,nav,button,aside'));
@@ -255,14 +309,18 @@
    layout('同行同步',false);
    // Wait until an existing automatic request settles before reading links.
    if(busy){announce('正在完成同步…');return}
-   run(async()=>{await refresh();await home()});
+   run(async()=>{
+     await refresh();
+     if(invitation)await form(false,invitation);
+     else await home();
+   });
  }
  async function run(job){
    if(busy)return;
    busy=true;panel?.setAttribute('aria-busy','true');
    try{await job()}
    catch(e){announce(e.message||'操作未完成，请稍后重试。',true)}
-   finally{busy=false;panel?.removeAttribute('aria-busy');changed()}
+   finally{busy=false;panel?.removeAttribute('aria-busy');changed();showPendingInvite()}
  }
  const formatTime=value=>new Date(value).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'});
  async function home(notice=''){
@@ -296,12 +354,30 @@
      button(row,'管理共享',()=>settings(m));
    }
    if(sea&&empty)hint(main,'需要加入其他旅行？请返回旅行库，选择「同行同步」。');
-   button(main,'测试连接',async()=>{announce('正在连接…');await health();announce('已连接 TripBook 服务 · 协议 1')},'plain');
+   const tools=group(main);
+   button(tools,'测试连接',async()=>{announce('正在连接…');await health();announce('已连接 TripBook 服务 · 协议 1')},'plain');
+   if(await localSetting('creator').catch(()=>null)){
+     button(tools,'忘记创建密钥',()=>confirm('忘记创建密钥',
+       '仅删除这个浏览器或主屏幕应用里保存的创建密钥。现有共享和设备权限保持不变。',async()=>{
+         await vault('readwrite',s=>s.delete('creator'));await home('已从本机移除创建密钥。');
+       },'确认忘记'),'plain');
+   }
    hint(main,'仅连接此站点。清除网站数据会丢失设备授权，请先备份旅行。');
    announce(notice);
  }
- function form(owner){
-   const main=layout(owner?'发起共享':'凭码加入',true),card=node('div',main,undefined,'card');
+ async function copy(value,notice='已复制，请私下发给旅伴。'){
+   try{await navigator.clipboard.writeText(value);announce(notice)}
+   catch{
+     const target=panel.querySelector('[role="status"]');
+     announce('浏览器未允许复制，请长按下方内容手动复制。',true);
+     node('code',target,value,'manual');
+   }
+ }
+ async function form(owner,invitation=''){
+   const saved=owner&&!!await localSetting('creator').catch(()=>null);
+   const name=await localSetting('device').catch(()=>null);
+   const main=layout(owner?'发起共享':invitation?'收到同行邀请':'凭码加入',true);
+   const card=node('div',main,undefined,'card');
    let choice;
    if(owner){
      const trips=books().filter(t=>!links.has(t.id));
@@ -320,16 +396,55 @@
      return field;
    };
    const device=input('设备名称','例如 小林的 iPhone','text',64);
-   device.value='我的 iPhone';
-   const secret=input(owner?'创建密钥':'一次性邀请码',owner?'由服务管理员提供':'22 位字母、数字或符号',owner?'password':'text',256);
-   hint(card,owner?'确认后将这趟旅行的所有方案、清单、称呼及账单发布至当前站点。创建密钥仅本次使用。':'邀请码 15 分钟内有效。加入后可互相编辑，在本机新增一趟旅行，保留已有同名行程。');
+   device.value=name||'我的 iPhone';
+   let secret;
+   if(owner){
+     const prompt=()=>{
+       secret=input(saved?'新的创建密钥':'创建密钥','由服务管理员提供','password',256);
+       hint(card,'共享成功后在本机加密保存，之后可直接发起。请使用自己的设备。');
+     };
+     if(saved){
+       const row=node('div',card,undefined,'strip');
+       node('small',row,'已保存创建密钥');
+       button(row,'更换密钥',()=>{row.remove();prompt();secret.focus()},'plain');
+     }else prompt();
+     hint(card,'确认后向本站共享这趟旅行的所有方案、清单、称呼及账单。');
+   }else{
+     node('small',card,'将加入 '+location.host+' 的共享旅行');
+     secret=input('邀请链接或一次性邀请码','粘贴本站链接或 22 位邀请码','text',512);
+     secret.value=invitation;
+     secret.addEventListener('input',()=>{
+       if(secret.value.length>22){
+         try{secret.value=parseInvite(secret.value)}catch{/* Validate on submit. */}
+       }
+     });
+     if(!invitation)button(card,'粘贴邀请',async()=>{
+       let value;
+       try{value=await navigator.clipboard.readText()}
+       catch{secret.focus();throw Error('请长按输入框，选择「粘贴」。')}
+       secret.value=parseInvite(value);
+       announce('已填入邀请，请确认是否加入。');
+     });
+     hint(card,'仅接受可信旅伴的邀请。确认后双方可共同编辑行程和账本，本机原有旅行不变。');
+     if(invitation&&!navigator.standalone&&!matchMedia('(display-mode: standalone)').matches){
+       const transfer=node('aside',main,undefined,'transfer');
+       node('strong',transfer,'想从 iPhone 主屏幕使用？');
+       hint(transfer,'Safari 和主屏幕应用可能不共享数据。请先复制邀请，添加到主屏幕后，从图标打开「同行同步 → 凭码加入 → 粘贴邀请」。');
+       button(transfer,'复制邀请到主屏幕版',()=>copy(inviteBase+parseInvite(secret.value),'邀请已复制。请回到主屏幕版粘贴，避免在这里用掉邀请码。'));
+     }
+   }
    button(main,owner?'确认并共享':'加入旅行',async()=>{
      announce(owner?'正在创建共享…':'正在加入旅行…');
-     const m=await connect(choice?.value||'',device.value.trim(),secret.value.trim());
-     secret.value='';
-     if(owner)settings(m,'共享已创建，可生成邀请码。');
-     else await home('已加入「'+m.title+'」，请从旅行库打开。');
+     const code=owner?(secret?secret.value.trim():await savedSecret()):parseInvite(secret.value);
+     const m=await connect(choice?.value||'',device.value.trim(),code);
+     if(secret)secret.value='';
+     let warning='';
+     try{await remember(m.device,owner&&secret?code:null)}
+     catch{warning=' 当前浏览器未能记住设置，下次可能需重新输入。'}
+     if(owner)settings(m,'共享已创建，可生成邀请码。'+warning);
+     else await home('已加入「'+m.title+'」，请从旅行库打开。'+warning);
    },'primary');
+   if(invitation)hint(main,'本次邀请限用一次。若在这里加入，请继续使用本浏览器。');
  }
  function confirm(title,text,job,action=title){
    const main=layout(title,true);
@@ -378,21 +493,32 @@
  }
  async function invite(m){
    const result=await api('invite',m.token,{});
-   ensure(/^[\w-]{22}$/.test(result?.invite));
+   ensure(isInvite(result?.invite));
+   const link=inviteBase+result.invite;
    const main=layout('邀请旅伴',true);
    node('h2',main,m.title);
    const ticket=node('div',main,undefined,'ticket');
+   if(typeof window.tripInviteQr==='function'){
+     try{
+       const qr=window.tripInviteQr(link);
+       qr.setAttribute('aria-label','扫码打开一次性邀请');qr.setAttribute('role','img');
+       ticket.append(qr);
+     }catch{/* Links and single-use codes still work on unusually long hosts. */}
+   }
    node('small',ticket,'一次性邀请码');
    node('code',ticket,result.invite);
    hint(ticket,'15 分钟内有效，使用或重新生成后失效。');
-   const copy=async value=>{
-     try{await navigator.clipboard.writeText(value);announce('已复制，请私下发给旅伴。')}
-     catch{throw Error('浏览器不允许复制，请长按文字手动复制。')}
-   };
+   const share=group(main);
+   button(share,'复制邀请链接',()=>copy(link),'primary');
+   if(navigator.share)button(share,'分享邀请',async()=>{
+     try{await navigator.share({title:'旅行手记 · 同行邀请',url:link})}
+     catch(e){if(e.name!=='AbortError')throw Error('无法分享，请改用复制邀请链接。')}
+   });
+   hint(main,'链接、二维码和邀请码均可授权加入，能查看并编辑行程和账本。请仅私下发给一名旅伴。');
    const row=group(main);
-   button(row,'复制邀请码',()=>copy(result.invite),'primary');
+   button(row,'复制邀请码',()=>copy(result.invite));
    button(row,'复制地址',()=>copy(location.origin));
-   hint(main,'旅伴在安卓端填写下方地址，或用 Safari 打开后先添加到主屏幕，再从桌面打开并选择「凭码加入」。');
+   hint(main,'也可分开发送站点地址和邀请码。旅伴在相同站点选择「凭码加入」。');
    node('code',main,location.origin);
  }
  function conflictView(m,c){
@@ -421,11 +547,24 @@
    }catch{/* the manual panel reports local storage failures */}
    finally{
      busy=false;changed();
-     if(panel)await home();
+     if(panel)await home();else showPendingInvite();
    }
  }
- window.TripSync=Object.freeze({open,status,forget,reset:()=>forget()});
- refresh().then(changed,()=>{});
+ window.TripSync=Object.freeze({open:()=>open(),status,forget,reset:()=>forget()});
+ // Wait for the library's initial render. Never redeem an invitation simply
+ // because a link was opened by a person, a preview or a QR reader.
+ function showPendingInvite(){
+   if(!pendingInvite||busy||panel||document.querySelector('dialog[open]'))return;
+   const code=pendingInvite;pendingInvite='';open(code);
+ }
+ function receiveInvite(){
+   if(sea||window.libraryError)return;
+   const code=window.consumeTripInvite?.();
+   if(isInvite(code)){pendingInvite=code;showPendingInvite()}
+ }
+ window.addEventListener('tripinvite',receiveInvite);
+ document.addEventListener('close',()=>queueMicrotask(showPendingInvite),true);
+ queueMicrotask(()=>{receiveInvite();if(!panel)refresh().then(changed,()=>{})});
  window.addEventListener('online',()=>{changed();poll()});
  window.addEventListener('offline',changed);
  document.addEventListener('visibilitychange',()=>{if(!document.hidden)poll()});

@@ -3,7 +3,7 @@
   "id":"/", "scope":"/", "start_url":"/", "display":"standalone",
   "theme_color":"#f7f8f3", "background_color":"#f7f8f3",
   "description":"保存行程、记账，与同行人共享一趟旅行",
-  "tripbook_protocol":1,
+  "tripbook_protocol":1, "tripbook_invites":1,
   "icons":[
     {"src":"/icon-192.png","sizes":"192x192","type":"image/png"},
     {"src":"/icon-512.png","sizes":"512x512","type":"image/png","purpose":"any maskable"}

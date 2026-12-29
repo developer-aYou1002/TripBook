@@ -29,6 +29,7 @@ const pages=new Map(['index.html','nanao.html'].map(file=>{
 async function test(){
  let server,proc,browser,pool;
  const errors=[];
+ let joinRequests=0;
  try{
    let port,api;
    if(neon){
@@ -46,6 +47,8 @@ async function test(){
    }
    server=http.createServer(async(req,res)=>{
      const u=new URL(req.url,'http://127.0.0.1');
+     if(u.pathname==='/v1/join')joinRequests++;
+     if(u.pathname==='/join'||u.pathname==='/join/')u.pathname='/index.html';
      if(built&&!u.pathname.startsWith('/v1/'))res.setHeader('X-TripBook-Build',release);
      if(u.pathname.startsWith('/v1/')){
        if(api){
@@ -83,22 +86,95 @@ async function test(){
    };
    const create=async()=>{
      const p=await browser.newPage({viewport:{width:375,height:805},isMobile:true});
+     // Local stubs prevent tests from ever writing the real system clipboard
+     // or launching a native Share sheet.
+     await p.addInitScript(()=>{
+       Object.defineProperty(navigator,'clipboard',{value:{
+         writeText:async value=>{window.testClipboard=value},
+         readText:async()=>window.testClipboard||''
+       }});
+       Object.defineProperty(navigator,'share',{value:async value=>{window.testShare=value}});
+     });
      p.on('pageerror',e=>errors.push(e.message));p.setDefaultTimeout(4000);
      await p.goto(url+'/index.html');await p.waitForFunction(()=>!!window.TripSync);return p;
    };
    const owner=await create(),guest=await create();
+   const vaultCheck=()=>owner.evaluate(async secret=>{
+     const db=await new Promise((resolve,reject)=>{
+       const r=indexedDB.open('tripbook-creator-v1');
+       r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);
+     });
+     const data=await new Promise((resolve,reject)=>{
+       const r=db.transaction('private').objectStore('private').get('creator');
+       r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);
+     });
+     db.close();
+     return !data?'absent':data.key?.extractable===false&&data.key?.algorithm?.name==='AES-GCM'
+       &&data.iv?.byteLength===12&&data.box?.byteLength===secret.length+16
+       &&!JSON.stringify(data).includes(secret)&&!new TextDecoder().decode(data.box).includes(secret)
+       ?'sealed':'unexpected';
+   },admin);
    const setup=async(id)=>{
+     const first=id==='custom1';
      await open(owner);await click(owner,'发起共享');
      await owner.locator('#tb-sync select').selectOption(id);
-     await owner.locator('#tb-sync input').last().fill(admin);
-     await click(owner,'确认并共享');await click(owner,'生成邀请码');
+     const password=owner.locator('#tb-sync input[type="password"]');
+     if(first){
+       await owner.locator('#tb-sync input').first().fill('我的旅行手机');
+       await password.fill('x'.repeat(64));await click(owner,'确认并共享');
+       assert.equal(await vaultCheck(),'absent');
+       await password.fill(admin);
+     }else{
+       assert.equal(await password.count(),0);
+       assert.equal(await owner.locator('#tb-sync input').first().inputValue(),'我的旅行手机');
+       await click(owner,'更换密钥');await password.fill('x'.repeat(64));await click(owner,'确认并共享');
+       await click(owner,'‹ 返回');await click(owner,'发起共享');
+       await owner.locator('#tb-sync select').selectOption(id);
+       assert.equal(await password.count(),0);
+     }
+     await click(owner,'确认并共享');
+     assert.equal(await vaultCheck(),'sealed');
+     await click(owner,'生成邀请码');
      const code=await owner.locator('#tb-sync .ts-ticket code').textContent();
      assert.equal(code.length,22);
+     if(built)assert.equal(await owner.locator('#tb-sync .ts-ticket svg').count(),1);
+     await click(owner,'复制邀请链接');
+     const link=await owner.evaluate(()=>window.testClipboard);
+     assert.ok(link===url+'/join#t='+code);
+     await click(owner,'分享邀请');
+     assert.ok(await owner.evaluate(()=>window.testShare.url===window.testClipboard));
+     await click(owner,'复制邀请码');
+     assert.ok(await owner.evaluate(()=>window.testClipboard)===code);
      await click(owner,'关闭');
-     await open(guest);await click(guest,'凭码加入');
+     const before=joinRequests;
+     if(built){
+       if(first)await guest.goto(link);
+       else await guest.evaluate(value=>{
+         history.replaceState(null,'',value.replace('/join#','/join/#'));
+         window.dispatchEvent(new HashChangeEvent('hashchange'));
+       },link);
+       await guest.locator('#tb-sync input').last().waitFor();
+       assert.ok(!new URL(guest.url()).hash);
+       assert.ok(!await guest.evaluate(()=>window.consumeTripInvite()));
+       assert.ok((await guest.locator('#tb-sync input').last().inputValue())===code);
+       await click(guest,'复制邀请到主屏幕版');
+       assert.ok(await guest.evaluate(()=>window.testClipboard)===link);
+       if(first){
+         await click(guest,'关闭');await open(guest);await click(guest,'凭码加入');
+         await guest.locator('#tb-sync input').last().fill('https://another.invalid/join#t='+code);
+         await click(guest,'加入旅行');
+         assert.match(await guest.locator('#tb-sync [role=status]').innerText(),/本站/);
+         await click(guest,'粘贴邀请');
+         assert.ok(await guest.locator('#tb-sync input').last().inputValue()===code);
+       }else{
+         assert.equal(await guest.locator('#tb-sync input').first().inputValue(),'旅伴手机');
+       }
+     }else{await open(guest);await click(guest,'凭码加入')}
      await guest.locator('#tb-sync input').first().fill('旅伴手机');
-     await guest.locator('#tb-sync input').last().fill(code);
+     if(first||!built)await guest.locator('#tb-sync input').last().fill(code);
+     assert.equal(joinRequests,before);
      await click(guest,'加入旅行');
+     assert.equal(joinRequests,before+1);
      assert.match(await guest.locator('#tb-sync').innerText(),/已加入/);
      await click(guest,'关闭');
      return guest.evaluate(()=>[...allTrips.keys()].at(-1));
@@ -134,6 +210,10 @@ async function test(){
    assert.equal(await owner.evaluate(()=>JSON.stringify(localStorage)).then(s=>s.includes(admin)),false);
    console.log('OK · PWA create, join, reload, manual sync, merge, both conflict paths, revoke, forget and end');
    const island=await setup('nanao');
+   await open(owner);await click(owner,'忘记创建密钥');await click(owner,'确认忘记');await click(owner,'关闭');
+   assert.equal(await vaultCheck(),'absent');
+   assert.equal(await owner.evaluate(()=>TripSync.status().count),1);
+   console.log('OK · PWA private invitation, explicit redemption and encrypted creator credential');
    if(built)await guest.waitForFunction(()=>!!navigator.serviceWorker?.controller);
    await guest.context().setOffline(true);
    await guest.waitForFunction(()=>TripSync.status().offline);
