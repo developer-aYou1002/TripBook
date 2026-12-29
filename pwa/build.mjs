@@ -39,7 +39,8 @@ for(const name of ['index.html','nanao.html']){
    html=patch(html,'整库自动备份请在「我的」中设置。','整库导出请返回旅行库，进入「我的」。');
  }
  const scanner=sea||minimal?'':read('pwa/jsqr.js')+'\n'+read('pwa/scan.js')+'\n';
- const extra=scanner+(minimal?'':read('pwa/qr.js')+'\n'+read('pwa/sync.js'))+'\n'+read('pwa/app.js');
+ const sharing=minimal?'':read('pwa/qr.js')+'\n'+patch(read('pwa/sync.js'),'/* account-client */',read('pwa/account.js'));
+ const extra=scanner+sharing+'\n'+read('pwa/app.js');
  html=appendScript(html,extra);
  const hashes=[hash(boot)];
  html=html.replace(/<script( id="[^"]+")?>([\s\S]*?)<\/script>/g,(_,id,code)=>{

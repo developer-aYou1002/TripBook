@@ -87,3 +87,20 @@ html.ts-active,html.ts-active body{overflow:hidden}
 #tb-sync .ts-source{min-width:0;color:#12665e;overflow-wrap:anywhere;font-size:13px}
 #tb-sync .ts-source summary{cursor:pointer;padding:7px 0;font-weight:650}
 #tb-sync .ts-source small{display:block;overflow-wrap:anywhere}
+
+/* Account overview, backup history and role controls share the sync sheet. */
+#tb-sync .ts-stack{display:grid;gap:10px;min-width:0;grid-template-columns:minmax(0,1fr)}
+#tb-sync .ts-strip>.ts-tag,#tb-sync .ts-strip>.ts-attention{flex:none}
+#tb-sync .ts-identity{overflow-wrap:anywhere;font-size:18px;letter-spacing:-.02em}
+#tb-sync button:disabled{opacity:.56;cursor:default}
+#tb-sync input[autocomplete=one-time-code]{font:650 20px/1.3 ui-monospace,monospace;letter-spacing:.23em}
+#tb-sync input[autocomplete=one-time-code]::placeholder{letter-spacing:normal;font-size:15px;font-weight:400}
+#tb-sync .ts-card>label select,#tb-sync .ts-sheet,#tb-sync .ts-card{min-width:0;max-width:100%}
+#tb-sync .ts-card>label select{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media(max-width:360px){
+  #tb-sync .ts-main{padding-left:12px;padding-right:12px}
+  #tb-sync .ts-heading{padding-left:9px;padding-right:9px;gap:3px}
+  #tb-sync .ts-heading strong{margin-left:0;font-size:17px}
+  #tb-sync .ts-hero button{font-size:14px;padding:10px 5px}
+}
+#tb-sync .ts-buttons>button.ts-plain{flex:none;white-space:nowrap}
