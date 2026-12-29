@@ -2,7 +2,7 @@
 
 一款本地优先的旅行规划应用，支持 Android 原生版和 iPhone 主屏幕网页版。Android 版支持多趟旅行、每日行程编排、费用记录、AA 分摊、返程时间保护和文件夹备份。内置汕头与南澳岛两套旅行方案。Android 配置自己的 DeepSeek 和高德 Web 服务密钥后，可以让助手查询天气、对比路线并提出日程调整。修改前需确认。
 
-**[下载 Android v3.6.1](https://github.com/developer-aYou1002/TripBook/releases/download/v3.6.1/TripBook-v3.6.1.apk)** · [iPhone 网页版](https://br-spring-resonance-br6asvmx-tripbook.compute.c-6.ap-southeast-1.aws.neon.tech/) · [升级与账号说明](docs/V3.6账号与个人中心.md) · [扫一扫](docs/V3.3扫一扫.md) · [Linux 服务器安装包](https://github.com/developer-aYou1002/TripBook/releases/tag/v3.6.1) · [智能规划](docs/V2.5智能规划.md) · [换机与备份](docs/V2.4使用指南.md) · [构建说明](docs/构建与维护.md)
+**[下载 Android v3.6.2](https://github.com/developer-aYou1002/TripBook/releases/download/v3.6.2/TripBook-v3.6.2.apk)** · [原 Neon 网页版](https://br-spring-resonance-br6asvmx-tripbook.compute.c-6.ap-southeast-1.aws.neon.tech/) · [Windows 与 iPhone 迁移](deploy/windows-server/GUIDE.md) · [升级与账号说明](docs/V3.6账号与个人中心.md) · [扫一扫](docs/V3.3扫一扫.md) · [Linux 服务器安装包](https://github.com/developer-aYou1002/TripBook/releases/tag/v3.6.1) · [智能规划](docs/V2.5智能规划.md) · [换机与备份](docs/V2.4使用指南.md) · [构建说明](docs/构建与维护.md)
 
 <p>
 <img src="docs/screenshots/v2.4.0/出行工具.png" width="30%" alt="旅行总览">
@@ -10,13 +10,21 @@
 <img src="docs/screenshots/v2.5.0/保护设置.png" width="30%" alt="返程保护">
 </p>
 
-## 3.6.2 试运行 · Windows 与樱花内网穿透
+## 3.6.2 · Windows 私人服务器
+
+[Windows x64 正式包](https://github.com/developer-aYou1002/TripBook/releases/download/v3.6.2/TripBook-v3.6.2-Windows-x64.zip) · [迁移与回退指南](deploy/windows-server/GUIDE.md) · [发布文件与校验](https://github.com/developer-aYou1002/TripBook/releases/tag/v3.6.2) · [Windows 验收](https://github.com/developer-aYou1002/TripBook/actions/runs/52555053486)
+
+Windows 在本机运行 PostgreSQL、API 和 iPhone 网页版。公开安装包不含私人地址、数据库内容、备份解锁码或管理员注册码。首次启动需要另行准备加密的 TripBook 迁移包和解锁码。自有数据仅从本机管理页导入，只将 3000 端口映射为 HTTPS。切换期间暂停在旧站写入。原服务保留切换前的内容，两端不会自动互相复制。
+
+安卓覆盖安装后从登录页或「我的 → 账号服务器」扫码、检测并确认切换。陌生服务器无法通过普通旅行邀请修改登录地址。新站需要重新登录。iPhone 使用管理页提供的手机链接，在 Safari 添加到主屏幕。从原站先导出本机资料，再到新站「我的 → 从旧地址迁移」按需选择。请保留旧站图标和原文件备份至核对完成。
+
+### 迁移前的网络检测（可选）
 
 [下载 Windows x64 检测包（39 MiB）](https://github.com/developer-aYou1002/TripBook/releases/download/v3.6.2-pre.1/TripBook-v3.6.2-pre.1-Windows-x64.zip) · [配置教程与故障排查](deploy/windows-probe/GUIDE.md) · [SHA-256](https://github.com/developer-aYou1002/TripBook/releases/download/v3.6.2-pre.1/TripBook-v3.6.2-pre.1-Windows-x64.zip.sha256) · [Windows 自动测试](https://github.com/developer-aYou1002/TripBook/actions/runs/52544347403)
 
 在 Windows 10 或 11 上完整解压，双击 `一键启动.cmd`，等电脑控制页显示「本机检测通过」。按教程配置一条樱花 TCP 隧道和 HTTPS 子域名，再从控制页生成手机测试码。安卓系统浏览器和 iPhone Safari 关闭 VPN 后，各测一次 Wi-Fi 和一次移动数据。四组通过后先复制汇总，再关闭测试隧道并双击 `停止检测.cmd`。
 
-本次预发布仅检测网络与接口，使用内存数据库和模拟行程。无需填写 TripBook 登录信息，未接入正式 Neon 数据库。请保留现有 Android 和 iPhone 网页版的服务器设置。
+预发布检测包仅检测网络与接口，使用内存数据库和模拟行程。无需填写 TripBook 登录信息，未接入正式 Neon 数据库。请保留现有 Android 和 iPhone 网页版的服务器设置。
 
 ## 3.6.1 · 注册连接检查
 
@@ -39,7 +47,7 @@
 
 安卓与网页版共用同一 HTTPS 服务。两端支持本地旅行库、南澳双方案、行程编排、清单、账本、AA、离线访问和导入导出。DeepSeek、高德联查、AI 聊天与文件夹自动备份继续在安卓上使用。旅行共享不包含照片、聊天、API 密钥或本机备份文件。
 
-独立 [Linux 服务](deploy/README.md)提供原有 [Go + SQLite 协议](server/README.md)，供自建共享兼容使用。账号登录、个人中心和注册邀请码需配套的 Neon 服务。
+独立 [Linux 服务](deploy/README.md)提供原有 [Go + SQLite 协议](server/README.md)，供自建共享兼容使用。账号登录、个人中心和注册邀请码可使用 Windows 正式服务或原 Neon 服务。
 
 ## 安装与数据
 
@@ -58,7 +66,8 @@
 | [neon](neon) | Neon Functions、PostgreSQL 迁移与接口测试 |
 | [server](server) | 私人同步服务与权限测试 |
 | [deploy](deploy) | Linux 打包、安装、HTTPS 及备份恢复 |
-| [deploy/workers-check](deploy/workers-check) | 3.6.2 独立手机直连测试，正式应用仍使用原入口 |
+| [deploy/windows-server](deploy/windows-server) | Windows 持久数据库、同源网页与迁移备份 |
+| [deploy/workers-check](deploy/workers-check) | 独立手机直连测试工具 |
 | [android](android) | 原生界面、SQLite、文件夹备份、DeepSeek 和高德客户端 |
 | [src](src) | 行程引擎、费用和校验规则、离线 HTML 与原生界面桥接 |
 | [art](art) | 应用内图片资源 |
@@ -86,6 +95,7 @@ bash tests/run.sh
 
 | 标签 | 主要内容 |
 | --- | --- |
+| [v3.6.2](https://github.com/developer-aYou1002/TripBook/tree/v3.6.2) | Windows 私人服务器、本机加密备份、扫码配置、新站资料迁移 |
 | [v3.6.1](https://github.com/developer-aYou1002/TripBook/tree/v3.6.1) | 区分注册请求受阻与邀请码校验失败，支持不提交表单的连接检查 |
 | [v3.6.0](https://github.com/developer-aYou1002/TripBook/tree/v3.6.0) | 登录后使用、邀请码注册、个人中心、离线多账号隔离、原有资料关联 |
 | [v3.5.0](https://github.com/developer-aYou1002/TripBook/tree/v3.5.0) | 用户名密码登录、修改密码、一次性恢复码找回、保留原有旅行与权限 |
