@@ -219,7 +219,7 @@ final class Deck {
         k.add(status,k.text("整库备份包含行程、账本和 AI 聊天记录。文件未加密，不含 API Key。",13,MUTED,false),8);
         k.add(root,status);
         LinearLayout sharing=k.card();k.pad(sharing,14,7);
-        k.add(sharing,line("swap","同行同步","私人服务器 · 分享一趟旅行或凭码加入","sync"));
+        k.add(sharing,line("swap","同行同步","分享旅行 · Android 与 iPhone 一起编辑","sync"));
         k.add(root,sharing,11);
         LinearLayout ai=k.card();k.pad(ai,14,7);
         k.add(ai,line("spark","DeepSeek 设置",d.optBoolean("hasKey")?d.optString("model")+" · 密钥已保存":"设置密钥、模型和连接测试","aiSetup"));k.add(root,ai,11);
@@ -240,6 +240,6 @@ final class Deck {
         k.add(files,line("import","导入旅行","JSON、ZIP、离线 HTML 或旧版南澳备份","import"));
         k.add(files,line("book","体验示例攻略","两天一夜 · 晴雨两种走法","example"));
         if(!d.optBoolean("hasIsland"))k.add(files,line("sunrise","恢复内置南澳攻略","","restoreIsland"));
-        k.add(files,line("info","关于旅行手记","3.0.0 · 使用说明与图片来源","about"));k.add(root,files,12);return root;
+        k.add(files,line("info","关于旅行手记","3.1.0 · 使用说明与图片来源","about"));k.add(root,files,12);return root;
     }
 }

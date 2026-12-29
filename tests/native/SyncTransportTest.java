@@ -28,13 +28,22 @@ public class SyncTransportTest {
         SSLContext ctx=SSLContext.getInstance("TLS");ctx.init(km.getKeyManagers(),null,null);
         HttpsServer s=HttpsServer.create(new InetSocketAddress("127.0.0.1",0),0);
         s.setHttpsConfigurator(new HttpsConfigurator(ctx));
-        AtomicInteger hits=new AtomicInteger();
+        AtomicInteger hits=new AtomicInteger(),manifestStatus=new AtomicInteger();
         String origin="127.0.0.1:"+s.getAddress().getPort();
         s.createContext("/",e->{
             String route=e.getRequestURI().toString();
             String response="{}";int status=200;hits.incrementAndGet();
             String body=new String(e.getRequestBody().readAllBytes(),"UTF-8");
-            if(route.equals("/v1/health"))response="{\"service\":\"tripbook\",\"protocol\":1}";
+            if(route.equals("/manifest.webmanifest")){
+                if(e.getRequestHeaders().getFirst("Authorization")!=null||!body.isEmpty()||!"GET".equals(e.getRequestMethod()))status=403;
+                else switch(manifestStatus.get()){
+                    case 1: status=404;break;
+                    case 2: status=302;e.getResponseHeaders().add("Location","https://"+origin+"/v1/health");break;
+                    case 3: response="<html />";break;
+                    case 4: response="{\"tripbook_protocol\":2}";break;
+                    default: response="{\"tripbook_protocol\":1}";
+                }
+            }else if(route.equals("/v1/health"))response="{\"service\":\"tripbook\",\"protocol\":1}";
             else if(route.equals("/v1/create")) {
                 if(!body.contains("出发")||!e.getRequestHeaders().getFirst("Authorization").startsWith("Bearer "))status=400;
                 response="{\"revision\":1}";
@@ -58,9 +67,15 @@ public class SyncTransportTest {
             reject(307,()->t.manage(key,"devices",null));
             reject(413,()->t.push(key,1,"旅".repeat(2*1024*1024)));
             check(hits.get()==6);
+            check(t.webAddress().equals("https://"+origin+"/"));
+            manifestStatus.set(1);reject(0,t::webAddress);
+            manifestStatus.set(2);reject(302,t::webAddress);
+            manifestStatus.set(3);reject(0,t::webAddress);
+            manifestStatus.set(4);reject(0,t::webAddress);
+            check(hits.get()==11);
             try{new SyncTransport("localhost:"+s.getAddress().getPort()).health();throw new AssertionError("hostname mismatch");}
             catch(SSLHandshakeException ok){}
-            System.out.println("Native transport: HTTPS IP, cert name, redirect, errors, request limits OK");
+            System.out.println("Native transport: HTTPS IP, cert name, redirect, errors, request limits, same-origin iPhone invite probe OK");
         }finally{s.stop(0);}
     }
 }

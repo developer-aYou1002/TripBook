@@ -5,6 +5,7 @@ import android.app.Dialog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
+import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
 import android.text.InputFilter;
@@ -110,7 +111,7 @@ final class SyncPanel {
             linked.clear();byId.clear();
             LinearLayout intro=k.card();
             k.add(intro,k.text(list.isEmpty()?"只保存在这台手机":"与同行人一起规划",19,INK,true));
-            note(intro,list.isEmpty()?"有服务器后，选一趟旅行共享。同行人输入地址和一次性邀请码就能加入。":"退出此面板后，前台约每 10 秒自动同步。编辑中和退到后台时暂停。");
+            note(intro,list.isEmpty()?"选一趟旅行共享。安卓输入地址和邀请码，iPhone 用 Safari 打开配套网页后凭码加入。":"退出此面板后，前台约每 10 秒自动同步。编辑中和退到后台时暂停。");
             line(intro,button("发起共享",true,()->form(true)),button("凭码加入",false,()->form(false)));
             k.add(body,intro);
             for(JSONObject m:list){
@@ -118,7 +119,7 @@ final class SyncPanel {
                 card(m);
             }
             note(body,"共享行程、清单、同行人称呼与账目。聊天记录、照片、接口密钥和其他旅行留在本机。");
-            note(body,"同步服务需要自己部署。只连接信任的服务器，服务管理员能读取共享内容。");
+            note(body,"请使用自己或同行人部署的 TripBook 服务。管理员可以读取共享内容。");
             if(!banner.isEmpty())message(banner,false);
         });
     }
@@ -142,7 +143,10 @@ final class SyncPanel {
                 task("保存同步偏好…",()->{sync.links.setAuto(uid,!auto);return true;},ok->home(auto?"已暂停，仍可手动同步。":"已开启前台自动同步。"))));
         }else note(c,"原旅行已删除或本机已恢复备份，自动同步已停用。可以先结束旧共享，再重新关联。");
         if(owner&&!revoked){
-            if(valid)line(c,button("生成邀请码",false,()->invite(m)),button("管理设备",false,()->devices(m)));
+            if(valid){
+                line(c,button("生成邀请码",false,()->invite(m)),button("管理设备",false,()->devices(m)));
+                k.add(c,button("邀请 iPhone 同行人",false,()->webInvite(m)),8);
+            }
             else k.add(c,button("管理设备",false,()->devices(m)),10);
         }
         TextView end=button(owner?"结束共享":"退出共享",false,()->leave(m,false));end.setTextColor(RED);k.bg(end,WHITE,10);
@@ -161,8 +165,8 @@ final class SyncPanel {
     private void form(boolean owner){
         section(owner?"发起共享":"凭码加入",false);
         LinearLayout c=k.card();k.add(body,c);
-        k.add(c,k.text("私人服务器",17,INK,true));
-        note(c,"支持 HTTPS 域名或公网 IP，需有效证书。测试连接只检查服务，不发送行程和密钥。");
+        k.add(c,k.text("连接 TripBook",17,INK,true));
+        note(c,"支持自建 HTTPS 服务或 Neon Functions。填写应用根地址，不要填数据库连接串、密钥或 /v1 路径。测试连接不会发送行程和密钥。");
         EditText host=field(c,"服务器地址",address,"https:// 或直接填 IP",300,false);
         k.add(c,button("测试连接",false,()->{
             String input=host.getText().toString();
@@ -224,6 +228,36 @@ final class SyncPanel {
             confirm("替换共享版本？","同行人的版本会在本机存成副本。其他成员下次同步时会收到你的版本。","保留副本并上传",()->runSync(uid,c,true))),10);
         k.add(card,button("暂时不改",false,()->home("未覆盖任一端。处理冲突前暂停本趟自动同步。")),10);
     }
+    private void webInvite(JSONObject m){
+        task("正在检查同一地址的网页版…",()->new SyncTransport(m.getString("origin")).webAddress(),url->{
+            section("邀请 iPhone 同行人",false);
+            LinearLayout first=k.card();k.add(body,first);
+            k.add(first,k.text("1   发送网页地址",17,INK,true));
+            note(first,"同行人用 Safari 打开链接，点「共享」→「添加到主屏幕」，再从桌面打开旅行手记。");
+            TextView host=k.text(url,14,INK,false);k.pad(host,12,10);k.bg(host,BG,10);k.add(first,host,12);
+            line(first,button("复制地址",false,()->copy("网页地址",url,false)),button("分享地址",true,()->{
+                // Only the verified public origin is shareable; keep names, codes and keys private.
+                Intent send=new Intent(Intent.ACTION_SEND).setType("text/plain")
+                    .putExtra(Intent.EXTRA_TEXT,"请用 Safari 打开旅行手记，添加到主屏幕后从桌面打开，再凭码加入。\n"+url);
+                try{ctx.startActivity(Intent.createChooser(send,"分享旅行手记网页地址"));}
+                catch(android.content.ActivityNotFoundException e){message("未找到分享应用，可以复制地址。",true);}
+            }));
+            LinearLayout second=k.card();k.add(body,second,12);
+            k.add(second,k.text("2   私下发送邀请码",17,INK,true));
+            k.add(second,k.text(m.optString("title"),15,BLUE,true),10);
+            note(second,"等对方准备好后再生成。对方可查看和编辑这趟旅行。邀请码 15 分钟内有效，仅可用一次，新码会替换旧码。");
+            k.add(second,button("生成一次性邀请码",true,()->task("生成一次性邀请…",()->sync.manage(m,"invite",null),result->{
+                String code=result.optString("invite");
+                if(!code.matches("[A-Za-z0-9_-]{22}")){message("邀请码格式异常，请检查服务。",true);return;}
+                second.removeAllViews();
+                k.add(second,k.text("2   私下发送邀请码",17,INK,true));
+                copyField(second,"一次性邀请码",code,true);
+                note(second,"对方选择「凭码加入」。15 分钟内限用一次，请勿转发创建密钥。");
+                k.add(second,button("完成",true,()->home("")),14);
+                scroll.post(()->scroll.fullScroll(View.FOCUS_DOWN));
+            })),14);
+        });
+    }
     private void invite(JSONObject m){
         task("生成一次性邀请…",()->sync.manage(m,"invite",null),result->{
             section("邀请同行人",false);
@@ -241,16 +275,17 @@ final class SyncPanel {
     private void copyField(LinearLayout c,String name,String value,boolean sensitive){
         k.add(c,k.text(name,13,MUTED,false),18);
         TextView text=k.text(value,16,INK,true);text.setTextIsSelectable(false);k.add(c,text,4);
-        k.add(c,button("复制"+name,false,()->{
-            ClipboardManager cb=(ClipboardManager)ctx.getSystemService(Context.CLIPBOARD_SERVICE);
-            ClipData data=ClipData.newPlainText(name,value);
-            if(sensitive){
-                android.os.PersistableBundle flags=new android.os.PersistableBundle();
-                flags.putBoolean("android.content.extra.IS_SENSITIVE",true);
-                data.getDescription().setExtras(flags);
-            }
-            cb.setPrimaryClip(data);message("已复制"+name,false);
-        }),8);
+        k.add(c,button("复制"+name,false,()->copy(name,value,sensitive)),8);
+    }
+    private void copy(String name,String value,boolean sensitive){
+        ClipboardManager cb=(ClipboardManager)ctx.getSystemService(Context.CLIPBOARD_SERVICE);
+        ClipData data=ClipData.newPlainText(name,value);
+        if(sensitive){
+            android.os.PersistableBundle flags=new android.os.PersistableBundle();
+            flags.putBoolean("android.content.extra.IS_SENSITIVE",true);
+            data.getDescription().setExtras(flags);
+        }
+        cb.setPrimaryClip(data);message("已复制"+name,false);
     }
     private void devices(JSONObject m){
         task("正在获取有权限的设备…",()->sync.manage(m,"devices",null).getJSONArray("devices"),list->{

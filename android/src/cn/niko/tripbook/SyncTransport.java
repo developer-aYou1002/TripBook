@@ -39,6 +39,23 @@ final class SyncTransport {
         if(info==null || !"tripbook".equals(info.optString("service")) || info.optInt("protocol")!=1)
             throw new Failure(0,"未找到兼容的 TripBook 同步服务。");
     }
+    // Explicit opt-in probe only. No room, token or invitation ever goes to the web root.
+    String webAddress() throws Exception {
+        JSONObject info;
+        try {
+            info=request("GET","manifest.webmanifest",null,null);
+        } catch(org.json.JSONException invalid){
+            throw noWeb();
+        } catch(Failure failure){
+            if(failure.status==404||failure.status==405)throw noWeb();
+            throw failure;
+        }
+        if(info==null||info.optInt("tripbook_protocol")!=1)throw noWeb();
+        return origin+"/";
+    }
+    private static Failure noWeb(){
+        return new Failure(0,"此地址尚未提供兼容的网页版。请在同一域名部署 TripBook 网页版，原安卓同步仍可用。");
+    }
     JSONObject create(String admin,String device,String projection) throws Exception {
         if(!admin.matches("[a-zA-Z0-9_-]{32,256}"))throw new Failure(0,"管理密钥格式不正确。");
         return request("POST","create",admin,withTrip("device",JSONObject.quote(device),projection));
@@ -77,9 +94,10 @@ final class SyncTransport {
         return new Failure(code,hint);
     }
     private JSONObject request(String method,String route,String token,String body) throws Exception {
-        HttpsURLConnection c=(HttpsURLConnection)new URL(origin+"/v1/"+route).openConnection();
+        String path=route.equals("manifest.webmanifest")?"/manifest.webmanifest":"/v1/"+route;
+        HttpsURLConnection c=(HttpsURLConnection)new URL(origin+path).openConnection();
         try {
-            c.setConnectTimeout(8000);c.setReadTimeout(12000);
+            c.setConnectTimeout(10000);c.setReadTimeout(20000);
             c.setInstanceFollowRedirects(false);c.setUseCaches(false);c.setRequestMethod(method);
             c.setRequestProperty("Accept","application/json");
             c.setRequestProperty("Cache-Control","no-store");
