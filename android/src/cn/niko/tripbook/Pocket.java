@@ -28,6 +28,11 @@ final class Pocket {
     private final NativePanels panels;
     private Chat chat;
     boolean syncReady(){return !dead&&!modal&&(chat==null||!chat.visible());}
+    JSONArray inviteRows(){
+        if(state==null||!(lastKey.equals("home")||lastKey.startsWith("home/")||
+                lastKey.equals("files")||lastKey.equals("totals")))return null;
+        return state.optJSONArray("rows");
+    }
     boolean chatBack(){return chat!=null&&chat.back();}
     private int photoVersion;
     private int generation;

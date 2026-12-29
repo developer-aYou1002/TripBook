@@ -48,6 +48,12 @@ public final class MainActivity extends Activity {
     private SyncManager sync;
     private final ConcurrentHashMap<Integer,String> syncResults=new ConcurrentHashMap<>();
     private TextView loading;
+    // Delivery is transient. Never send a link, administrator key or invitation to
+    // WebView, savedInstanceState, preferences or the Android activity history.
+    private String incoming="";
+    private boolean inFront,changingPage,explainedWait;
+    private long inviteReceived;
+    private final Runnable invitation=this::presentInvitation;
     private long targetForm;
     private int pending;
     private String exportData;
@@ -57,6 +63,7 @@ public final class MainActivity extends Activity {
 
     @Override protected void onCreate(Bundle state){
         super.onCreate(state);
+        if(state==null)readInvitation(getIntent());
         data=FolderBackup.get(this);
         data.bind(this);
         planner=new DeepSeekClient(this,this::plannerResult);
@@ -158,6 +165,7 @@ public final class MainActivity extends Activity {
         web.addJavascriptInterface(new Bridge(),"Native");
         web.setWebViewClient(new WebViewClient(){
             @Override public void onPageStarted(WebView view,String url,android.graphics.Bitmap icon){
+                changingPage=true;
                 planner.resetPage();
                 if(pocket!=null)pocket.pageStart();
             }
@@ -181,6 +189,7 @@ public final class MainActivity extends Activity {
                         " && typeof Array.prototype.at==='function'",ok->{
                     if(web==null||!url.equals(view.getUrl()))return;
                     if("true".equals(ok)){
+                        changingPage=false;
                         loading.setVisibility(View.GONE);
                         view.evaluateJavascript("window.refreshApp&&window.refreshApp()",null);
                         return;
@@ -248,6 +257,54 @@ public final class MainActivity extends Activity {
         super.onConfigurationChanged(c);
         if(pocket!=null)pocket.resize();
     }
+    @Override protected void onNewIntent(Intent next){
+        super.onNewIntent(next);
+        readInvitation(next);
+        scheduleInvite(0);
+    }
+    private void readInvitation(Intent in){
+        if(in==null||!Intent.ACTION_VIEW.equals(in.getAction()))return;
+        String url=in.getDataString();
+        in.setData(null);
+        setIntent(new Intent(this,MainActivity.class).setAction(Intent.ACTION_MAIN));
+        if((in.getFlags()&Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY)!=0)return;
+        String code=TripInvite.fromView(url);
+        if(code.isEmpty()){toast("邀请链接不完整，请复制完整链接或使用邀请码。");return;}
+        incoming=code;explainedWait=false;
+        inviteReceived=android.os.SystemClock.elapsedRealtime();
+    }
+    private void scheduleInvite(long delay){
+        if(web==null||!inFront||incoming.isEmpty())return;
+        web.removeCallbacks(invitation);
+        web.postDelayed(invitation,delay);
+    }
+    private void presentInvitation(){
+        if(incoming.isEmpty()||!inFront||web==null||sync==null||isFinishing()||isDestroyed())return;
+        long elapsed=android.os.SystemClock.elapsedRealtime()-inviteReceived;
+        if(elapsed>15*60*1000L){incoming="";toast("请向发起人索取新的邀请。");return;}
+        if(!changingPage&&readyForSharing(true)&&!sync.panel.showing()){
+            JSONArray rows=pocket.inviteRows();
+            if(rows!=null){
+                if(sync.panel.openInvite(rows,incoming)){incoming="";return;}
+            }else{
+                // Joining writes to the library. Leave a trip only when its editor
+                // has closed and the local engine reports all operations safe.
+                String action=islandId()==null?"home":"is:exit";
+                web.evaluateJavascript("if(window.mobileAction&&window.tripSync?.safe())window.mobileAction('"+action+"',{})",null);
+            }
+        }
+        if(elapsed>3500&&!explainedWait&&!changingPage){
+            explainedWait=true;toast("收到同行邀请，请先完成编辑并返回旅行库。");
+        }
+        scheduleInvite(elapsed<4000?200:1000);
+    }
+    @Override protected void onResume(){
+        super.onResume();inFront=true;scheduleInvite(80);
+    }
+    @Override protected void onPause(){
+        inFront=false;if(web!=null)web.removeCallbacks(invitation);
+        super.onPause();
+    }
     void showSync(JSONArray rows){if(sync!=null)sync.panel.open(rows);}
     String islandId(){
         Uri uri=Uri.parse(String.valueOf(web.getUrl()));
@@ -282,6 +339,8 @@ public final class MainActivity extends Activity {
         if(data!=null)data.flushOnStop();
     }
     @Override protected void onDestroy(){
+        incoming="";
+        if(web!=null)web.removeCallbacks(invitation);
         if(sync!=null)sync.close();
         syncResults.clear();
         if(pocket!=null)pocket.close();

@@ -31,15 +31,23 @@ final class SyncPanel {
     private JSONArray rows;
     private final Set<String> linked=new HashSet<>();
     private boolean busy;
-    private String address="",device="我的手机";
     private Runnable back;
 
     SyncPanel(MainActivity a,SyncManager s){ctx=a;sync=s;k=new Kit(ctx,null);}
     boolean showing(){return dialog!=null&&dialog.isShowing();}
-    void close(){if(dialog!=null)dialog.dismiss();dialog=null;}
+    void close(){if(dialog!=null)dialog.dismiss();dialog=null;busy=false;}
     private void nav(){if(!busy)back.run();}
     void open(JSONArray trips){
-        if(showing()||trips==null)return;
+        if(showing()||busy||trips==null)return;
+        launch(trips);home("");
+    }
+    // Called on the main thread after the Activity has cleared the incoming Intent.
+    // No request or clipboard operation occurs until the recipient confirms.
+    boolean openInvite(JSONArray trips,String code){
+        if(showing()||busy||trips==null||code==null||!code.matches("[A-Za-z0-9_-]{22}"))return false;
+        launch(trips);form(false,TripInvite.ORIGIN,code);return true;
+    }
+    private void launch(JSONArray trips){
         rows=trips;
         dialog=new Dialog(ctx,android.R.style.Theme_Material_Light_Dialog_NoActionBar);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
@@ -64,7 +72,6 @@ final class SyncPanel {
         dialog.show();
         w.setLayout(Math.min(k.dp(510),ctx.getResources().getDisplayMetrics().widthPixels-k.dp(16)),
             (int)(ctx.getResources().getDisplayMetrics().heightPixels*.87));
-        home("");
     }
     private void hit(View v,Runnable r){k.touch(v);v.setOnClickListener(x->{if(!busy)r.run();});}
     private TextView button(String name,boolean primary,Runnable r){
@@ -91,6 +98,9 @@ final class SyncPanel {
     }
     private void idle(){busy=false;dialog.setCancelable(true);close.setEnabled(true);close.setAlpha(1);}
     private <T> void task(String label,SyncManager.Task<T> fn,Consumer<T> done){
+        task(label,fn,done,null);
+    }
+    private <T> void task(String label,SyncManager.Task<T> fn,Consumer<T> done,Consumer<Exception> fail){
         if(busy||!showing())return;
         View focus=dialog.getCurrentFocus();
         if(focus!=null)((InputMethodManager)ctx.getSystemService(Context.INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(focus.getWindowToken(),0);
@@ -101,7 +111,10 @@ final class SyncPanel {
         },e->{
             if(current!=dialog||!showing())return;idle();
             if(e instanceof SyncSession.Conflict)conflict((SyncSession.Conflict)e);
-            else message(SyncManager.reason(e),true);
+            else{
+                if(fail!=null)fail.accept(e);
+                message(SyncManager.reason(e),true);
+            }
         });
     }
     private final Map<String,JSONObject> byId=new HashMap<>();
@@ -111,12 +124,18 @@ final class SyncPanel {
             linked.clear();byId.clear();
             LinearLayout intro=k.card();
             k.add(intro,k.text(list.isEmpty()?"只保存在这台手机":"与同行人一起规划",19,INK,true));
-            note(intro,list.isEmpty()?"选一趟旅行共享。安卓输入地址和邀请码，iPhone 用 Safari 打开配套网页后凭码加入。":"退出此面板后，前台约每 10 秒自动同步。编辑中和退到后台时暂停。");
-            line(intro,button("发起共享",true,()->form(true)),button("凭码加入",false,()->form(false)));
+            note(intro,list.isEmpty()?"发起共享后，可用邀请链接、二维码或一次性码让同行人加入。":"退出此面板后，前台约每 10 秒自动同步。编辑中和退到后台时暂停。");
+            line(intro,button("发起共享",true,()->form(true,sync.links.address(true),"")),button("凭码加入",false,()->form(false,sync.links.address(false),"")));
             k.add(body,intro);
             for(JSONObject m:list){
                 if(m.optBoolean("valid")){linked.add(m.optString("id"));byId.put(m.optString("id"),m);}
                 card(m);
+            }
+            for(String origin:sync.links.creators()){
+                LinearLayout vault=k.card();k.add(body,vault,11);
+                k.add(vault,k.text("本机已记住创建密钥",15,INK,true));
+                note(vault,origin);
+                k.add(vault,button("清除创建密钥",false,()->forget(origin)),10);
             }
             note(body,"共享行程、清单、同行人称呼与账目。聊天记录、照片、接口密钥和其他旅行留在本机。");
             note(body,"请使用自己或同行人部署的 TripBook 服务。管理员可以读取共享内容。");
@@ -144,8 +163,7 @@ final class SyncPanel {
         }else note(c,"原旅行已删除或本机已恢复备份，自动同步已停用。可以先结束旧共享，再重新关联。");
         if(owner&&!revoked){
             if(valid){
-                line(c,button("生成邀请码",false,()->invite(m)),button("管理设备",false,()->devices(m)));
-                k.add(c,button("邀请 iPhone 同行人",false,()->webInvite(m)),8);
+                line(c,button("邀请同行人",true,()->invite(m)),button("管理设备",false,()->devices(m)));
             }
             else k.add(c,button("管理设备",false,()->devices(m)),10);
         }
@@ -158,23 +176,45 @@ final class SyncPanel {
         EditText v=new EditText(ctx);v.setTextColor(INK);v.setTextSize(15);v.setHintTextColor(MUTED);
         v.setSingleLine();v.setSaveEnabled(false);v.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
         v.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS|(secret?InputType.TYPE_TEXT_VARIATION_PASSWORD:0));
-        v.setFilters(new InputFilter[]{new InputFilter.LengthFilter(length)});
+        if(secret){
+            v.setImeOptions(v.getImeOptions()|android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
+            if(android.os.Build.VERSION.SDK_INT>=29)v.setImportantForContentCapture(View.IMPORTANT_FOR_CONTENT_CAPTURE_NO);
+        }
+        if(length>0)v.setFilters(new InputFilter[]{new InputFilter.LengthFilter(length)});
         v.setText(value);v.setHint(hint);v.setContentDescription(name);
         k.bg(v,BG,11);k.pad(v,11,13);k.add(group,v,6);return v;
     }
-    private void form(boolean owner){
-        section(owner?"发起共享":"凭码加入",false);
+    private void forget(String origin){
+        confirm("清除创建密钥？",origin+"\n\n下次发起时需重新填写，现有共享及设备授权不变。","清除",()->
+            task("正在清除…",()->{sync.links.forgetCreator(origin);return true;},ok->home("已从这台手机清除创建密钥。")));
+    }
+    private void changeServer(boolean owner,String origin){
+        section("选择同步服务",false);
+        back=()->form(owner,origin,"");
         LinearLayout c=k.card();k.add(body,c);
-        k.add(c,k.text("连接 TripBook",17,INK,true));
-        note(c,"支持自建 HTTPS 服务或 Neon Functions。填写应用根地址，不要填数据库连接串、密钥或 /v1 路径。测试连接不会发送行程和密钥。");
-        EditText host=field(c,"服务器地址",address,"https:// 或直接填 IP",300,false);
-        k.add(c,button("测试连接",false,()->{
+        k.add(c,k.text("TripBook 默认服务",16,INK,true));
+        note(c,TripInvite.ORIGIN);
+        k.add(c,button("使用默认服务",true,()->form(owner,TripInvite.ORIGIN,"")),10);
+        for(String known:sync.links.creators())if(owner&&!known.equals(TripInvite.ORIGIN)){
+            note(c,known);
+            k.add(c,button("使用已记住的服务",false,()->form(true,known,"")),8);
+        }
+        LinearLayout custom=k.card();k.add(body,custom,12);
+        k.add(custom,k.text("自建服务",16,INK,true));
+        note(custom,"仅填写可信的 HTTPS 根地址。不要填数据库连接串、密钥或 /v1。更换后请重新填写邀请信息。");
+        EditText host=field(custom,"服务器地址",TripInvite.ORIGIN.equals(origin)?"":origin,"https:// 或公网 IP",0,false);
+        k.add(custom,button("测试并使用",false,()->{
             String input=host.getText().toString();
-            task("检查协议和证书…",()->{SyncTransport t=new SyncTransport(input);t.health();return t.origin;},url->{
-                address=url;host.setText(url);message("已连接 TripBook 服务 · 协议 1",false);
+            task("正在检查服务和证书…",()->{SyncTransport t=new SyncTransport(input);t.health();return t.origin;},url->{
+                form(owner,url,"");message("连接成功，已切换至此服务。",false);
             });
-        }),9);
-        EditText label=field(c,"设备名称",device,"例如  小林的手机",64,false);
+        }),12);
+        note(custom,"连接测试不会发送旅行、邀请码或创建密钥。");
+    }
+    private void form(boolean owner,String origin,String invitation){
+        boolean pinned=!invitation.isEmpty();
+        section(owner?"发起共享":pinned?"确认邀请":"凭码加入",false);
+        LinearLayout c=k.card();k.add(body,c);
         ArrayList<String> ids=new ArrayList<>(),titles=new ArrayList<>();
         Spinner spinner=new Spinner(ctx);
         if(owner){
@@ -185,29 +225,70 @@ final class SyncPanel {
                 titles.add(row.optString("title")+" · "+row.optString("date")+(row.optBoolean("archived")?"（已归档）":""));
             }
             if(ids.isEmpty()){note(c,"暂无可共享旅行，请先新建旅行或管理已有共享。");return;}
-            k.add(c,k.text("选择一趟旅行",14,INK,true),14);
+            k.add(c,k.text("选择一趟旅行",17,INK,true));
             ArrayAdapter<String> a=new ArrayAdapter<>(ctx,android.R.layout.simple_spinner_item,titles);
             a.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
             spinner.setAdapter(a);spinner.setMinimumHeight(k.dp(47));k.add(c,spinner,4);
+        }else{
+            k.add(c,k.text(pinned?"收到一份旅行邀请":"加入同行人的旅行",17,INK,true));
+            note(c,"确认后下载一个独立副本，双方可以编辑。原有旅行不会被覆盖。");
         }
-        EditText secret=field(c,owner?"创建密钥":"一次性邀请码","",owner?"服务器 TRIPBOOK_ADMIN":"同行人提供的 22 位邀请码",256,true);
-        note(c,owner?"仅本次使用创建密钥，不保存在手机。请勿将密钥发给同行人。":"加入后新增一趟独立旅行，已有同名行程仍会保留。");
-        k.add(c,button(owner?"确认共享内容":"加入旅行",true,()->{
-            String url,name=label.getText().toString().trim(),key=secret.getText().toString().trim();
-            try{url=SyncTransport.origin(host.getText().toString());}
-            catch(Exception e){message(SyncManager.reason(e),true);return;}
-            if(name.isEmpty()||!key.matches(owner?"[A-Za-z0-9_-]{32,256}":"[A-Za-z0-9_-]{22}")){
-                message(owner?"请填写设备名称和正确的服务器创建密钥。":"请填写设备名称和完整的 22 位邀请码。",true);return;
+        EditText label=field(c,"设备名称",sync.links.deviceName(),"例如  小林的手机",64,false);
+        boolean saved=owner&&sync.links.hasCreator(origin);
+        LinearLayout kept=k.col();k.add(c,kept);
+        LinearLayout entry=k.col();k.add(c,entry);
+        EditText secret=field(entry,owner?"创建密钥":"一次性邀请码或邀请链接",invitation,
+            owner?"服务器 TRIPBOOK_ADMIN":"粘贴链接或 22 位一次性码",0,true);
+        CheckBox remember=new CheckBox(ctx);
+        if(owner){
+            remember.setText("在本机加密记住创建密钥");remember.setChecked(true);
+            remember.setTextColor(INK);remember.setTextSize(14);k.add(entry,remember,4);
+            note(entry,"仅在共享成功后保存，限当前服务使用，不进入旅行备份。请勿发给同行人。");
+        }else if(pinned){
+            note(entry,"邀请码已从链接填入，请确认邀请来自可信的同行人。");
+        }
+        Runnable replace=()->{
+            kept.setVisibility(View.GONE);entry.setVisibility(View.VISIBLE);
+            secret.setText("");secret.requestFocus();
+        };
+        if(saved){
+            entry.setVisibility(View.GONE);
+            k.add(kept,k.text("已在本机加密保存创建密钥",14,GREEN,true),13);
+            line(kept,button("更换密钥",false,replace),button("清除密钥",false,()->forget(origin)));
+        }
+        Runnable connect=()->{
+            String name=label.getText().toString().trim();
+            if(name.isEmpty()){message("请填写设备名称。",true);return;}
+            String value=secret.getText().toString().trim();
+            boolean reuse=saved&&entry.getVisibility()==View.GONE;
+            if(owner&&!reuse&&!value.matches("[a-zA-Z0-9_-]{32,256}")){
+                message("请填写正确的服务器创建密钥。",true);return;
+            }
+            String key=owner?(reuse?null:value):TripInvite.code(origin,value);
+            if(!owner&&key.isEmpty()){
+                message("邀请码格式有误，或邀请链接与所选服务不匹配。请核实来源后重试。",true);return;
             }
             int i=spinner.getSelectedItemPosition();
             String local=owner?ids.get(i):"";
-            String detail=url+"\n\n"+(owner?titles.get(i)+"\n将上传所有方案、行程备注、清单、同行人称呼和账单。照片、聊天和接口密钥留在手机。":"将从这个地址下载共享副本，之后双方都能编辑。")+"\n\n加入后启用前台自动同步，可随时暂停。请仅连接受信任的服务器。";
-            confirm(owner?"共享这趟旅行？":"加入这趟旅行？",detail,owner?"开始共享":"确认加入",()->
-                task("正在安全连接…",()->sync.connect(url,name,local,key),m->{
-                    secret.setText("");address=url;device=name;
-                    home(owner?"已创建共享，点「生成邀请码」邀请同行人。":"已加入「"+m.optString("title")+"」，可回旅行库查看。");
-                }));
-        }),14);
+            boolean keep=owner&&remember.isChecked();
+            Runnable send=()->task("正在安全连接…",()->sync.connect(origin,name,local,key,keep),m->{
+                secret.setText("");
+                home(!owner?"已加入「"+m.optString("title")+"」，可回旅行库查看。":
+                    m.optBoolean("profileWarning")?"共享已创建，但本机密钥设置未能更新，请检查保存状态。":
+                    "已创建共享，点「邀请同行人」发送邀请。");
+            },err->{if(err instanceof SyncManager.CreatorFailure)replace.run();});
+            String detail=origin+"\n\n"+(owner?titles.get(i)+"\n将上传所有方案、行程备注、清单、同行人称呼和账单。照片、聊天和接口密钥留在手机。":
+                "将从这个地址下载共享副本，之后双方都能编辑。")+"\n\n加入后启用前台自动同步，可随时暂停。请仅连接受信任的服务器。";
+            if(pinned)send.run();
+            else confirm(owner?"共享这趟旅行？":"加入这趟旅行？",detail,owner?"开始共享":"确认加入",send);
+        };
+        k.add(c,k.text(TripInvite.ORIGIN.equals(origin)?"TripBook 默认服务":"自建服务",14,INK,true),13);
+        note(c,origin);
+        if(pinned)note(c,"加入后会在前台自动同步，随时可暂停或退出。");
+        k.add(c,button(owner?"确认共享内容":pinned?"确认加入":"加入旅行",true,connect),14);
+        if(!pinned)line(c,button("更换服务",false,()->changeServer(owner,origin)),button("测试连接",false,()->
+            task("正在检查服务和证书…",()->{new SyncTransport(origin).health();return true;},ok->message("已连接 TripBook 服务 · 协议 1",false))));
+        else k.add(c,button("暂不加入",false,this::close),10);
         k.gap(body,14);
     }
     private void runSync(String uid,SyncSession.Conflict c,boolean mine){
@@ -228,48 +309,66 @@ final class SyncPanel {
             confirm("替换共享版本？","同行人的版本会在本机存成副本。其他成员下次同步时会收到你的版本。","保留副本并上传",()->runSync(uid,c,true))),10);
         k.add(card,button("暂时不改",false,()->home("未覆盖任一端。处理冲突前暂停本趟自动同步。")),10);
     }
-    private void webInvite(JSONObject m){
-        task("正在检查同一地址的网页版…",()->new SyncTransport(m.getString("origin")).webAddress(),url->{
-            section("邀请 iPhone 同行人",false);
-            LinearLayout first=k.card();k.add(body,first);
-            k.add(first,k.text("1   发送网页地址",17,INK,true));
-            note(first,"同行人用 Safari 打开链接，点「共享」→「添加到主屏幕」，再从桌面打开旅行手记。");
-            TextView host=k.text(url,14,INK,false);k.pad(host,12,10);k.bg(host,BG,10);k.add(first,host,12);
-            line(first,button("复制地址",false,()->copy("网页地址",url,false)),button("分享地址",true,()->{
-                // Only the verified public origin is shareable; keep names, codes and keys private.
-                Intent send=new Intent(Intent.ACTION_SEND).setType("text/plain")
-                    .putExtra(Intent.EXTRA_TEXT,"请用 Safari 打开旅行手记，添加到主屏幕后从桌面打开，再凭码加入。\n"+url);
-                try{ctx.startActivity(Intent.createChooser(send,"分享旅行手记网页地址"));}
-                catch(android.content.ActivityNotFoundException e){message("未找到分享应用，可以复制地址。",true);}
-            }));
-            LinearLayout second=k.card();k.add(body,second,12);
-            k.add(second,k.text("2   私下发送邀请码",17,INK,true));
-            k.add(second,k.text(m.optString("title"),15,BLUE,true),10);
-            note(second,"等对方准备好后再生成。对方可查看和编辑这趟旅行。邀请码 15 分钟内有效，仅可用一次，新码会替换旧码。");
-            k.add(second,button("生成一次性邀请码",true,()->task("生成一次性邀请…",()->sync.manage(m,"invite",null),result->{
-                String code=result.optString("invite");
-                if(!code.matches("[A-Za-z0-9_-]{22}")){message("邀请码格式异常，请检查服务。",true);return;}
-                second.removeAllViews();
-                k.add(second,k.text("2   私下发送邀请码",17,INK,true));
-                copyField(second,"一次性邀请码",code,true);
-                note(second,"对方选择「凭码加入」。15 分钟内限用一次，请勿转发创建密钥。");
-                k.add(second,button("完成",true,()->home("")),14);
-                scroll.post(()->scroll.fullScroll(View.FOCUS_DOWN));
-            })),14);
-        });
+    private static final class Invitation {
+        final String code,link;
+        final android.graphics.Bitmap qr;
+        Invitation(String value,String url,android.graphics.Bitmap image){code=value;link=url;qr=image;}
+    }
+    private void share(String text){
+        // Only send a freshly composed link or the public origin, never the incoming Intent or credentials.
+        Intent send=new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,text);
+        try{ctx.startActivity(Intent.createChooser(send,"私下分享给同行人"));}
+        catch(android.content.ActivityNotFoundException e){message("未找到分享应用，请使用复制。",true);}
     }
     private void invite(JSONObject m){
-        task("生成一次性邀请…",()->sync.manage(m,"invite",null),result->{
+        String origin=m.optString("origin");
+        int size=Math.min(1024,Math.min(k.dp(212),ctx.getResources().getDisplayMetrics().widthPixels-k.dp(88)));
+        task("正在生成一次性邀请…",()->{
+            boolean web=TripInvite.ORIGIN.equals(origin);
+            if(!web){
+                try{web=new SyncTransport(origin).supportsInvites();}
+                catch(Exception legacy){/* Original Go servers support manual invitations only. */}
+            }
+            String code=sync.manage(m,"invite",null).optString("invite");
+            if(!code.matches("[A-Za-z0-9_-]{22}"))throw new SyncTransport.Failure(0,"邀请码格式异常，请检查服务。");
+            String link=web?TripInvite.link(origin,code):"";
+            android.graphics.Bitmap qr=null;
+            if(web)try{qr=InviteQr.bitmap(link,size);}
+            catch(IllegalArgumentException unavailable){/* The link and code are still usable. */}
+            return new Invitation(code,link,qr);
+        },inv->{
             section("邀请同行人",false);
             LinearLayout c=k.card();k.add(body,c);
             k.add(c,k.text(m.optString("title"),18,INK,true));
-            note(c,"请同行人在「我的 → 同行同步 → 凭码加入」中填写以下两项。获邀设备能查看并编辑这趟旅行。");
-            String code=result.optString("invite");
-            if(!code.matches("[A-Za-z0-9_-]{22}")){message("邀请码格式异常，请检查服务。",true);return;}
-            copyField(c,"服务器地址",m.optString("origin"),false);
-            copyField(c,"一次性邀请码",code,true);
-            note(c,"15 分钟内有效，只能使用一次。再次生成会让旧码失效，请私下发送。");
-            k.add(c,button("完成",true,()->home("")),15);
+            note(c,"同行人可查看并编辑。邀请 15 分钟内有效，限用一次。再次生成会使上次邀请失效。");
+            boolean web=!inv.link.isEmpty();
+            if(web){
+                if(inv.qr!=null){
+                    ImageView qr=new ImageView(ctx);
+                    qr.setImageBitmap(inv.qr);
+                    qr.setContentDescription("这趟旅行的一次性邀请二维码");
+                    qr.setScaleType(ImageView.ScaleType.CENTER);
+                    c.addView(qr,new LinearLayout.LayoutParams(MATCH,size));
+                }
+                line(c,button("复制链接",false,()->copy("邀请链接",inv.link,true)),button("分享链接",true,()->share(inv.link)));
+                note(c,"请私下发送。安卓可直接打开或在「凭码加入」粘贴链接。iPhone 用相机扫码或在 Safari 打开。");
+            }else note(c,"此服务未确认支持邀请链接。请同行人在「我的 → 同行同步 → 凭码加入」中选择同一服务，再填写邀请码。");
+            LinearLayout manual=k.col();
+            if(web){
+                TextView more=k.btn("查看单码和服务器地址",null,false);
+                hit(more,()->{
+                    boolean expand=manual.getVisibility()!=View.VISIBLE;
+                    manual.setVisibility(expand?View.VISIBLE:View.GONE);
+                    more.setText(expand?"收起单码和服务器地址":"查看单码和服务器地址");
+                    if(expand)scroll.post(()->scroll.fullScroll(View.FOCUS_DOWN));
+                });
+                k.add(c,more,9);manual.setVisibility(View.GONE);
+            }
+            k.add(c,manual);
+            copyField(manual,"一次性邀请码",inv.code,true);
+            copyField(manual,"服务器地址",origin,false);
+            k.add(manual,button("仅分享服务器地址",false,()->share(origin+"/")),8);
+            k.add(c,button("完成",false,()->home("")),12);
         });
     }
     private void copyField(LinearLayout c,String name,String value,boolean sensitive){
