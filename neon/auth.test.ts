@@ -296,3 +296,28 @@ if ('url' in pool) {
     }
   });
 }
+
+test('credential-free registration connectivity check does not sign in or consume an invitation', async () => {
+  const state = () =>
+    sql(`SELECT (SELECT count(*) FROM tripbook.accounts) AS users,
+    (SELECT count(*) FROM tripbook.sessions) AS sessions,
+    (SELECT sum(remaining) FROM tripbook.registration_codes) AS available,
+    (SELECT sum(count) FROM tripbook.auth_limits) AS attempts`);
+  const before = await state();
+  const probe = { probe: 'connection' };
+  assert.deepEqual(await call('auth/register', probe), {
+    status: 200,
+    service: 'tripbook',
+    registration: 'invite',
+  });
+  await call('auth/register', { ...probe, inviteCode }, '', 400);
+  await call(
+    'auth/register',
+    { ...probe, username: '测试账号', password: random(16), device, inviteCode },
+    '',
+    400,
+  );
+  await call('auth/register', { probe: 'other' }, '', 400);
+  await call('auth/login', probe, '', 400);
+  assert.deepEqual(await state(), before);
+});

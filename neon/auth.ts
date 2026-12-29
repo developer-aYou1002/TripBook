@@ -46,7 +46,7 @@ const paths: Record<string, string[]> = {
   'POST logout': [],
 };
 type Fields = Record<string, string>;
-async function read(req: Request, keys: string[]): Promise<Fields> {
+async function read(req: Request, keys: string[], allowCheck: boolean): Promise<Fields> {
   if (req.method === 'GET') return {};
   if (!/^application\/json(?:\s*;|$)/i.test(req.headers.get('content-type') || '')) invalid();
   const reader = req.body?.getReader();
@@ -68,6 +68,17 @@ async function read(req: Request, keys: string[]): Promise<Fields> {
   } catch {
     invalid();
   }
+  // A connectivity check exercises exactly the registration POST path.
+  // Only the single literal field is accepted. It never reaches credentials().
+  if (
+    allowCheck &&
+    body &&
+    typeof body === 'object' &&
+    !Array.isArray(body) &&
+    Object.keys(body).length === 1 &&
+    (body as Row).probe === 'connection'
+  )
+    return { probe: 'connection' };
   if (
     !body ||
     typeof body !== 'object' ||
@@ -323,7 +334,15 @@ export async function handleAuth(pool: Connections, req: Request): Promise<Respo
     const op = url.pathname.slice('/v1/auth/'.length);
     const path = req.method + ' ' + op;
     if (!Object.hasOwn(paths, path)) fail(404, 'not_found');
-    const body = await read(req, paths[path]);
+    const body = await read(req, paths[path], op === 'register');
+    if (op === 'register' && body.probe === 'connection') {
+      return await connection(pool, async (db) => {
+        await db.query(
+          'SELECT a.is_admin, c.remaining FROM tripbook.accounts a, tripbook.registration_codes c LIMIT 0',
+        );
+        return reply(200, { service: 'tripbook', registration: 'invite' });
+      });
+    }
     if (['login', 'register', 'reset'].includes(op)) return await credentials(pool, op, body);
     const bearer = /^Bearer ([\w-]{43})$/.exec(req.headers.get('authorization') || '');
     if (!bearer) unauthorized();
