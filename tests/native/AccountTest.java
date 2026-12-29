@@ -45,12 +45,14 @@ public final class AccountTest {
         public Certificate[] getServerCertificates(){return null;}
         public String getCipherSuite(){return "mock";}
         public OutputStream getOutputStream(){return sent;}
-        public int getResponseCode(){
+        public int getResponseCode()throws IOException{
             check(expectedPath.equals(url.toString())&&expectedMethod.equals(getRequestMethod()));
             check(!getInstanceFollowRedirects()&&!getUseCaches());
             check(java.util.Objects.equals(bearer,getRequestProperty("Authorization")));
             check(!sent.toString().contains(AUTH));
-            expectedPath=null;requests++;return expectedStatus;
+            expectedPath=null;requests++;
+            if(expectedStatus==0)throw new ConnectException("simulated shutdown");
+            return expectedStatus;
         }
         public InputStream getErrorStream(){return new ByteArrayInputStream(reply.getBytes(java.nio.charset.StandardCharsets.UTF_8));}
         public InputStream getInputStream()throws IOException{
@@ -59,11 +61,14 @@ public final class AccountTest {
     }
     private static final class Travel implements SyncSession.Engine {
         String snapshot=INITIAL,archived="";
+        Runnable beforePush;
         boolean orphanPhoto;
         public void check(){}
         public String call(String name,Object... args)throws Exception{
             switch(name){
-                case "snapshot":return snapshot;
+                case "snapshot":
+                    if(beforePush!=null)beforePush.run();
+                    return snapshot;
                 case "plan":
                     AccountTest.check(snapshot.equals(args[1]));
                     return new JSONObject().put("status",orphanPhoto?"conflict":"pull").toString();
@@ -256,6 +261,65 @@ public final class AccountTest {
         rejected(401,store::verifyLocal);
         check(!store.active()&&!store.available());
     }
+    private static void sameOriginOutage()throws Exception{
+        String host="https://offline.example.invalid:4422";
+        android.content.Context phone=new android.content.Context();
+        SyncLinks links=new SyncLinks();
+        new AccountStore(phone,null).select(host);
+        AccountStore first=new AccountStore(phone,links);
+        JSONObject login=new JSONObject().put("account","offline-user").put("username","Traveller")
+            .put("token",AUTH).put("expires",System.currentTimeMillis()+60000);
+        expectAt(host,"POST","auth/login",null,200,login.toString());
+        first.signIn("Traveller","fixture-only","手机",null);
+        check(first.approve());
+        JSONObject row=new JSONObject().put("id","local").put("origin",host).put("session",first.session())
+            .put("room","existing").put("owner",true).put("base",INITIAL).put("revision",3);
+        links.register(row);
+        String uid=row.getString("uid");
+        links.reauthorize(uid,DEVICE);
+
+        // Cold-start credential check has no trip database. Phone connectivity can
+        // still be up when its server is stopped, or a tunnel returns 503.
+        AccountStore boot=new AccountStore(phone,null);
+        boot.verifyLocal();
+        expectAt(host,"GET","auth/me",AUTH,0,"");
+        try{boot.me();throw new AssertionError();}catch(ConnectException expected){}
+        expectAt(host,"GET","auth/me",AUTH,503,"{}");
+        rejected(503,boot::me);
+        check(boot.available()&&boot.approved()&&boot.session().equals(first.session()));
+        AccountStore resumed=new AccountStore(phone,links);
+        Travel travel=new Travel();
+        String edited=new JSONObject().put("title","关服时修改").put("amount",520).toString();
+        travel.snapshot=edited;
+        SyncSession sync=new SyncSession(row,links.token(uid),travel,resumed.transport(row));
+        expectAt(host,"GET","trip?since=3",DEVICE,0,"");
+        try{sync.sync();throw new AssertionError();}catch(ConnectException expected){}
+        check(resumed.available()&&links.token(uid).equals(DEVICE)&&edited.equals(travel.snapshot));
+        check(row.getLong("revision")==3&&INITIAL.equals(row.getString("base")));
+
+        expectAt(host,"GET","auth/me",AUTH,200,login.toString());
+        resumed.me();
+        expectAt(host,"GET","trip?since=3",DEVICE,204,"");
+        travel.beforePush=()->expectAt(host,"PUT","trip",DEVICE,200,"{\"revision\":4}");
+        sync.sync();
+        check(sent().getLong("revision")==3&&sent().getJSONObject("trip").getInt("amount")==520);
+        check(row.getLong("revision")==4&&edited.equals(row.getString("base"))&&edited.equals(travel.snapshot));
+
+        // An expired login locks access, but a fresh login can renew the grant without replacing edits.
+        travel.snapshot=INITIAL;
+        expectAt(host,"GET","auth/me",AUTH,200,login.put("expires",1).toString());
+        resumed.me();
+        rejected(401,resumed::verifyLocal);
+        check(!resumed.active()&&links.retired.contains(uid)&&edited.equals(row.getString("base")));
+        String newKey="p".repeat(43);
+        expectAt(host,"POST","auth/login",null,200,login.put("token",newKey).put("expires",System.currentTimeMillis()+60000).toString());
+        resumed.signIn("Traveller","fixture-only","手机",null);
+        expectAt(host,"POST","cloud/restore",newKey,200,new JSONObject().put("token",DEVICE)
+            .put("room","existing").put("owner",true).put("revision",5).put("trip",new JSONObject(edited)).toString());
+        resumed.renew(row);
+        resumed.guard(row);
+        check(row.getLong("revision")==4&&edited.equals(row.getString("base"))&&INITIAL.equals(travel.snapshot));
+    }
     private static void migrateService()throws Exception{
         String host="https://private.example.invalid:4422",anotherPort=host.replace(":4422",":4423");
         String user="Migrator",pass="only-a-test-password",newToken="b".repeat(43);
@@ -374,6 +438,8 @@ public final class AccountTest {
         check(last.sent.toString().contains(DEVICE));
         permissions(api);
         check(requests==before+12&&expectedPath==null);
+        sameOriginOutage();
+        System.out.println("OK Android server shutdown: retained valid login and edits, resumed at last revision, renewed expired login without replacing edits");
         migrateService();
         System.out.println("OK Android private service: anonymous probes, isolated sessions by origin/port, explicit room reauthorization, preserved merge base and return to old login");
         System.out.println("OK invitation-only accounts, offline and expired login, profile and invite management, reconnect preserving merge base, one-time recovery, legacy setup, host isolation, private restore, viewer changes, promotion/demotion, invitations");
