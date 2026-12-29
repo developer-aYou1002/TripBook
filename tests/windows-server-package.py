@@ -111,7 +111,9 @@ def check(base, temp):
     """], env=env, cwd=base, check=True, timeout=25)
 
 
+from win_test_folder import allow_test_profile
 with tempfile.TemporaryDirectory() as work:
+    allow_test_profile(work)
     temp = Path(work)
     check(extract(temp / "portable server"), temp)
     print("OK Windows x64 bootstrap" if WIN else "OK archive checks only, no Windows processes executed")

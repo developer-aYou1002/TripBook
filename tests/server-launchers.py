@@ -4,7 +4,9 @@ from urllib.request import Request, ProxyHandler, build_opener
 import json, os, tempfile, subprocess, time
 root = Path(os.environ['TRIPBOOK_PACKAGE'])
 http = build_opener(ProxyHandler({}))
+from win_test_folder import allow_test_profile
 with tempfile.TemporaryDirectory() as tmp:
+    allow_test_profile(tmp)
     env=dict(os.environ,LOCALAPPDATA=tmp,TRIPBOOK_NO_OPEN='1')
     state=Path(tmp)/'TripBook-Server/session.json'
     def run(name):
