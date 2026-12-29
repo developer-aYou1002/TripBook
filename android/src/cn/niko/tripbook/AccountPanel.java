@@ -127,6 +127,21 @@ final class AccountPanel {
         banner.addView(overlay,MATCH,MATCH);
         body.addView(banner,MATCH,k.dp(145));
     }
+    private void connectionCheck(LinearLayout card){
+        k.add(card,p.button("检查注册连接",false,()->p.task("正在检查注册服务…",()->{
+            try{
+                new SyncTransport(SyncTransport.DEFAULT).checkRegistration();
+            }catch(SyncTransport.Failure known){throw known;}
+            catch(javax.net.ssl.SSLException bad){throw bad;}
+            catch(java.io.IOException unreachable){
+                throw new SyncTransport.Failure(0,"无法连接注册服务。请检查网络，或切换 Wi-Fi 和移动数据后再试。");
+            }catch(org.json.JSONException bad){
+                throw new SyncTransport.Failure(0,"注册服务没有返回预期结果。请切换网络后再试。");
+            }
+            return "注册服务连接正常。检查未提交表单，也没有使用邀请码。";
+        },notice->p.message(notice,false))),8);
+        p.note(card,"只检查网络，不发送账号、密码或邀请码。");
+    }
     private void login(){login("");}
     private void login(String user){
         if(!ctx.locked()){ctx.relock("");return;}
@@ -165,7 +180,7 @@ final class AccountPanel {
         EditText repeat=password(c,"确认密码","再次输入密码");
         reveal(c,pass,repeat);
         EditText invitation=setup?null:p.field(c,"注册邀请码","","输入管理员提供的 20 位邀请码",0,false);
-        if(!setup)p.note(c,"注册邀请码与加入旅行的短码不同。");
+        if(!setup)p.note(c,"管理员码也填在这里。用户名可自选，旅行邀请短码不能用于注册。");
         EditText phone=setup?null:device(c);
         p.note(c,"完成后请保存一次性恢复码，用于忘记密码时重置。");
         k.add(c,p.button(setup?"保存登录信息":"注册并登录",true,()->{
@@ -181,6 +196,7 @@ final class AccountPanel {
                     showRecovery(code,account.name(),setup?"登录信息已设置，其他设备需重新登录。":"注册成功，已在这台设备登录。",false);
                 },failure->{if(setup&&!account.active())login();});
         }),13);
+        if(!setup)connectionCheck(c);
     }
     private void reset(String initial){
         p.section("找回密码",false);

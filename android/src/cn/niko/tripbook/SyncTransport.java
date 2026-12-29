@@ -105,10 +105,21 @@ final class SyncTransport {
         boolean get=route.equals("auth/me")||route.equals("auth/invites")||route.equals("cloud/list");
         return request(get?"GET":"POST",route,token,get?null:data==null?"{}":data.toString());
     }
+    // Same host, HTTP method and path as registration. This call accepts no
+    // form data, does not attach a session, and must never retry a signup.
+    void checkRegistration()throws Exception{
+        JSONObject result=account("auth/register",null,new JSONObject().put("probe","connection"));
+        if(!"tripbook".equals(result.optString("service"))||!"invite".equals(result.optString("registration")))
+            throw new Failure(0,"注册服务返回异常，请切换网络后再试。");
+    }
     static Failure error(int code,String route) {return error(code,route,"");}
     private static Failure error(int code,String route,String reason) {
         if(route.startsWith("auth/")){
-            if("invalid_invite_code".equals(reason))return new Failure(code,"注册邀请码无效、已使用或已过期，请向管理员索取新码。");
+            if("invalid_invite_code".equals(reason))return new Failure(code,"注册邀请码不正确、已用完或已过期。请复制完整的 20 位注册码，或向管理员确认。");
+            if(route.equals("auth/register")&&code==403)
+                return new Failure(code,"注册请求被拒绝（403），无法确认邀请码状态。请切换 Wi-Fi 或移动数据，再点「检查注册连接」。");
+            if((route.equals("auth/login")||route.equals("auth/reset"))&&code==403)
+                return new Failure(code,"账号服务拒绝了请求（403）。请切换 Wi-Fi 或移动数据后重试。");
             if("invalid_profile".equals(reason))return new Failure(code,"请核对头像和昵称，昵称需为 1–24 个字。");
             if(route.matches("auth/(invite|invites|cancel)")&&code==403)return new Failure(code,"只有管理员可以管理注册邀请码。");
             switch(code){

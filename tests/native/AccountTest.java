@@ -20,6 +20,13 @@ public final class AccountTest {
         try{work.run();throw new AssertionError("unexpected success");}
         catch(SyncTransport.Failure failure){check(failure.status==status);}
     }
+    private static void denied(String hint,Work work)throws Exception{
+        try{work.run();throw new AssertionError("unexpected success");}
+        catch(SyncTransport.Failure failure){
+            check(failure.status==403&&failure.getMessage().contains(hint));
+            check(!failure.getMessage().contains("设备没有权限")&&!failure.getMessage().contains("PRIVATE"));
+        }
+    }
     private static void expect(String method,String path,String key,int status,String raw){
         expectedPath=TripInvite.ORIGIN+"/v1/"+path;
         expectedMethod=method;bearer=key==null?null:"Bearer "+key;expectedStatus=status;reply=raw;
@@ -144,7 +151,21 @@ public final class AccountTest {
         links.register(new JSONObject().put("room","guest"));
         rejected(400,()->store.signIn(user,pass,"测试手机",""));
         expect("POST","auth/register",null,403,"{\"error\":\"invalid_invite_code\"}");
-        rejected(403,()->store.signIn(user,pass,"测试手机",enrollment));
+        denied("注册邀请码不正确",()->store.signIn(user,pass,"测试手机",enrollment));
+        for(String raw:new String[]{"","<html>PRIVATE</html>","{\"error\":\"PRIVATE\"}"}){
+            expect("POST","auth/register",null,403,raw);
+            denied("注册请求被拒绝（403）",()->store.signIn(user,pass,"测试手机",enrollment));
+        }
+        SyncTransport reg=new SyncTransport(SyncTransport.DEFAULT);
+        expect("POST","auth/register",null,200,new JSONObject().put("service","tripbook").put("registration","invite").toString());
+        reg.checkRegistration();
+        check(sent().length()==1&&sent().getString("probe").equals("connection"));
+        expect("POST","auth/register",null,200,"{}");
+        rejected(0,reg::checkRegistration);
+        expect("POST","auth/register",null,403,"Access Denied");
+        denied("检查注册连接",reg::checkRegistration);
+        expect("POST","auth/login",null,403,"");
+        denied("账号服务拒绝",()->store.signIn(user,pass,"测试手机",null));
         check(!store.active());
         expect("POST","auth/register",null,200,new JSONObject(login.toString()).put("recoveryCode",code).toString());
         check(code.equals(store.signIn(user,pass,"测试手机",enrollment)));
