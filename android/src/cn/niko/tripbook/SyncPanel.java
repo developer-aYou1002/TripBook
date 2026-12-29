@@ -127,7 +127,12 @@ final class SyncPanel {
         status.setVisibility(text.isEmpty()?View.GONE:View.VISIBLE);status.setText(text);
         status.setTextColor(error?RED:GREEN);status.setBackgroundColor(error?0xfffdefe8:0xffe1f3eb);
     }
+    void requireSaved(){
+        close.setVisibility(View.INVISIBLE);dialog.setCancelable(false);
+        back=()->message("请保存恢复码后点「我已保存」。",false);
+    }
     void section(String name,boolean top){
+        if(close.getVisibility()!=View.VISIBLE){close.setVisibility(View.VISIBLE);dialog.setCancelable(true);}
         body.removeAllViews();scroll.scrollTo(0,0);
         title.setText(name);close.setText(top?"完成":"返回");
         back=top?this::close:()->home("");
@@ -222,7 +227,7 @@ final class SyncPanel {
     private void bind(JSONObject m){
         boolean owner=m.optBoolean("owner");
         confirm("绑定当前账号？","将「"+m.optString("title")+"」的"+(owner?"管理员":"同行人")+
-            "权限绑定到 "+sync.account.email()+"。换机可恢复，无法改绑到其他账号。"+
+            "权限绑定到 "+sync.account.name()+"。换机可恢复，无法改绑到其他账号。"+
             (owner?"绑定后自动备份该云端旅行。":""),"确认绑定",()->
             task("正在绑定…",()->sync.account.bind(m.getString("uid")),this::home));
     }
@@ -301,7 +306,7 @@ final class SyncPanel {
         EditText label=field(c,"设备名称",signed?sync.account.device():sync.links.deviceName(),"例如  小林的手机",64,false);
         CheckBox account=new CheckBox(ctx);
         if(signed){
-            account.setText("使用账号同步 · "+sync.account.email());
+            account.setText("使用账号同步 · "+sync.account.name());
             account.setChecked(true);account.setTextColor(INK);account.setTextSize(14);k.add(c,account,10);
             note(c,"登录账号可换机恢复。取消勾选可沿用仅设备授权的创建密钥。");
         }
@@ -358,7 +363,7 @@ final class SyncPanel {
                     m.optBoolean("profileWarning")?"共享已创建，但本机密钥设置未能更新，请检查保存状态。":
                     "已创建共享，点「邀请同行人」发送邀请。");
             },err->{if(err instanceof SyncManager.CreatorFailure)replace.run();});
-            String detail=origin+"\n\n"+(useAccount?"将绑定到 "+sync.account.email()+" 并启用云端自动备份。\n":"")+(owner?titles.get(i)+"\n将上传所有方案、行程备注、清单、同行人称呼和账单。照片、聊天和接口密钥留在手机。":
+            String detail=origin+"\n\n"+(useAccount?"将绑定到 "+sync.account.name()+" 并启用云端自动备份。\n":"")+(owner?titles.get(i)+"\n将上传所有方案、行程备注、清单、同行人称呼和账单。照片、聊天和接口密钥留在手机。":
                 "将从这个地址下载共享副本。编辑权限由发起人设置。")+"\n\n加入后启用前台自动同步，可随时暂停。请仅连接受信任的服务器。";
             if(pinned)send.run();
             else confirm(owner?"共享这趟旅行？":"加入这趟旅行？",detail,owner?"开始共享":"确认加入",send);
@@ -465,7 +470,7 @@ final class SyncPanel {
         TextView text=k.text(value,16,INK,true);text.setTextIsSelectable(false);k.add(c,text,4);
         k.add(c,button("复制"+name,false,()->copy(name,value,sensitive)),8);
     }
-    private void copy(String name,String value,boolean sensitive){
+    void copy(String name,String value,boolean sensitive){
         ClipboardManager cb=(ClipboardManager)ctx.getSystemService(Context.CLIPBOARD_SERVICE);
         ClipData data=ClipData.newPlainText(name,value);
         if(sensitive){

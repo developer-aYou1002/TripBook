@@ -95,20 +95,42 @@ final class SyncTransport {
     // expose a method taking a URL, arbitrary method, or a caller-supplied path.
     JSONObject account(String route,String token,JSONObject data)throws Exception{
         if(!DEFAULT.equals(origin))throw new Failure(0,"账号仅适用于旅行手记默认服务。");
-        if(!route.matches("auth/(send|verify|logout|revoke|me)|cloud/(list|create|bind|detach|restore|backup|read|delete)"))
+        if(!route.matches("auth/(register|login|reset|change|recovery|setup|logout|revoke|me)|cloud/(list|create|bind|detach|restore|backup|read|delete)"))
             throw new IllegalArgumentException();
-        boolean anonymous=route.equals("auth/send")||route.equals("auth/verify");
+        boolean anonymous=route.equals("auth/register")||route.equals("auth/login")||route.equals("auth/reset");
         if(anonymous?token!=null:token==null||!token.matches("[a-zA-Z0-9_-]{43}"))
             throw new Failure(401,"账号登录已失效，请重新登录。");
         boolean get=route.equals("auth/me")||route.equals("cloud/list");
         return request(get?"GET":"POST",route,token,get?null:data==null?"{}":data.toString());
     }
-    static Failure error(int code,String route) {
+    static Failure error(int code,String route) {return error(code,route,"");}
+    private static Failure error(int code,String route,String reason) {
+        if(route.startsWith("auth/")){
+            switch(code){
+                case 400:
+                    if("invalid_username".equals(reason))return new Failure(code,"用户名需为 3–24 个字，可用汉字、字母、数字、短横线和下划线。");
+                    if("invalid_password".equals(reason))return new Failure(code,"密码需为 10–128 个字符，不能全是空白。");
+                    if("same_password".equals(reason))return new Failure(code,"请使用不同的新密码。");
+                    return new Failure(code,"请检查账号信息后重试。");
+                case 401:
+                    if(route.equals("auth/login"))return new Failure(code,"用户名或密码不正确。");
+                    if(route.equals("auth/reset"))return new Failure(code,"用户名或恢复码不正确，或恢复码已失效。");
+                    break;
+                case 403:
+                    if("setup_required".equals(reason))return new Failure(code,"请先为旧账号设置用户名和密码。");
+                    if(route.equals("auth/change")||route.equals("auth/recovery"))return new Failure(code,"当前密码不正确。");
+                    break;
+                case 409:
+                    if("already_setup".equals(reason))return new Failure(code,"该账号已设置登录信息，请刷新账号状态。");
+                    return new Failure(code,"这个用户名已被使用，请换一个。");
+                case 429:return new Failure(code,"尝试次数过多，请稍后再试。");
+            }
+        }
         boolean cloud=route.startsWith("auth/")||route.startsWith("cloud/");
         String hint;
         if(cloud)switch(code){
-            case 400:return new Failure(code,"请检查邮箱、验证码和设备名称。");
-            case 401:return new Failure(code,route.equals("auth/verify")?"验证码无效或已过期，请重新获取。":"账号登录已失效，请重新登录。");
+            case 400:return new Failure(code,"请检查提交的信息。");
+            case 401:return new Failure(code,"账号登录已失效，请重新登录。");
             case 403:return new Failure(code,"当前账号或设备没有权限，请核对旅行和账号。");
             case 404:return new Failure(code,"该记录不存在或已被删除，请刷新。");
             case 409:return new Failure(code,"该共享已绑定账号，请刷新云端旅行。");
@@ -124,6 +146,16 @@ final class SyncTransport {
             default: hint="同步服务返回异常（"+code+"），请核对地址与服务器配置。";
         }
         return new Failure(code,hint);
+    }
+    // Map only recognized error identifiers. Never surface a response body
+    // that might contain a credential or third-party service error.
+    private static String reason(HttpsURLConnection connection){
+        try(InputStream in=connection.getErrorStream()){
+            if(in==null)return "";
+            byte[] data=new byte[1024];int size=0,n;
+            while(size<data.length&&(n=in.read(data,size,data.length-size))>0)size+=n;
+            return new JSONObject(new String(data,0,size,StandardCharsets.UTF_8)).optString("error","");
+        }catch(Exception ignored){return "";}
     }
     private JSONObject request(String method,String route,String token,String body) throws Exception {
         String path=route.equals("manifest.webmanifest")?"/manifest.webmanifest":"/v1/"+route;
@@ -146,7 +178,7 @@ final class SyncTransport {
             }
             int status=c.getResponseCode();
             if(status==204&&route.startsWith("trip?"))return null;
-            if(status!=200&&status!=201)throw error(status,route);
+            if(status!=200&&status!=201)throw error(status,route,route.startsWith("auth/")?reason(c):"");
             int limit=(route.equals("join")||route.startsWith("trip?")||route.equals("cloud/read")
                     ||route.equals("cloud/restore"))?MAX_WIRE:128*1024;
             if(c.getContentLengthLong()>limit)throw error(413,route);

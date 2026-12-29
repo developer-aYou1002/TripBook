@@ -1,7 +1,5 @@
 package cn.niko.tripbook;
 
-import android.text.InputType;
-import android.util.Patterns;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -16,7 +14,7 @@ import org.json.JSONObject;
 import static cn.niko.tripbook.Kit.*;
 
 /** Shares the protected native sheet and serialized worker with SyncPanel.
- * OTP and account operations never pass through the offline planner. */
+ * Login secrets and account operations never pass through the offline planner. */
 final class AccountPanel {
     private static final String SCOPE="包含全部方案、行程、同行人称呼、清单和账本。照片、聊天和密钥留在本机。";
     private final SyncPanel p;
@@ -49,62 +47,173 @@ final class AccountPanel {
     private static String role(JSONObject item){
         return item.optBoolean("owner")?"管理员":"viewer".equals(item.optString("role"))?"只读":"可编辑";
     }
-    private void login(){
-        p.section("账号与云端",true);
-        LinearLayout c=card("用邮箱登录");
-        p.note(c,"首次验证邮箱即注册。登录后可在其他手机恢复云端旅行。");
-        EditText email=p.field(c,"邮箱地址","","输入常用邮箱",254,false);
-        email.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
-        TextView send=p.button("发送验证码",true,()->{
-            String address=email.getText().toString().trim();
-            if(!Patterns.EMAIL_ADDRESS.matcher(address).matches()){p.message("请填写正确的邮箱地址。",true);return;}
-            run("正在发送验证码…",()->account.send(address),sent->{
-                if(sent)verify(address);else p.message("发送失败，请稍后再试。",true);
-            });
-        });
-        k.add(c,send,16);
-        LinearLayout tip=card("也可以继续使用本机旅行库");
-        p.note(tip,"登录不会自动上传本机旅行。未登录时，行程、记账、文件夹备份和扫码加入仍可使用。");
-        k.add(tip,p.button("继续使用本机旅行库",false,p::close),12);
+    private EditText username(LinearLayout c,String user){
+        return p.field(c,"用户名",user,"3–24 个字，不区分英文大小写",0,false);
     }
-    private void verify(String address){
-        p.section("验证邮箱",false);p.back=this::login;
-        LinearLayout c=card("查看邮箱验证码");
-        p.note(c,"已发送至 "+address+"。未收到时也请检查垃圾邮件。");
-        EditText code=p.field(c,"六位验证码","","输入验证码",6,true);
-        code.setInputType(InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_VARIATION_PASSWORD);
-        EditText device=p.field(c,"这台设备的名称",account.device(),"例如  我的手机",64,false);
-        p.note(c,"这个名称会显示在登录设备和共享成员列表中。请勿使用邮箱等私人信息。");
-        k.add(c,p.button("验证并登录",true,()->{
-            String otp=code.getText().toString().trim(),name=device.getText().toString().trim();
-            if(!otp.matches("[0-9]{6}")){p.message("请输入六位数字验证码。",true);return;}
-            if(name.isEmpty()){p.message("请填写设备名称。",true);return;}
-            p.task("正在验证…",()->account.verify(address,otp,name),result->{
-                code.setText("");open("已登录。选择下方操作开始同步或恢复旅行。");
-            });
-        }),15);
-        TextView resend=p.button("重新发送",false,()->p.task("正在发送…",()->account.send(address),
-                sent->{if(sent)verify(address);else p.message("请稍后再试。",true);}));
-        p.line(c,resend,p.button("更换邮箱",false,this::login));
-        resend.setEnabled(false);resend.setAlpha(.6f);
-        resend.post(new Runnable(){
-            int seconds=60;
-            public void run(){
-                if(!resend.isAttachedToWindow())return;
-                if(seconds<=0){resend.setText("重新发送");resend.setEnabled(true);resend.setAlpha(1);return;}
-                resend.setText(seconds--+" 秒后重发");resend.postDelayed(this,1000);
+    private EditText password(LinearLayout c,String label,String hint){
+        return p.field(c,label,"",hint,0,true);
+    }
+    private void reveal(LinearLayout c,EditText... fields){
+        android.widget.CheckBox box=new android.widget.CheckBox(ctx);
+        box.setText("显示密码");box.setTextSize(14);box.setTextColor(MUTED);
+        box.setSaveEnabled(false);box.setMinHeight(k.dp(42));
+        box.setOnCheckedChangeListener((v,visible)->{
+            for(EditText field:fields){
+                int cursor=field.getSelectionEnd();
+                field.setTransformationMethod(visible?null:android.text.method.PasswordTransformationMethod.getInstance());
+                if(cursor>=0)field.setSelection(Math.min(cursor,field.length()));
             }
         });
-        code.requestFocus();
+        k.add(c,box,1);
+    }
+    private EditText device(LinearLayout c){
+        return p.field(c,"设备名称",account.device(),"如  我的手机",64,false);
+    }
+    private boolean problem(EditText field,String error){
+        p.message(error,true);field.requestFocus();return false;
+    }
+    private boolean validName(EditText field,String name){
+        return AccountInput.username(name)||problem(field,"用户名需为 3–24 个字，可用汉字、英文字母、数字、下划线和短横线，不能全是符号。");
+    }
+    private boolean validPassword(EditText field,String value,EditText repeat){
+        if(!AccountInput.password(value))return problem(field,"密码需为 10–128 个字符，不能全是空白。");
+        return repeat==null||value.contentEquals(repeat.getText())||problem(repeat,"两次输入的密码不一致。");
+    }
+    private boolean validDevice(EditText field,String value){
+        return !value.isEmpty()&&!value.matches("(?s).*\\p{Cc}.*")||problem(field,"请填写设备名称。");
+    }
+    private void login(){login("");}
+    private void login(String user){
+        p.section("账号与云端",true);
+        LinearLayout c=card("登录旅行手记");
+        EditText name=username(c,user);
+        EditText pass=password(c,"密码","输入密码");
+        reveal(c,pass);
+        EditText phone=device(c);
+        k.add(c,p.button("登录",true,()->{
+            String username=AccountInput.trim(name.getText().toString());
+            String password=pass.getText().toString(),device=AccountInput.trim(phone.getText().toString());
+            if(!validName(name,username)||!validPassword(pass,password,null)||!validDevice(phone,device))return;
+            p.task("正在登录…",()->account.signIn(username,password,device,false),unused->{
+                pass.setText(""); open("已登录，可恢复云端旅行或开启同步。");
+            });
+        }),13);
+        p.line(c,p.button("注册账号",false,()->register(false,name.getText().toString())),
+            p.button("忘记密码",false,()->reset(name.getText().toString())));
+        LinearLayout tip=card("继续使用本机旅行库");
+        p.note(tip,"登录不会自动上传旅行。无需登录也可记账、备份和扫码加入。");
+        k.add(tip,p.button("暂不登录",false,p::close),12);
+    }
+    private void register(boolean setup,String initial){
+        p.section(setup?"设置登录信息":"注册账号",false);
+        LinearLayout c=card(setup?"为原账号设置用户名和密码":"创建旅行手记账号");
+        if(setup)p.note(c,"保留现有旅行、权限和本次登录，其他设备需重新登录。");
+        p.note(c,"用户名可用汉字、英文字母、数字、下划线和短横线。请记住用户名，找回密码时会用到。");
+        EditText name=username(c,initial);
+        p.back=()->{if(setup)open("");else login(name.getText().toString());};
+        EditText pass=password(c,"密码","10–128 个字符");
+        EditText repeat=password(c,"确认密码","再次输入密码");
+        reveal(c,pass,repeat);
+        EditText phone=setup?null:device(c);
+        p.note(c,"完成后请保存一次性恢复码，用于忘记密码时重置。");
+        k.add(c,p.button(setup?"保存登录信息":"注册并登录",true,()->{
+            String username=AccountInput.trim(name.getText().toString()),password=pass.getText().toString();
+            String device=setup?"":AccountInput.trim(phone.getText().toString());
+            if(!validName(name,username)||!validPassword(pass,password,repeat)||(!setup&&!validDevice(phone,device)))return;
+            p.task(setup?"正在设置…":"正在注册…",
+                ()->setup?account.setup(username,password):account.signIn(username,password,device,true),
+                code->{
+                    pass.setText("");repeat.setText("");
+                    showRecovery(code,account.name(),setup?"登录信息已设置，其他设备需重新登录。":"注册成功，已在这台设备登录。",false);
+                },failure->{if(setup&&!account.active())login();});
+        }),13);
+    }
+    private void reset(String initial){
+        p.section("找回密码",false);
+        LinearLayout c=card("使用恢复码重置密码");
+        p.note(c,"使用最近一次保存的恢复码。重置后所有设备都会退出账号，旧恢复码同时失效。");
+        EditText name=username(c,initial);
+        p.back=()->login(name.getText().toString());
+        EditText code=p.field(c,"恢复码","","粘贴 32 位恢复码",0,true);
+        EditText next=password(c,"新密码","10–128 个字符");
+        EditText repeat=password(c,"确认新密码","再次输入新密码");
+        reveal(c,next,repeat);
+        k.add(c,p.button("重置密码",true,()->{
+            String username=AccountInput.trim(name.getText().toString()),token=AccountInput.recovery(code.getText().toString());
+            String value=next.getText().toString();
+            if(!validName(name,username))return;
+            if(token.isEmpty()){problem(code,"请填写完整的 32 位恢复码，可保留短横线。");return;}
+            if(!validPassword(next,value,repeat))return;
+            p.task("正在重置密码…",()->account.reset(username,token,value),fresh->{
+                next.setText("");repeat.setText("");code.setText("");
+                showRecovery(fresh,username,"密码已重置，所有设备都需要重新登录。",true);
+            });
+        }),12);
+        p.note(c,"如果仍记得密码，可先登录，在「账号安全」里重新生成恢复码。密码和恢复码都遗失时，无法自助恢复。");
+    }
+    private void security(){
+        nested("账号安全");
+        LinearLayout c=card(account.name());
+        p.note(c,"修改密码后保留当前设备的登录，其他设备会退出账号。");
+        k.add(c,p.button("修改密码",true,()->passwordAction(false)),12);
+        LinearLayout recovery=card("一次性恢复码");
+        p.note(recovery,"忘记密码时可用用户名和恢复码重置。无法再次查看旧码，遗失后可用当前密码生成新码。");
+        k.add(recovery,p.button("重新生成恢复码",false,()->passwordAction(true)),12);
+    }
+    private void passwordAction(boolean rotate){
+        String title=rotate?"重新生成恢复码":"修改密码";
+        p.section(title,false);p.back=this::security;
+        LinearLayout c=card(account.name());
+        p.note(c,rotate?"生成后旧恢复码立即失效，设备登录不变。":"确认后其他设备退出登录，旧恢复码失效。当前设备保持登录。");
+        EditText current=password(c,"当前密码","输入当前密码");
+        EditText next=rotate?null:password(c,"新密码","10–128 个字符");
+        EditText repeat=rotate?null:password(c,"确认新密码","再次输入新密码");
+        if(rotate)reveal(c,current);else reveal(c,current,next,repeat);
+        k.add(c,p.button(rotate?"生成新恢复码":"确认修改",true,()->{
+            String old=current.getText().toString(),value=rotate?"":next.getText().toString();
+            if(!validPassword(current,old,null))return;
+            if(!rotate){
+                if(!validPassword(next,value,repeat))return;
+                if(value.equals(old)){problem(next,"新密码不能和当前密码相同。");return;}
+            }
+            run("正在"+title+"…",()->rotate?account.rotate(old):account.change(old,value),code->{
+                current.setText("");
+                if(!rotate){next.setText("");repeat.setText("");}
+                showRecovery(code,account.name(),rotate?"已生成新恢复码。":"密码已修改，其他设备已退出账号。",false);
+            });
+        }),12);
+    }
+    private void showRecovery(String code,String username,String result,boolean signedOut){
+        p.section("保存恢复码",false);p.requireSaved();
+        LinearLayout c=card(username);
+        p.note(c,result);
+        TextView value=k.text(code.substring(0,19)+"\n"+code.substring(20),17,INK,true);
+        value.setTypeface(android.graphics.Typeface.MONOSPACE);
+        value.setGravity(android.view.Gravity.CENTER);
+        value.setSaveEnabled(false);value.setTextIsSelectable(false);
+        value.setImportantForAutofill(android.view.View.IMPORTANT_FOR_AUTOFILL_NO);
+        if(android.os.Build.VERSION.SDK_INT>=29)value.setImportantForContentCapture(android.view.View.IMPORTANT_FOR_CONTENT_CAPTURE_NO);
+        k.bg(value,SKY,12);k.pad(value,8,15);k.add(c,value,14);
+        p.note(c,"每行四组，合计 32 位。恢复码只显示这一次，旧码已失效。请把用户名和恢复码存入密码管理器，不要转发。");
+        k.add(c,p.button("复制恢复码",false,()->p.copy("恢复码",code,true)),12);
+        k.add(c,p.button("我已保存",true,()->{
+            value.setText("");
+            if(signedOut){login(username);p.message("请用新密码登录。",false);}
+            else open("登录信息已更新。请妥善保管恢复码。");
+        }),9);
     }
     void open(String banner){
         if(!account.active()){
             login();if(!banner.isEmpty())p.message(banner,false);return;
         }
         p.section("账号与云端",true);
-        LinearLayout header=card(account.email());
+        LinearLayout header=card(account.name());
         k.bg(header,SKY,20);
         k.add(header,k.text("当前设备  ·  "+account.device(),13,BLUE,true),8);
+        if(account.needsSetup()){
+            p.note(header,"请先设置用户名和密码，方便换机登录，已有数据和授权保留。");
+            k.add(header,p.button("设置用户名和密码",true,()->register(true,"")),11);
+        }else k.add(header,p.button("账号安全",false,this::security),11);
         p.line(header,p.button("登录设备",false,this::devices),p.button("退出登录",false,this::logout));
         LinearLayout cloud=card("我的云端旅行");
         p.note(cloud,"只同步选中的旅行。其他设备可在这里恢复，恢复后自动接收前台更新。");
@@ -118,7 +227,11 @@ final class AccountPanel {
     }
     private void logout(){
         nested("退出登录");
-        LinearLayout c=card("退出 "+account.email()+"？");
+        LinearLayout c=card("退出 "+account.name()+"？");
+        if(account.needsSetup()){
+            k.add(c,k.text("尚未设置用户名和密码，退出后可能无法再次登录。",14,RED,true),10);
+            k.add(c,p.button("先设置登录信息",false,()->register(true,"")),10);
+        }
         p.note(c,"这台设备将停止账号同步，并移除本机登录凭证。未上传的修改仍在手机上，建议先完成同步。未绑定的游客共享不受影响。");
         p.note(c,"本机行程和账本仍可查看。若要把手机交给他人，请另行处理本机资料。");
         k.add(c,p.button("确认退出登录",true,()->submit("正在退出…",()->account.logout(false))),14);
@@ -138,7 +251,7 @@ final class AccountPanel {
                 LinearLayout c=card(name+(current?" · 本机":""));
                 p.note(c,"登录时间  "+date(row.optLong("added")));
                 if(current)p.note(c,"本次登录有效至  "+date(result.optLong("expires")));
-                else k.add(c,p.button("远程退出",false,()->p.confirm("退出「"+name+"」？","此设备需要重新验证邮箱才能登录。","远程退出",()->
+                else k.add(c,p.button("远程退出",false,()->p.confirm("退出「"+name+"」？","此设备需要重新登录才能同步账号旅行。","远程退出",()->
                     run("正在撤销登录…",()->account.revoke(row.getString("id")),ok->devices()))),10);
             }
         });
@@ -158,7 +271,7 @@ final class AccountPanel {
         },list->{
             if(list.length()==0){
                 LinearLayout c=card("暂时没有云端旅行");
-                p.note(c,"在原设备上「开启同步」或「绑定已有共享」，再用同一个邮箱在这里恢复。");
+                p.note(c,"在原设备上「开启同步」或「绑定已有共享」，再用同一个账号在这里恢复。");
                 p.line(c,p.button("开启同步",true,()->picker(false)),p.button("绑定已有共享",false,this::bind));
             }
             for(int i=0;i<list.length();i++){
@@ -195,7 +308,7 @@ final class AccountPanel {
                 LinearLayout c=card(title+(row.optBoolean("archived")?" · 已归档":""));
                 if(!date.isEmpty())p.note(c,date);
                 String label=backup?"备份当前版本":"开启同步";
-                k.add(c,p.button(label,false,()->p.confirm(label+"？","「"+title+"」将上传至 "+account.email()+"。"+SCOPE+
+                k.add(c,p.button(label,false,()->p.confirm(label+"？","「"+title+"」将上传至 "+account.name()+"。"+SCOPE+
                     (backup?"本次备份不会改变共享或同步设置。":"后续编辑会自动同步并保留云端备份。"),label,()->submit("正在上传…",()->{
                         if(backup)return account.backup(local,sync.engine("",false));
                         account.create(local,account.device(),sync.engine("",false));
@@ -220,7 +333,7 @@ final class AccountPanel {
                 LinearLayout c=card(title);
                 p.note(c,role(m)+" · "+m.optString("device")+" · 版本 "+m.optLong("revision"));
                 k.add(c,p.button("绑定当前账号",false,()->p.confirm("绑定「"+title+"」？",
-                    "将把当前授权绑定到 "+account.email()+"，可在新设备恢复。绑定后不能改绑其他账号。","确认绑定",()->
+                    "将把当前授权绑定到 "+account.name()+"，可在新设备恢复。绑定后不能改绑其他账号。","确认绑定",()->
                     submit("正在绑定…",()->account.bind(m.getString("uid"))))),10);
             }
             if(count==0)p.note(card("没有待绑定的共享"),"已登录后使用账号创建的旅行已自动绑定。扫码加入的旅行可在这里绑定。");

@@ -18,7 +18,8 @@ final class AccountStore {
         this.links=links;
     }
     private SyncTransport api()throws Exception{return new SyncTransport(TripInvite.ORIGIN);}
-    String email(){return profile.getString("email","");}
+    String name(){return profile.getString("username","原有账号");}
+    boolean needsSetup(){return active()&&profile.getString("username","").isEmpty();}
     String device(){return profile.getString("device",links.deviceName());}
     String session(){return profile.getString("session","");}
     boolean active(){return !session().isEmpty();}
@@ -29,21 +30,25 @@ final class AccountStore {
     private DeepSeekVault vault(String id){return new DeepSeekVault(context,id);}
     private SyncTransport.Failure invalid(){return new SyncTransport.Failure(401,"账号登录已失效，请重新登录。");}
 
-    boolean send(String email)throws Exception{
-        if(active())throw new SyncTransport.Failure(0,"请先退出当前账号。");
-        return api().account("auth/send",null,new JSONObject().put("email",email)).getBoolean("ok");
+    private static String issued(JSONObject result)throws Exception{
+        String code=result.optString("recoveryCode","");
+        if(!AccountInput.issued(code))throw new SyncTransport.Failure(0,"未收到完整恢复码。请核对登录状态，登录后可重新生成。");
+        return code;
     }
-    String verify(String email,String code,String device)throws Exception{
+    /** Persist only a vault reference and profile labels. The password and
+     * recovery code never enter SharedPreferences or library backups. */
+    String signIn(String username,String password,String device,boolean create)throws Exception{
         if(active())throw new SyncTransport.Failure(0,"请先退出当前账号。");
-        JSONObject response=api().account("auth/verify",null,
-            new JSONObject().put("email",email).put("code",code).put("device",device));
-        String token=response.getString("token"),address=response.getString("email");
-        String id=UUID.randomUUID().toString();
+        JSONObject response=api().account(create?"auth/register":"auth/login",null,
+            new JSONObject().put("username",username).put("password",password).put("device",device));
+        String token=response.getString("token"),name=response.getString("username");
+        String id=UUID.randomUUID().toString(),code="";
         try{
-            if(!address.equalsIgnoreCase(email)||!token.matches("[a-zA-Z0-9_-]{43}")||
+            if(!AccountInput.username(name)||!name.equalsIgnoreCase(username)||!token.matches("[a-zA-Z0-9_-]{43}")||
                 response.getString("account").isEmpty()||response.getLong("expires")<=0)throw new IOException();
+            if(create)code=issued(response);
             vault(id).put(token);
-            if(!profile.edit().putString("session",id).putString("email",address)
+            if(!profile.edit().clear().putString("session",id).putString("username",name)
                     .putString("device",device).putString("account",response.getString("account")).commit())
                 throw new IOException();
         }catch(Exception failure){
@@ -52,7 +57,26 @@ final class AccountStore {
             try{api().account("auth/logout",token,null);}catch(Exception ignored){}
             throw failure;
         }
-        return address;
+        return code;
+    }
+    String reset(String username,String recovery,String password)throws Exception{
+        if(active())throw new SyncTransport.Failure(0,"请先退出当前账号。");
+        return issued(api().account("auth/reset",null,new JSONObject().put("username",username)
+            .put("recoveryCode",recovery).put("newPassword",password)));
+    }
+    String change(String current,String password)throws Exception{
+        return issued(request("auth/change",new JSONObject().put("currentPassword",current).put("newPassword",password)));
+    }
+    String rotate(String current)throws Exception{
+        return issued(request("auth/recovery",new JSONObject().put("currentPassword",current)));
+    }
+    String setup(String username,String password)throws Exception{
+        if(!needsSetup())throw new SyncTransport.Failure(0,"请先核对原有账号的登录状态。");
+        JSONObject result=request("auth/setup",new JSONObject().put("username",username).put("password",password));
+        String name=result.getString("username");
+        if(!name.equalsIgnoreCase(username)||!AccountInput.username(name))throw new IOException();
+        if(!profile.edit().remove("email").putString("username",name).commit())throw new IOException();
+        return issued(result);
     }
     private JSONObject request(String route,JSONObject data)throws Exception{
         String id=session();
@@ -82,6 +106,11 @@ final class AccountStore {
     JSONObject me()throws Exception{
         JSONObject result=request("auth/me",null);
         if(!profile.getString("account","").equals(result.getString("account")))throw invalid();
+        if(needsSetup()&&!result.optBoolean("needsSetup")&&!result.isNull("username")){
+            String user=result.getString("username");
+            if(!AccountInput.username(user)||!profile.edit().remove("email").putString("username",user).commit())
+                throw new IOException();
+        }
         return result;
     }
     JSONObject revoke(String id)throws Exception{return request("auth/revoke",new JSONObject().put("id",id));}

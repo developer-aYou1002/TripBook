@@ -41,6 +41,7 @@ public final class AccountTest {
             check(!sent.toString().contains(AUTH));
             expectedPath=null;requests++;return expectedStatus;
         }
+        public InputStream getErrorStream(){return new ByteArrayInputStream(reply.getBytes(java.nio.charset.StandardCharsets.UTF_8));}
         public InputStream getInputStream()throws IOException{
             return new ByteArrayInputStream(reply.getBytes("UTF-8"));
         }
@@ -115,23 +116,90 @@ public final class AccountTest {
         check(last.sent.toString().contains("editor"));
         check(SyncSession.role(new JSONObject().put("owner",false)).equals("editor"));
     }
+    private static JSONObject sent()throws Exception{
+        return new JSONObject(last.sent.toString("UTF-8"));
+    }
+    private static void credentials()throws Exception{
+        check(AccountInput.username("三月-a_9")&&AccountInput.username("9".repeat(24)));
+        for(String bad:new String[]{"me","---","_--","q@q","q/q","a".repeat(25)})check(!AccountInput.username(bad));
+        check(AccountInput.password("🌊".repeat(128))&&!AccountInput.password("🌊".repeat(129)));
+        check(!AccountInput.password("a".repeat(9))&&!AccountInput.password(" ".repeat(20)));
+        String code="CAFE-".repeat(7)+"CAFE";
+        check(AccountInput.issued(code));
+        check(AccountInput.recovery("  "+code.toLowerCase(java.util.Locale.ROOT)+"  ").equals("CAFE".repeat(8)));
+        check(AccountInput.recovery("wrong length").isEmpty());
+        android.content.Context context=new android.content.Context();
+        SyncLinks links=new SyncLinks();
+        AccountStore store=new AccountStore(context,links);
+        String user="周末Voyage",pass="  登岛 "+"x".repeat(10)+"  ",next="z".repeat(17);
+        String accountId="fixture-id";
+        JSONObject login=new JSONObject().put("account",accountId).put("username",user).put("token",AUTH)
+                .put("expires",System.currentTimeMillis()+60000);
+        JSONObject issued=new JSONObject().put("ok",true).put("recoveryCode",code);
+        links.register(new JSONObject().put("room","guest"));
+        expect("POST","auth/register",null,200,new JSONObject(login.toString()).put("recoveryCode",code).toString());
+        check(code.equals(store.signIn(user,pass,"测试手机",true)));
+        check(sent().getString("password").equals(pass)&&sent().length()==3);
+        check(store.active()&&!store.needsSetup()&&store.name().equals(user));
+        check(!context.prefs.values.containsValue(pass)&&!context.prefs.values.containsValue(code)&&!context.prefs.values.containsValue(AUTH));
+        check(DeepSeekVault.slots.size()==1&&AUTH.equals(DeepSeekVault.slots.get(store.session())));
+        String session=store.session();
+        links.register(new JSONObject().put("room","associated").put("session",session));
+        expect("POST","auth/change",AUTH,403,"{\"error\":\"wrong_password\"}");
+        rejected(403,()->store.change(pass,next));
+        check(store.session().equals(session)&&links.list().size()==2);
+        expect("POST","auth/change",AUTH,200,issued.toString());
+        check(code.equals(store.change(pass,next))&&sent().getString("currentPassword").equals(pass)&&
+            sent().getString("newPassword").equals(next)&&sent().length()==2);
+        expect("POST","auth/recovery",AUTH,200,issued.toString());
+        check(code.equals(store.rotate(next))&&sent().length()==1&&sent().getString("currentPassword").equals(next));
+        check(store.session().equals(session)&&links.list().size()==2);
+        expect("POST","auth/logout",AUTH,200,"{}");
+        store.logout(false);
+        check(!store.active()&&links.list().size()==1&&links.list().get(0).getString("room").equals("guest"));
+        check(DeepSeekVault.slots.isEmpty()&&context.prefs.values.isEmpty());
+        expect("POST","auth/reset",null,401,"{}");
+        rejected(401,()->store.reset(user,"x".repeat(32),pass));
+        expect("POST","auth/reset",null,200,issued.toString());
+        check(code.equals(store.reset(user,AccountInput.recovery(code),pass))&&!store.active());
+        check(sent().getString("recoveryCode").equals("CAFE".repeat(8))&&sent().getString("newPassword").equals(pass)&&sent().length()==3);
+        expect("POST","auth/login",null,401,"{}");
+        rejected(401,()->store.signIn(user,pass,"手机",false));
+        expect("POST","auth/login",null,200,login.toString());
+        check(store.signIn(user.toLowerCase(java.util.Locale.ROOT),pass,"手机",false).isEmpty()&&store.active());
+        check(store.name().equals(user)&&!context.prefs.values.containsValue(pass));
+        // Simulate an existing 3.4 sign-in and retain its vault and device grants.
+        context.prefs.edit().remove("username").putString("email","old@example.invalid").commit();
+        session=store.session();
+        check(store.needsSetup()&&!store.name().contains("@"));
+        expect("POST","auth/setup",AUTH,200,issued.put("username",user).toString());
+        check(store.setup(user,pass).equals(code)&&!store.needsSetup()&&session.equals(store.session()));
+        check(!context.prefs.values.containsKey("email")&&sent().length()==2&&sent().getString("username").equals(user));
+        expect("GET","auth/me",AUTH,401,"{}");
+        rejected(401,store::me);
+        check(!store.active()&&links.list().size()==1&&DeepSeekVault.slots.isEmpty());
+    }
     public static void main(String[] args)throws Exception{
         URL.setURLStreamHandlerFactory(protocol->new URLStreamHandler(){
             protected URLConnection openConnection(URL url){return last=new Stub(url);}
         });
         SyncTransport api=new SyncTransport(TripInvite.ORIGIN),other=new SyncTransport("https://example.invalid");
         rejected(0,()->other.account("auth/me",AUTH,null));
-        rejected(0,()->other.account("auth/send",null,new JSONObject()));
+        rejected(0,()->other.account("auth/register",null,new JSONObject()));
         rejected(0,()->other.manage(DEVICE,"role",new JSONObject()));
         rejected(401,()->api.account("cloud/list",null,null));
-        rejected(401,()->api.account("auth/send",AUTH,new JSONObject()));
+        rejected(401,()->api.account("auth/login",AUTH,new JSONObject()));
         try{api.account("cloud/../auth/logout",AUTH,null);throw new AssertionError();}
         catch(IllegalArgumentException expected){}
         check(requests==0);
-        expect("POST","auth/send",null,200,"{\"ok\":true}");
-        check(api.account("auth/send",null,new JSONObject().put("email","test@example.invalid")).getBoolean("ok"));
-        expect("POST","auth/verify",null,401,"");
-        rejected(401,()->api.account("auth/verify",null,new JSONObject().put("code","000000")));
+        for(String route:new String[]{"auth/send","auth/verify","auth/setup?secret=1"}){
+            try{api.account(route,null,new JSONObject());throw new AssertionError();}
+            catch(IllegalArgumentException expected){}
+        }
+        rejected(401,()->api.account("auth/change",null,new JSONObject()));
+        rejected(401,()->api.account("auth/reset",AUTH,new JSONObject()));
+        credentials();
+        int before=requests;
         expect("GET","auth/me",AUTH,302,"");
         rejected(302,()->api.account("auth/me",AUTH,null));
         expect("GET","cloud/list",AUTH,200,"{\"rooms\":[],\"backups\":[]}");
@@ -142,7 +210,7 @@ public final class AccountTest {
         api.account("cloud/bind",AUTH,new JSONObject().put("token",DEVICE));
         check(last.sent.toString().contains(DEVICE));
         permissions(api);
-        check(requests==14&&expectedPath==null);
-        System.out.println("OK account host isolation, OTP, private restore, viewer changes, promotion/demotion, invitations");
+        check(requests==before+12&&expectedPath==null);
+        System.out.println("OK password accounts, one-time recovery, legacy setup, host isolation, private restore, viewer changes, promotion/demotion, invitations");
     }
 }
