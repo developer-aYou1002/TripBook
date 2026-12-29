@@ -50,7 +50,8 @@ export async function openDatabase(root,config,seed,bin=clusterBin){
   const run=(cmd,args,ok=[0])=>{
     try {
       execFileSync(join(bin,cmd+(windows?'.exe':'')),args,{windowsHide:true,timeout:95000,stdio:'pipe',
-        env:{...process.env,PGDATABASE:'postgres',PGHOST:'127.0.0.1',PGPASSWORD:'',PGOPTIONS:'',PGSERVICE:'',PGSSLMODE:'disable',LC_ALL:'C'}});
+        cwd:bin,
+        env:{...process.env,PATH:bin+(windows?';':':')+process.env.PATH,PGDATABASE:'postgres',PGHOST:'127.0.0.1',PGPASSWORD:'',PGOPTIONS:'',PGSERVICE:'',PGSSLMODE:'disable',LC_ALL:'C'}});
       return 0;
     }catch(e){
       if(ok.includes(e.status))return e.status;

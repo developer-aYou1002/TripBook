@@ -69,7 +69,8 @@ def check(base, temp):
     if WIN:
         system = os.environ["SystemRoot"]
         env.update(SystemRoot=system, WINDIR=system, COMSPEC=os.environ["COMSPEC"],
-                   PATH=str(Path(system) / "System32") + ";" + system)
+                   USERPROFILE=os.environ['USERPROFILE'], APPDATA=os.environ['APPDATA'], LOCALAPPDATA=str(temp),
+                   PATH=str(base / 'pg/bin') + ';' + str(Path(system) / "System32") + ";" + system)
         assert subprocess.check_output([node, "-v"], env=env).strip() == b"v24.24.0"
         for exe in ("postgres", "initdb", "pg_ctl"):
             tool = base / "pg/bin" / (exe + ".exe")
@@ -81,7 +82,7 @@ def check(base, temp):
         try:
             subprocess.run([str(base / "pg/bin/initdb.exe"), "-D", str(data), "-L", str(base / "pg/share"),
                             "--locale=C", "--encoding=UTF8", "--username=tripbook",
-                            "--auth=scram-sha-256", "--pwfile=" + str(secret)], cwd=base, env=env,
+                            "--auth=scram-sha-256", "--pwfile=" + str(secret)], cwd=base / "pg/bin", env=env,
                            timeout=90, check=True)
             assert (data / "PG_VERSION").read_text().strip() == "17"
         finally:
