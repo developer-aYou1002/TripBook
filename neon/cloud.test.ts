@@ -14,12 +14,7 @@ const trip = { title: '旅行 ☀️', kind: 'custom', plans: [{ entries: [{ amo
 const input = { trip, device: '安卓' };
 
 function client() {
-  const api = createApi(pool, admin, {
-    async send() {},
-    async verify(email, code) {
-      return code === '123456' ? email : null;
-    },
-  });
+  const api = createApi(pool, admin);
   return async (action: string, token = '', data?: object, status = 200) => {
     const [method, path] = action.split(' ');
     const headers = new Headers({ 'Content-Type': 'application/json' });
@@ -38,14 +33,13 @@ function client() {
     return { ...result, status: response.status };
   };
 }
-async function login(user: string, device = '安卓') {
-  return (
-    await client()('POST auth/verify', '', {
-      email: user + '@example.invalid',
-      code: '123456',
-      device,
-    })
-  ).token as string;
+const credentials = new Map<string, string>();
+async function login(username: string, device = '安卓') {
+  const route = credentials.has(username) ? 'login' : 'register';
+  const password = credentials.get(username) || randomBytes(20).toString('hex');
+  const result = await client()('POST auth/' + route, '', { username, password, device });
+  credentials.set(username, password);
+  return result.token as string;
 }
 async function sql(text: string, args: unknown[] = []) {
   const db = await pool.connect();
@@ -197,8 +191,7 @@ test('rollback on backup error, account-private history, prune at 30 and concurr
   await call('PUT trip', created.token, { revision: 1, trip: { title: 'rollback' } }, 500);
   await sql('ALTER TABLE tripbook.backups DROP CONSTRAINT reject_history');
   assert.equal((await call('GET trip', created.token)).revision, 1);
-  for (let i = 0; i < 32; i++)
-    await call('POST cloud/backup', me, { trip: { ...trip, title: '手动 ' + i } });
+  for (let i = 0; i < 32; i++) await call('POST cloud/backup', me, { trip: { ...trip, title: '手动 ' + i } });
   const { backups } = await call('GET cloud/list', me);
   assert.equal(backups.length, 30);
   assert.equal(backups[0].title, '手动 31');

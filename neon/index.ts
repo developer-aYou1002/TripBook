@@ -1,7 +1,7 @@
 // Same-origin HTTPS handler. Only the function ever receives DATABASE_URL.
 import { timingSafeEqual } from 'node:crypto';
 import pg from 'pg';
-import { accountFor, handleAuth, type OtpProvider } from './auth.ts';
+import { accountFor, handleAuth } from './auth.ts';
 import { execute } from './cloud.ts';
 import {
   type Connections,
@@ -51,7 +51,7 @@ function bucket(rate: number, burst: number) {
   };
 }
 
-export function createApi(pool: Connections, admin: string, provider?: OtpProvider) {
+export function createApi(pool: Connections, admin: string) {
   if (!/^[a-zA-Z0-9_-]{32,256}$/.test(admin)) throw new Error('TRIPBOOK_ADMIN 未正确设置');
   const secret = digest(admin),
     all = bucket(60, 120),
@@ -64,7 +64,7 @@ export function createApi(pool: Connections, admin: string, provider?: OtpProvid
         const url = new URL(req.url);
         const op = (req.method + ' ' + url.pathname) as Operation;
         if (pending > 12 || !all()) fail(429, 'rate_limited');
-        if (url.pathname.startsWith('/v1/auth/')) return await handleAuth(pool, req, provider);
+        if (url.pathname.startsWith('/v1/auth/')) return await handleAuth(pool, req);
         if (op !== 'GET /v1/trip' && url.search) invalid();
         if (!Object.hasOwn(operations, op)) fail(404, 'not_found');
         if ((op === 'POST /v1/create' || op === 'POST /v1/join') && !register()) fail(429, 'rate_limited');
