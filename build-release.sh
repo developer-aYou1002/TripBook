@@ -72,6 +72,7 @@ need_bin zip
 node -e 'if (Number(process.versions.node.split(".")[0]) < 20) process.exit(1)' ||
   fail '请使用 Node.js 20 或更新版本。'
 mkdir -p android/assets build
+zxing="$(node android/resolve-zxing.mjs)"
 node build.mjs
 need_file android/assets/index.html
 need_file android/assets/nanao.html
@@ -105,9 +106,9 @@ while IFS= read -r -d '' path; do
   sources+=("$path")
 done < <(find "$app/src" "$stage/gen" -type f -name '*.java' -print0)
 "$JAVA_HOME/bin/javac" -encoding UTF-8 -proc:none -g:source,lines -source 8 -target 8 \
-  -bootclasspath "$tools/core-lambda-stubs.jar:$platform" -d "$stage/classes" "${sources[@]}"
+  -bootclasspath "$tools/core-lambda-stubs.jar:$platform" -classpath "$zxing" -d "$stage/classes" "${sources[@]}"
 "$JAVA_HOME/bin/jar" cf "$stage/classes.jar" -C "$stage/classes" .
-"$tools/d8" --min-api 26 --release --lib "$platform" --output "$stage/dex" "$stage/classes.jar"
+"$tools/d8" --min-api 26 --release --lib "$platform" --output "$stage/dex" "$stage/classes.jar" "$zxing"
 (cd "$stage/dex" && zip -q -X -0 "$stage/base.apk" classes*.dex)
 "$tools/zipalign" -f -p 4 "$stage/base.apk" "$stage/aligned.apk"
 "$tools/apksigner" sign "${signing[@]}" --v4-signing-enabled false \
