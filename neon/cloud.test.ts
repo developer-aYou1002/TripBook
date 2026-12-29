@@ -3,7 +3,8 @@ import { after, test } from 'node:test';
 import { randomBytes } from 'node:crypto';
 import { createApi } from './index.ts';
 import { createTestPool, createEphemeralPgPool } from './test-pool.ts';
-import { digest } from './protocol.ts';
+import { issueInvite } from './registration.ts';
+import { digest, random } from './protocol.ts';
 
 const pool = await (process.env.TRIPBOOK_EPHEMERAL_POSTGRES === '1'
   ? createEphemeralPgPool()
@@ -14,7 +15,7 @@ const trip = { title: '旅行 ☀️', kind: 'custom', plans: [{ entries: [{ amo
 const input = { trip, device: '安卓' };
 
 function client() {
-  const api = createApi(pool, admin);
+  const api = createApi(pool);
   return async (action: string, token = '', data?: object, status = 200) => {
     const [method, path] = action.split(' ');
     const headers = new Headers({ 'Content-Type': 'application/json' });
@@ -37,7 +38,14 @@ const credentials = new Map<string, string>();
 async function login(username: string, device = '安卓') {
   const route = credentials.has(username) ? 'login' : 'register';
   const password = credentials.get(username) || randomBytes(20).toString('hex');
-  const result = await client()('POST auth/' + route, '', { username, password, device });
+  const db = await pool.connect();
+  let extra = {};
+  try {
+    if (route === 'register') extra = { inviteCode: (await issueInvite(db, null, 1, 1)).inviteCode };
+  } finally {
+    db.release();
+  }
+  const result = await client()('POST auth/' + route, '', { username, password, device, ...extra });
   credentials.set(username, password);
   return result.token as string;
 }
@@ -50,7 +58,20 @@ async function sql(text: string, args: unknown[] = []) {
   }
 }
 
-test('verified account restores administrator access on another device, while guests stay independent', async () => {
+// Fixtures from the 3.5 database, never created through the 3.6 API.
+async function unbound(room = random(), owner = true, viewer = false) {
+  if (owner)
+    await sql('INSERT INTO tripbook.rooms(id,revision,trip) VALUES($1,1,$2)', [room, JSON.stringify(trip)]);
+  const token = random(32);
+  await sql(
+    `INSERT INTO tripbook.devices(id,room,token,device,owner,viewer)
+    VALUES($1,$2,$3,'之前的设备',$4,$5)`,
+    [random(), room, digest(token), owner, viewer],
+  );
+  return { token, room };
+}
+
+test('verified account restores administrator access on another device, companion has independent login', async () => {
   const call = client();
   const phone = await login('one'),
     pad = await login('one', '平板'),
@@ -75,7 +96,7 @@ test('verified account restores administrator access on another device, while gu
   assert.notEqual(restored.token, home.token);
   await pool.migrate();
   const { invite } = await call('POST invite', restored.token, {});
-  const guest = await call('POST join', '', { invite, device: '免登录' });
+  const guest = await call('POST join', other, { invite, device: '同行人' });
   assert.equal(guest.role, 'editor');
   const next = { ...trip, title: '跨端记账', plans: [{ entries: [{ amount: 98.76 }] }] };
   await call('PUT trip', guest.token, { revision: 1, trip: next });
@@ -109,13 +130,16 @@ test('legacy owner and guest binding cannot transfer to another account, even ac
   const owner = await login('primary'),
     guest = await login('companion'),
     more = await login('companion', '另一台');
-  const old = await call('POST create', admin, input);
+  const old = await unbound();
   const room = old.room;
-  const { invite } = await call('POST invite', old.token, { role: 'viewer' });
-  const joined = await call('POST join', '', { device: '同行人', invite });
-  assert.equal(joined.role, 'viewer');
-  await call('PUT trip', joined.token, { trip, revision: 1 }, 403);
-  await call('POST role', joined.token, { id: 'no', role: 'editor' }, 403);
+  const joined = await unbound(room, false, true);
+  await call('GET trip', old.token, undefined, 401);
+  await call('POST invite', old.token, {}, 401);
+  await call('GET devices', old.token, undefined, 401);
+  await call('GET trip', joined.token, undefined, 401);
+  await call('PUT trip', joined.token, { trip, revision: 1 }, 401);
+  await call('POST role', joined.token, { id: 'no', role: 'editor' }, 401);
+  await call('POST cloud/bind', '', { token: old.token }, 401);
   await call('POST cloud/bind', owner, { token: admin }, 403);
   for (let i = 0; i < 2; i++) {
     const attached = await call('POST cloud/bind', owner, { token: old.token });
@@ -155,13 +179,13 @@ test('legacy owner and guest binding cannot transfer to another account, even ac
   await call('POST leave', old.token, {});
 });
 
-test('role changes for guest devices, membership leave, expired login and query validation', async () => {
+test('role changes for account members, membership leave, expired login and query validation', async () => {
   const call = client();
   const phone = await login('traveler'),
     another = await login('traveler', '二号');
-  const old = await call('POST create', admin, input);
+  const old = await call('POST cloud/create', await login('host'), input);
   const { invite } = await call('POST invite', old.token, {});
-  const guest = await call('POST join', '', { invite, device: '一号' });
+  const guest = await call('POST join', phone, { invite, device: '一号' });
   const { devices } = await call('GET devices', old.token);
   await call('POST role', old.token, { role: 'viewer', id: devices[1].id });
   await call('PUT trip', guest.token, { revision: 1, trip }, 403);
@@ -209,17 +233,18 @@ test('rollback on backup error, account-private history, prune at 30 and concurr
   const end = await call('GET cloud/list', me);
   assert.equal(end.rooms.length, 20);
   assert.equal(end.backups.length, 30);
-  const legacy = await call('POST create', admin, input);
+  const legacy = await unbound();
   await call('POST cloud/bind', me, { token: legacy.token }, 422);
-  await call('GET trip', legacy.token);
+  await call('GET trip', legacy.token, undefined, 401);
+  await call('POST cloud/bind', other, { token: legacy.token });
   await call('POST leave', legacy.token, {});
 });
 
 test('a concurrent bind has one account winner, a late revoke cannot be bypassed by restoring', async () => {
   const call = client();
-  const old = await call('POST create', admin, input);
-  const { invite } = await call('POST invite', old.token, {});
-  const guest = await call('POST join', '', { device: '旧版设备', invite });
+  const old = await unbound();
+  await call('POST cloud/bind', await login('raceowner'), { token: old.token });
+  const guest = await unbound(old.room, false);
   const users = await Promise.all([login('race1'), login('race2')]);
   const attempts = await Promise.all(
     users.map((login) => call('POST cloud/bind', login, { token: guest.token }, 0)),

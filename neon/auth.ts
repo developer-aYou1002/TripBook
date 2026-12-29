@@ -19,6 +19,8 @@ import {
   nextRecovery,
 } from './credentials.ts';
 
+import { accountSettings, profile, registrationDigest } from './registration.ts';
+
 type Identity = { account: string; session: string };
 export async function accountFor(db: DB, token: Buffer): Promise<Identity | null> {
   const [row] = (
@@ -29,7 +31,11 @@ export async function accountFor(db: DB, token: Buffer): Promise<Identity | null
   return row ? { account: String(row.account), session: String(row.id) } : null;
 }
 const paths: Record<string, string[]> = {
-  'POST register': ['username', 'password', 'device'],
+  'POST register': ['username', 'password', 'device', 'inviteCode'],
+  'POST profile': ['nickname', 'avatar'],
+  'GET invites': [],
+  'POST invite': ['days', 'uses'],
+  'POST cancel': ['id'],
   'POST login': ['username', 'password', 'device'],
   'POST reset': ['username', 'recoveryCode', 'newPassword'],
   'POST setup': ['username', 'password'],
@@ -133,7 +139,14 @@ async function lookup(pool: Connections, op: string, body: Fields, token?: Buffe
     if (op === 'register') await limit(db, 'password:register', 30, 60);
     else await limit(db, op + ':' + (user ? user.account : body.username.toLowerCase()), 10, 300);
     await db.query('DELETE FROM tripbook.auth_limits WHERE expires<=clock_timestamp()');
-    if (op === 'register') return {};
+    if (op === 'register') {
+      const valid = await db.query(
+        'SELECT 1 FROM tripbook.registration_codes WHERE digest=$1 AND remaining>0 AND expires>clock_timestamp()',
+        [registrationDigest(body.inviteCode)],
+      );
+      if (!valid.rows.length) fail(403, 'invalid_invite_code');
+      return {};
+    }
     const query = user ? 'id=$1' : 'lower(username COLLATE "C")=$1';
     const [account] = (
       await db.query('SELECT id,username,password_hash,recovery_hash FROM tripbook.accounts WHERE ' + query, [
@@ -175,14 +188,28 @@ async function credentials(pool: Connections, op: string, body: Fields, token?: 
     return connection(
       pool,
       async (db) => {
+        // Tentatively consume a use. Username collisions and failed session
+        // creation roll it back. Concurrent registrations cannot double-spend.
+        const [ticket] = (
+          await db.query(
+            `UPDATE tripbook.registration_codes SET remaining=remaining-1 WHERE digest=$1 AND remaining>0
+            AND expires>clock_timestamp() RETURNING grants_admin`,
+            [registrationDigest(body.inviteCode)],
+          )
+        ).rows;
+        if (!ticket) fail(403, 'invalid_invite_code');
         const id = random(32);
         const result = await db.query(
-          `INSERT INTO tripbook.accounts(id,username,password_hash,recovery_hash)
-        VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING RETURNING id`,
-          [id, username, hash, next.stored],
+          `INSERT INTO tripbook.accounts(id,username,password_hash,recovery_hash,is_admin)
+        VALUES($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING RETURNING profile_id,nickname,username,avatar,is_admin`,
+          [id, username, hash, next.stored, ticket.grants_admin],
         );
         if (!result.rows.length) fail(409, 'username_taken');
-        return reply(200, { ...(await issue(db, id, username, device)), recoveryCode: next.plain });
+        return reply(200, {
+          ...(await issue(db, id, username, device)),
+          ...profile(result.rows[0]),
+          recoveryCode: next.plain,
+        });
       },
       true,
     );
@@ -210,7 +237,7 @@ async function credentials(pool: Connections, op: string, body: Fields, token?: 
       // exactly once even when two phones submit concurrently.
       const [live] = (
         await db.query(
-          'SELECT username,password_hash,recovery_hash FROM tripbook.accounts WHERE id=$1 FOR UPDATE',
+          'SELECT username,password_hash,recovery_hash,profile_id,nickname,avatar,is_admin FROM tripbook.accounts WHERE id=$1 FOR UPDATE',
           [id],
         )
       ).rows;
@@ -227,7 +254,8 @@ async function credentials(pool: Connections, op: string, body: Fields, token?: 
         if (op === 'login') invalidLogin();
         fail(403, 'wrong_password');
       }
-      if (op === 'login') return reply(200, await issue(db, id, String(live.username), device));
+      if (op === 'login')
+        return reply(200, { ...(await issue(db, id, String(live.username), device)), ...profile(live) });
       const next = nextRecovery();
       await db.query(
         `UPDATE tripbook.accounts SET username=COALESCE(username,$2),password_hash=COALESCE($3,password_hash),recovery_hash=$4 WHERE id=$1`,
@@ -243,43 +271,50 @@ async function credentials(pool: Connections, op: string, body: Fields, token?: 
 }
 
 async function sessions(pool: Connections, op: string, body: Fields, token: Buffer) {
-  return connection(pool, async (db) => {
-    const auth = await accountFor(db, token);
-    if (!auth) unauthorized();
-    const { account, session } = auth;
-    if (op === 'me') {
-      const list = (
-        await db.query(
-          `SELECT s.id,s.device,s.added,s.expires,a.username
+  return connection(
+    pool,
+    async (db) => {
+      const auth = await accountFor(db, token);
+      if (!auth) unauthorized();
+      const { account, session } = auth;
+      if (['profile', 'invite', 'invites', 'cancel'].includes(op))
+        return accountSettings(db, account, op, body);
+      if (op === 'me') {
+        const list = (
+          await db.query(
+            `SELECT s.id,s.device,s.added,s.expires,a.username,a.profile_id,a.nickname,a.avatar,a.is_admin
         FROM tripbook.sessions s JOIN tripbook.accounts a ON a.id=s.account
         WHERE s.account=$1 AND s.expires>clock_timestamp() ORDER BY added DESC`,
-          [account],
-        )
-      ).rows;
-      const here = list.find((s) => s.id === session);
-      if (!here) unauthorized();
-      return reply(200, {
+            [account],
+          )
+        ).rows;
+        const here = list.find((s) => s.id === session);
+        if (!here) unauthorized();
+        return reply(200, {
+          account,
+          username: here.username,
+          ...profile(here),
+          needsSetup: !here.username,
+          expires: millis(here.expires),
+          sessions: list.map((s) => ({
+            id: s.id,
+            device: s.device,
+            current: s.id === session,
+            added: millis(s.added),
+          })),
+        });
+      }
+      const revoke = op === 'revoke';
+      if (revoke && (body.id === session || !/^[-\w]{22}$/.test(body.id))) invalid();
+      const result = await db.query('DELETE FROM tripbook.sessions WHERE id=$1 AND account=$2 RETURNING id', [
+        revoke ? body.id : session,
         account,
-        username: here.username,
-        needsSetup: !here.username,
-        expires: millis(here.expires),
-        sessions: list.map((s) => ({
-          id: s.id,
-          device: s.device,
-          current: s.id === session,
-          added: millis(s.added),
-        })),
-      });
-    }
-    const revoke = op === 'revoke';
-    if (revoke && (body.id === session || !/^[-\w]{22}$/.test(body.id))) invalid();
-    const result = await db.query('DELETE FROM tripbook.sessions WHERE id=$1 AND account=$2 RETURNING id', [
-      revoke ? body.id : session,
-      account,
-    ]);
-    if (!result.rows.length) fail(404, 'not_found');
-    return reply(200, { ok: true });
-  });
+      ]);
+      if (!result.rows.length) fail(404, 'not_found');
+      return reply(200, { ok: true });
+    },
+    true,
+  );
 }
 export async function handleAuth(pool: Connections, req: Request): Promise<Response> {
   try {

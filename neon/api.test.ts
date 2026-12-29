@@ -1,6 +1,6 @@
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { randomBytes } from 'node:crypto';
+import { digest, random } from './protocol.ts';
 import { createApi } from './index.ts';
 import { createTestPool, createEphemeralPgPool } from './test-pool.ts';
 
@@ -8,13 +8,25 @@ const pool = await (process.env.TRIPBOOK_EPHEMERAL_POSTGRES === '1'
   ? createEphemeralPgPool()
   : createTestPool());
 after(() => pool.end());
-const admin = randomBytes(32).toString('hex');
+async function session() {
+  const id = random(32),
+    token = random(32);
+  await sql('INSERT INTO tripbook.accounts(id,username) VALUES ($1,$2)', [id, random()]);
+  await sql(
+    `INSERT INTO tripbook.sessions(id,account,token,device,expires)
+    VALUES($1,$2,$3,'test',now()+interval '1 day')`,
+    [random(), id, digest(token)],
+  );
+  return token;
+}
+const admin = await session(),
+  companion = await session();
 const initial = { kind: 'custom', title: '汕头 → 南澳 🌊', bills: [{ cents: 1337 }] };
 const input = { device: '安卓', trip: initial };
 type Payload = Record<string, unknown> | string;
 
 function client() {
-  const api = createApi(pool, admin);
+  const api = createApi(pool);
   return async (methodPath: string, token = '', data?: Payload, status = 200) => {
     const [method, path] = methodPath.split(' ');
     const headers = new Headers();
@@ -52,13 +64,18 @@ test('fresh install, repeat migration, two clients, room isolation, revocation a
     b = client();
   assert.deepEqual(await a('GET health'), { status: 200, service: 'tripbook', protocol: 1 });
   await a('POST create', 'wrong', input, 401);
+  await a('POST create', admin, input, 401);
+  await a('POST cloud/create', '', input, 401);
   await a('GET trip', admin, undefined, 401);
-  const { token, owner, revision, room } = await a('POST create', admin, input);
+  const { token, owner, revision, room } = await a('POST cloud/create', admin, input);
   assert.ok(owner && room && revision === 1 && token.length === 43);
   await pool.migrate();
   const { invite, expiresIn } = await a('POST invite', token, {});
   assert.ok(invite.length === 22 && expiresIn === 900);
-  const guest = await b('POST join', '', { invite, device: '苹果' });
+  await b('POST join', '', { invite, device: '苹果' }, 401);
+  await b('POST join', token, { invite, device: '苹果' }, 401);
+  await b('POST join', admin, { invite, device: '苹果' }, 409);
+  const guest = await b('POST join', companion, { invite, device: '苹果' });
   assert.notEqual(guest.token, token);
   assert.equal(guest.room, room);
   assert.equal(guest.owner, false);
@@ -73,20 +90,20 @@ test('fresh install, repeat migration, two clients, room isolation, revocation a
   assert.deepEqual(await a('GET trip?since=1', token), { status: 200, revision: 2, trip });
   const { devices } = await a('GET devices', token);
   assert.deepEqual(devices, [
-    { id: devices[0].id, device: '安卓', owner: true, role: 'owner' },
-    { id: devices[1].id, device: '苹果', owner: false, role: 'editor' },
+    { id: devices[0].id, device: '安卓 · 账号', owner: true, role: 'owner' },
+    { id: devices[1].id, device: '苹果 · 账号', owner: false, role: 'editor' },
   ]);
-  const other = await a('POST create', admin, input);
+  const other = await a('POST cloud/create', admin, input);
   const id = devices[1].id;
   await a('POST revoke', other.token, { id }, 404);
   await a('POST revoke', token, { id: devices[0].id }, 404);
   const pending = await a('POST invite', token, {});
   await a('POST revoke', token, { id });
-  await b('POST join', '', { invite: pending.invite, device: '苹果' }, 401);
+  await b('POST join', companion, { invite: pending.invite, device: '苹果' }, 401);
   await b('GET trip', guest.token, undefined, 401);
   await b('PUT trip', guest.token, { revision: 2, trip }, 401);
   const join = async () =>
-    b('POST join', '', { invite: (await a('POST invite', token, {})).invite, device: '新客' });
+    b('POST join', companion, { invite: (await a('POST invite', token, {})).invite, device: '新客' });
   const one = await join();
   await b('POST leave', one.token, {});
   await b('GET trip', one.token, undefined, 401);
@@ -100,9 +117,10 @@ test('fresh install, repeat migration, two clients, room isolation, revocation a
 
 test('one-use invitations, replacement, expiry and rollback after device failure', async () => {
   const call = client();
-  const { token, room } = await call('POST create', admin, input);
+  const { token, room } = await call('POST cloud/create', admin, input);
   const code = async () => (await call('POST invite', token, {})).invite;
-  const join = (invite: string, status = 200) => call('POST join', '', { device: '同伴', invite }, status);
+  const join = (invite: string, status = 200) =>
+    call('POST join', companion, { device: '同伴', invite }, status);
   const old = await code(),
     next = await code();
   await join(old, 401);
@@ -119,13 +137,13 @@ test('one-use invitations, replacement, expiry and rollback after device failure
 
 test('concurrent requests have one invite winner and one write winner', async () => {
   const call = client();
-  const { token } = await call('POST create', admin, input);
+  const { token } = await call('POST cloud/create', admin, input);
   const { invite } = await call('POST invite', token, {});
   async function race(action: (i: number) => Promise<{ status: number }>, loser: number) {
     const responses = await Promise.all(Array.from({ length: 10 }, (_, i) => action(i)));
     assert.deepEqual(responses.map((r) => r.status).sort(), [200, ...Array(9).fill(loser)]);
   }
-  await race((i) => call('POST join', '', { invite, device: '苹果' + i }, 0), 401);
+  await race((i) => call('POST join', companion, { invite, device: '苹果' + i }, 0), 401);
   await race((i) => call('PUT trip', token, { revision: 1, trip: { winner: i } }, 0), 409);
   await call('GET trip?since=2', token, undefined, 204);
   await call('POST leave', token, {});
@@ -144,15 +162,15 @@ test('malformed requests, query allowlist, byte limits and throttling', async ()
     { ...input, device: 'a\0b' },
     { ...input, device: '鱼'.repeat(65) },
   ]) {
-    await call('POST create', admin, bad, 400);
+    await call('POST cloud/create', admin, bad, 400);
   }
-  const { token } = await call('POST create', admin, input);
+  const { token } = await call('POST cloud/create', admin, input);
   for (const query of ['since=1&since=2', 'token=fake', 'since=-1', 'since=1.2']) {
     await call('GET trip?' + query, token, undefined, 400);
   }
   await call('PUT trip', token, { revision: 0, trip: {} }, 400);
   await call('POST invite', token, ' '.repeat(4097), 413);
-  await call('POST create', admin, ' '.repeat((6 << 20) + 1), 413);
+  await call('POST cloud/create', admin, ' '.repeat((6 << 20) + 1), 413);
   const text = 'a'.repeat((5 << 20) - Buffer.byteLength(JSON.stringify({ title: '海' }))) + '海';
   await call('PUT trip', token, { revision: 1, trip: { title: text + 'x' } }, 413);
   await call('PUT trip', token, { revision: 1, trip: { title: text } });
@@ -164,16 +182,12 @@ test('malformed requests, query allowlist, byte limits and throttling', async ()
   await bad('GET health');
 });
 
-test('unset admin fails closed, failed database never returns private error text', async () => {
-  assert.throws(() => createApi(pool, ''), /TRIPBOOK_ADMIN/);
-  const unavailable = createApi(
-    {
-      connect: async () => {
-        throw new Error('database private diagnostic');
-      },
+test('failed database never returns private error text', async () => {
+  const unavailable = createApi({
+    connect: async () => {
+      throw new Error('database private diagnostic');
     },
-    admin,
-  );
+  });
   const response = await unavailable.fetch(new Request('https://example.invalid/v1/health'));
   assert.equal(response.status, 500);
   assert.deepEqual(await response.json(), { error: 'storage_error' });
@@ -181,22 +195,19 @@ test('unset admin fails closed, failed database never returns private error text
 
 test('a token revoked while the request body is arriving cannot write', async () => {
   const send = client();
-  const { token } = await send('POST create', admin, input);
+  const { token } = await send('POST cloud/create', admin, input);
   const { invite } = await send('POST invite', token, {});
-  const guest = await send('POST join', '', { invite, device: '浏览器' });
+  const guest = await send('POST join', companion, { invite, device: '浏览器' });
   const { devices } = await send('GET devices', token);
   // Release the upload's preflight lease, then force revocation before the write transaction.
   let first = true;
-  const paused = createApi(
-    {
-      connect: async () => {
-        if (first) first = false;
-        else await send('POST revoke', token, { id: devices[1].id });
-        return pool.connect();
-      },
+  const paused = createApi({
+    connect: async () => {
+      if (first) first = false;
+      else await send('POST revoke', token, { id: devices[1].id });
+      return pool.connect();
     },
-    admin,
-  );
+  });
   const overwritten = { ...initial, title: '不应生效' };
   const response = await paused.fetch(
     new Request('https://example.invalid/v1/trip', {
@@ -222,7 +233,7 @@ if ('url' in pool) {
     `;
     execFileSync(process.execPath, ['--input-type=module', '-e', run], {
       cwd: new URL('.', import.meta.url),
-      env: { ...process.env, DATABASE_URL: database, TRIPBOOK_ADMIN: admin },
+      env: { ...process.env, DATABASE_URL: database },
     });
   });
 }

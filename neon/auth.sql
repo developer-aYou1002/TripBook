@@ -15,6 +15,24 @@ ALTER TABLE tripbook.accounts ADD COLUMN IF NOT EXISTS password_hash text;
 ALTER TABLE tripbook.accounts ADD COLUMN IF NOT EXISTS recovery_hash bytea;
 CREATE UNIQUE INDEX IF NOT EXISTS accounts_login_name
   ON tripbook.accounts (lower(username COLLATE "C"));
+-- 3.6: add a stable public number without replacing the internal ID.
+ALTER TABLE tripbook.accounts ADD COLUMN IF NOT EXISTS profile_id bigint GENERATED ALWAYS AS IDENTITY (START WITH 10001);
+CREATE UNIQUE INDEX IF NOT EXISTS profile_number ON tripbook.accounts(profile_id);
+ALTER TABLE tripbook.accounts ADD COLUMN IF NOT EXISTS nickname text;
+ALTER TABLE tripbook.accounts ADD COLUMN IF NOT EXISTS avatar text NOT NULL DEFAULT 'sea';
+ALTER TABLE tripbook.accounts ADD COLUMN IF NOT EXISTS is_admin boolean NOT NULL DEFAULT false;
+CREATE TABLE IF NOT EXISTS tripbook.registration_codes (
+  id text PRIMARY KEY,
+  digest bytea UNIQUE NOT NULL,
+  issuer text REFERENCES tripbook.accounts(id) ON DELETE CASCADE,
+  created timestamptz NOT NULL DEFAULT clock_timestamp(),
+  expires timestamptz NOT NULL,
+  remaining integer NOT NULL CHECK (remaining BETWEEN 0 AND 10),
+  grants_admin boolean NOT NULL DEFAULT false,
+  CHECK (issuer IS NULL OR NOT grants_admin)
+);
+REVOKE ALL ON tripbook.registration_codes FROM PUBLIC;
+CREATE INDEX IF NOT EXISTS codes_by_issuer ON tripbook.registration_codes(issuer,expires);
 CREATE TABLE IF NOT EXISTS tripbook.sessions (
   id text PRIMARY KEY,
   account text NOT NULL REFERENCES tripbook.accounts(id) ON DELETE CASCADE,

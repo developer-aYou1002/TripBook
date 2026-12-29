@@ -1,16 +1,7 @@
 // Device tokens authenticate travel requests. Account tokens authenticate the
 // personal library only. Neither token can be substituted for the other.
 import { accountFor } from './auth.ts';
-import {
-  type DB,
-  type Row,
-  type Operation,
-  reply,
-  fail,
-  digest,
-  random,
-  unauthorized,
-} from './protocol.ts';
+import { type DB, type Row, type Operation, reply, fail, digest, random, unauthorized } from './protocol.ts';
 
 type Session = { account: string; session: string };
 const MAX_OWNED = 20;
@@ -28,7 +19,8 @@ const title = (trip: unknown) => {
 const access = `tripbook.devices d
   LEFT JOIN tripbook.sessions s ON s.id=d.session AND s.expires>clock_timestamp()
   LEFT JOIN tripbook.memberships m ON m.room=d.room AND m.account=s.account`;
-const allowed = '(d.session IS NULL OR m.id IS NOT NULL)';
+// Unbound pre-3.6 grants are only accepted by cloud/bind inside a login.
+const allowed = 'm.id IS NOT NULL';
 const effective = `COALESCE(m.role, CASE WHEN d.owner THEN 'owner' WHEN d.viewer THEN 'viewer' ELSE 'editor' END)`;
 
 async function issue(
@@ -37,7 +29,7 @@ async function issue(
   device: unknown,
   role: string,
   revision: number,
-  session?: string,
+  session: string,
 ) {
   const token = random(32);
   const owner = role === 'owner';
@@ -47,7 +39,7 @@ async function issue(
     `INSERT INTO tripbook.devices(id,room,device,owner,token,session,viewer) VALUES($1,$2,$3,$4,$5,$6,$7)
       ON CONFLICT(session,room) DO UPDATE SET token=excluded.token,device=excluded.device,
       owner=excluded.owner,viewer=excluded.viewer,added=clock_timestamp()`,
-    [random(), room, device, owner, digest(token), session ?? null, role === 'viewer'],
+    [random(), room, device, owner, digest(token), session, role === 'viewer'],
   );
   return { room, token, owner, revision, role };
 }
@@ -90,18 +82,16 @@ async function enroll(db: DB, account: string, room: unknown, role: string, devi
   ]);
 }
 
-async function create(db: DB, body: Row, user?: Session) {
+async function create(db: DB, body: Row, user: Session) {
   const room = random();
   await db.query('INSERT INTO tripbook.rooms(id,revision,trip,title) VALUES($1,1,$2,$3)', [
     room,
     body.trip,
     title(body.trip),
   ]);
-  if (user) {
-    await enroll(db, user.account, room, 'owner', body.device);
-    await backup(db, user.account, body.trip, room, 1);
-  }
-  return reply(200, await issue(db, room, body.device, 'owner', 1, user?.session));
+  await enroll(db, user.account, room, 'owner', body.device);
+  await backup(db, user.account, body.trip, room, 1);
+  return reply(200, await issue(db, room, body.device, 'owner', 1, user.session));
 }
 
 async function library(db: DB, op: Operation, token: Buffer, body: Row) {
@@ -202,7 +192,7 @@ async function library(db: DB, op: Operation, token: Buffer, body: Row) {
       const [d] = (
         await db.query(
           `SELECT d.device,d.session,${effective} AS role FROM ${access}
-         WHERE d.room=$1 AND d.token=$2 AND ${allowed} FOR UPDATE OF d`,
+         WHERE d.room=$1 AND d.token=$2 AND (d.session IS NULL OR ${allowed}) FOR UPDATE OF d`,
           [r.id, credential],
         )
       ).rows;
@@ -212,12 +202,8 @@ async function library(db: DB, op: Operation, token: Buffer, body: Row) {
       if (d.session === session) return reply(200, result); // retry after lost response
       if (
         d.session ||
-        (
-          await db.query('SELECT id FROM tripbook.memberships WHERE room=$1 AND account=$2', [
-            r.id,
-            account,
-          ])
-        ).rows.length
+        (await db.query('SELECT id FROM tripbook.memberships WHERE room=$1 AND account=$2', [r.id, account]))
+          .rows.length
       )
         fail(409, 'already_bound');
       await enroll(db, account, r.id, role, d.device);
@@ -256,7 +242,8 @@ async function manage(db: DB, op: Operation, body: Row, room: unknown) {
       `SELECT id,device,role FROM (
          SELECT id,device,added,CASE WHEN owner THEN 'owner' WHEN viewer THEN 'viewer' ELSE 'editor' END AS role
            FROM tripbook.devices WHERE room=$1 AND session IS NULL
-         UNION ALL SELECT id,device || ' · 账号',added,role FROM tripbook.memberships WHERE room=$1
+         UNION ALL SELECT m.id, COALESCE(a.nickname, m.device) || ' · 账号',m.added,m.role
+           FROM tripbook.memberships m JOIN tripbook.accounts a ON a.id=m.account WHERE m.room=$1
        ) members ORDER BY (role='owner') DESC,added,id`,
       [room],
     );
@@ -313,7 +300,7 @@ export async function execute(
     return reply(200, { service: 'tripbook', protocol: 1 });
   }
   if (op.includes('/v1/cloud/')) return library(db, op, token, body);
-  if (op === 'POST /v1/create') return create(db, body);
+  if (op === 'POST /v1/create') unauthorized();
   if (op === 'GET /v1/trip') {
     // Legacy clients get the exact protocol 1 body. A role change alone also
     // wakes up a new client without creating a spurious itinerary revision.
@@ -337,6 +324,8 @@ export async function execute(
   // Acquire the room lock before any dependent row. A second check below
   // covers invitations consumed or credentials revoked while waiting.
   if (op === 'POST /v1/join') {
+    const user = await accountFor(db, token);
+    if (!user) unauthorized();
     if (typeof body.invite !== 'string') fail(401, 'invalid_invite');
     const code = digest(body.invite);
     const [row] = (
@@ -354,14 +343,15 @@ export async function execute(
       )
     ).rows;
     if (!invite) fail(401, 'invalid_invite');
-    const guest = await issue(
-      db,
+    const prior = await db.query('SELECT 1 FROM tripbook.memberships WHERE account=$1 AND room=$2', [
+      user.account,
       row.id,
-      body.device,
-      invite.viewer ? 'viewer' : 'editor',
-      Number(row.revision),
-    );
-    return reply(200, { ...guest, trip: JSON.parse(String(row.trip)) });
+    ]);
+    if (prior.rows.length) fail(409, 'already_bound');
+    const role = invite.viewer ? 'viewer' : 'editor';
+    await enroll(db, user.account, row.id, role, body.device);
+    const grant = await issue(db, row.id, body.device, role, Number(row.revision), user.session);
+    return reply(200, { ...grant, trip: JSON.parse(String(row.trip)) });
   }
   const [lock] = (
     await db.query(

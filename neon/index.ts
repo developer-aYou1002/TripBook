@@ -1,5 +1,4 @@
 // Same-origin HTTPS handler. Only the function ever receives DATABASE_URL.
-import { timingSafeEqual } from 'node:crypto';
 import pg from 'pg';
 import { accountFor, handleAuth } from './auth.ts';
 import { execute } from './cloud.ts';
@@ -51,10 +50,8 @@ function bucket(rate: number, burst: number) {
   };
 }
 
-export function createApi(pool: Connections, admin: string) {
-  if (!/^[a-zA-Z0-9_-]{32,256}$/.test(admin)) throw new Error('TRIPBOOK_ADMIN 未正确设置');
-  const secret = digest(admin),
-    all = bucket(60, 120),
+export function createApi(pool: Connections) {
+  const all = bucket(60, 120),
     register = bucket(1, 30);
   let pending = 0;
   return {
@@ -70,8 +67,8 @@ export function createApi(pool: Connections, admin: string) {
         if ((op === 'POST /v1/create' || op === 'POST /v1/join') && !register()) fail(429, 'rate_limited');
         const auth = /^Bearer ([\w-]{1,256})$/.exec(req.headers.get('authorization') || '');
         const token = digest(auth?.[1] ?? '');
-        if (!auth && op !== 'GET /v1/health' && op !== 'POST /v1/join') unauthorized();
-        if (op === 'POST /v1/create' && !timingSafeEqual(token, secret)) unauthorized();
+        // Creation requires a session. No shared secret can bypass sign-in.
+        if (op === 'POST /v1/create' || (!auth && op !== 'GET /v1/health')) unauthorized();
         // Reject untrusted multi-megabyte uploads before reading them. The
         // transaction authorizes them again after the body has arrived.
         if (op === 'POST /v1/cloud/create' || op === 'POST /v1/cloud/backup') {
@@ -79,7 +76,12 @@ export function createApi(pool: Connections, admin: string) {
         }
         if (op === 'PUT /v1/trip') {
           const valid = await run(pool, false, (db) =>
-            db.query('SELECT 1 FROM tripbook.devices WHERE token=$1', [token]),
+            db.query(
+              `SELECT 1 FROM tripbook.devices d JOIN tripbook.sessions s ON s.id=d.session
+              JOIN tripbook.memberships m ON m.room=d.room AND m.account=s.account
+              WHERE d.token=$1 AND s.expires>clock_timestamp()`,
+              [token],
+            ),
           );
           if (!valid.rows.length) unauthorized();
         }
@@ -127,7 +129,7 @@ export default {
         });
         // The pool retires idle clients on disconnect. Never log connection details.
         pool.on('error', () => {});
-        api = createApi(pool, process.env.TRIPBOOK_ADMIN || '');
+        api = createApi(pool);
       }
       return await api.fetch(req);
     } catch {
