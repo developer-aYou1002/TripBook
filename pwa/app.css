@@ -1,0 +1,22 @@
+#launch-note,#disk-warning{position:fixed;inset:0;display:grid;place-content:center;text-align:center;background:#f7f8f3;color:#145753;font:600 16px/1.6 system-ui;padding:28px;z-index:10000;visibility:visible}
+#launch-note a{color:inherit;margin-top:18px}
+#disk-warning{inset:auto 8px calc(75px + env(safe-area-inset-bottom));padding:12px 16px;border-radius:14px;font-size:14px;color:#7e350f;background:#fff1dc;box-shadow:0 4px 30px #6032071f}
+.web-sync,.journal .mast .utilities .web-sync{white-space:nowrap;background:#dfefeb;color:#096961;border:1px solid #1f776c22;border-radius:22px;font-size:13px;font-weight:680;padding:0 14px;height:38px;min-height:36px}
+.web-sync:before{content:'';border:2px solid currentColor;width:6px;height:6px;border-radius:50%;display:inline-block;margin-right:6px}
+.web-install{display:flex;align-items:center;justify-content:center;margin:16px auto 8px;font-size:13px;background:transparent;color:#28655f;gap:6px}
+.web-steps{counter-reset:step}
+.web-steps p{position:relative;margin:18px 0;padding-left:38px;font-size:15px;line-height:1.6}
+.web-steps p:before{counter-increment:step;content:counter(step);position:absolute;left:0;background:#e2f1eb;color:#096961;width:26px;height:26px;text-align:center;border-radius:50%;font-weight:700}
+#web-offline{font-size:13px}
+#screen .top h2{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.journal .mast .utilities .web-sync{font-size:12px;padding:0 9px}
+.journal .web-sync:before{display:none}
+@media(max-width:430px){.journal .mast .utilities{gap:6px}.journal .mast .utilities .web-sync{padding:0 7px;font-size:12px}}
+@media(max-width:370px){.journal .mast .utilities a[href="#checklist"]{display:none}.web-sync{padding:0 10px}}
+@media(pointer:coarse){input:not([type=checkbox]):not([type=radio]),select,textarea{font-size:16px!important;max-width:100%;min-width:0}}
+.web-tip{display:flex;align-items:center;background:#fff2dd;padding:0 4px 0 10px;border-radius:15px;margin-bottom:13px;color:#854527}
+.web-tip button{display:block;padding:8px 2px;min-height:40px;background:none;font-size:13px;font-weight:500;text-align:left;color:inherit}
+.web-tip button:first-child{flex:1}
+.web-tip button:last-child{width:36px;text-align:center;font-size:20px}
+.web-tip b{font-weight:700;white-space:nowrap}
+.web-linked:not([hidden]){background:#d7f5e8;color:#0d5a53;display:inline-block;border-radius:8px;padding:2px 6px;margin-right:5px;font-size:11px;line-height:1.3;text-shadow:none;letter-spacing:0}

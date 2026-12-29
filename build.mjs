@@ -1,7 +1,9 @@
 import fs from 'node:fs';
 import {createHash} from 'node:crypto';
 const read=f=>fs.readFileSync('src/'+f,'utf8');
-const write=(f,d)=>fs.writeFileSync('android/assets/'+f,d);
+const target=process.argv.includes('--web-source')?'build/web-source/':'android/assets/';
+fs.mkdirSync(target,{recursive:true});
+const write=(f,d)=>fs.writeFileSync(target+f,d);
 const old=read('nanao-base.html');
 const hash=s=>"'sha256-"+createHash('sha256').update(s).digest('base64')+"'";
 const spec=JSON.parse(read('meta.json'));

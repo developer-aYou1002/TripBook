@@ -1,0 +1,70 @@
+// node pwa/build.mjs && node tests/pwa-offline.cjs [--chromium]
+// The default server is ephemeral. This test never creates a shared trip.
+const {webkit,chromium,devices}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
+const {spawn}=require('node:child_process'),{randomBytes}=require('node:crypto');
+const {once}=require('node:events'),assert=require('node:assert/strict');
+const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),{pathToFileURL}=require('node:url');
+async function main(){
+ const errors=[],tmp=fs.mkdtempSync(path.join(os.tmpdir(),'tb-web-'));
+ let proc, browser;
+ try{
+   let url=process.env.TRIPBOOK_WEB_TEST;
+   if(!url){
+     proc=spawn(process.execPath,['pwa/serve.mjs'],{env:{...process.env,PORT:0,TRIPBOOK_ADMIN:randomBytes(32).toString('hex')}});
+     const line=await Promise.race([once(proc.stdout,'data'),once(proc,'exit').then(()=>{throw Error('preview failed')})]);
+     url=line[0].toString().match(/http:\/\/127\.0\.0\.1:\d+\//)[0];
+   }
+   const chrome=process.argv.includes('--chromium');
+   browser=chrome?await chromium.launch({executablePath:process.env.CHROMIUM_EXECUTABLE}):await webkit.launch();
+   const ctx=await browser.newContext({...devices['iPhone 13'],deviceScaleFactor:1,acceptDownloads:true});
+   const p=await ctx.newPage();p.setDefaultTimeout(12000);
+   p.on('pageerror',e=>errors.push(e.message));
+   const click=a=>p.locator('[data-a="'+a+'"]').first().click();
+   const ready=()=>p.waitForFunction(()=>window.PWAStore&&window.TripSync&&navigator.serviceWorker.controller&&window.tripOffline);
+   const save=async a=>{
+     const [file]=await Promise.all([p.waitForEvent('download'),click(a)]);
+     const out=path.join(tmp,file.suggestedFilename());await file.saveAs(out);return out;
+   };
+   await p.goto(url);await ready();
+   for(const width of [320,375,390,430]){
+     await p.setViewportSize({width,height:780});
+     assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+   }
+   await click('install');await click('close');await click('files');await click('example');await click('confirm');
+   const id=await p.evaluate(()=>portfolio().find(t=>t.kind==='custom').id);
+   await click('open:'+id);await click('ledger');await click('bill');
+   await p.fill('#fields [name=title]','离线午餐');await p.fill('#fields [name=amount]','16.25');
+   await p.click('#fields [type=submit]');
+   await p.waitForFunction(()=>plan().entries.some(x=>x.title==='离线午餐'&&x.amount===16.25));
+   await p.evaluate(()=>PWAStore.flush());
+   await ctx.setOffline(true);
+   await p.reload();await ready();await click('open:'+id);await click('ledger');
+   await p.getByText('离线午餐',{exact:false}).first().waitFor();
+   await click('bill');await p.fill('#fields [name=title]','海边公交');await p.fill('#fields [name=amount]','7.08');
+   await p.click('#fields [type=submit]');await p.evaluate(()=>PWAStore.flush());
+   await click('overview');await click('home');await click('open:nanao');
+   await p.waitForURL('**/nanao.html*');await ready();
+   await p.click('[data-select-plan=A]');await p.click('[data-select-plan=B]');
+   await p.click('.book-home');await p.waitForURL('**/index.html');await ready();
+   const records=()=>p.evaluate(()=>portfolio().map(t=>[t.id,t.plans?.[0]?.entries.at(-1)?.amount]));
+   const original=await records();assert.ok(original.some(([key,x])=>key===id&&x===7.08));
+   const cache=await p.evaluate(async()=>await Promise.all((await caches.keys()).map(async n=>(await (await caches.open(n)).keys()).map(r=>new URL(r.url).pathname))));
+   assert.equal(cache.length,1);assert.equal(cache[0].length,6);assert.ok(cache[0].every(s=>!s.startsWith('/v1/')));
+   await ctx.setOffline(false);
+   await click('files');const file=await save('webExport');
+   const data=JSON.parse(fs.readFileSync(file,'utf8'));
+   assert.equal(Object.keys(data.values).length,2);
+   assert.deepEqual(Object.keys(data).sort(),['format','values','version']);
+   await p.setInputFiles('#pick',file);await click('confirm');
+   await p.waitForFunction(()=>allTrips.size===4);await p.reload();await ready();
+   assert.equal((await records()).length,4);
+   for(const [key,amount] of original)assert.deepEqual((await records()).find(([k])=>k===key),[key,amount]);
+   await click('open:'+id);await click('export:'+id);const html=await save('saveHtml:'+id);
+   const independent=await browser.newPage();independent.on('pageerror',e=>errors.push(e.message));
+   await independent.goto(pathToFileURL(html).toString());await independent.locator('[data-a="ledger"]').waitFor();
+   assert.equal(await independent.evaluate(()=>!window.TripSync&&!window.PWAStore&&plan().entries.at(-1).amount===7.08),true);
+   assert.deepEqual(errors,[]);
+   console.log('OK',chrome?'Chromium':'WebKit','offline restart, both island plans, ledger, backups as independent copies, portable HTML and public-only cache');
+ }finally{await browser?.close();proc?.kill();fs.rmSync(tmp,{recursive:true,force:true})}
+}
+main().catch(e=>{console.error(e);process.exitCode=1});
