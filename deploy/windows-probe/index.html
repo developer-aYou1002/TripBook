@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#f5f6f1">
+<title>旅行手记 · 连接检测</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/style.css">
+<script src="/app.js" defer></script>
+</head>
+<body>
+<main>
+<header><div class="logo">
+<svg width="34" height="34" viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="11" fill="#104d48"/><path d="M6 26 14 13l5 8 4-6 7 11" fill="none" stroke="#e1f2dd" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><circle cx="23" cy="9" r="3.5" fill="#ffbe75"/></svg>TripBook</div><span>3.6.2　/　试运行</span></header>
+<section class="banner" aria-live="polite">
+<svg aria-hidden="true" viewBox="0 0 360 180" preserveAspectRatio="xMaxYMid slice"><circle cx="275" cy="70" r="44" fill="#ffbf79"/><path d="M50 151Q140 66 187 82T290 89L360 45V180H0Z" fill="#387d70"/><path d="M40 180Q107 102 174 109T306 124L360 88V180Z" fill="#25675c"/><path d="M0 180Q160 180 202 143C251 94 339 142 360 110V180Z" fill="#143e42"/><path d="M107 54 Q155 4 192 34T240 19" fill="none" stroke="#b7d5bd" stroke-width="1.8" stroke-dasharray="4 5"/><path d="m219 21 29-10-13 27-3-13Z" fill="#fff8d9"/></svg>
+<div class="over" id="mode">旅行手记 · 临时检测</div>
+<h1 id="summary">正在准备检测…</h1>
+<p id="help">若页面没有变化，请允许浏览器运行 JavaScript 并刷新。</p>
+</section>
+<div id="panel" hidden>
+<div id="left">
+<section class="card" id="checks">
+<div class="heading"><h2 id="checksTitle">服务自检</h2><span id="duration"></span></div>
+<div id="network" hidden>
+<div class="switch"><button data-network="wifi" aria-pressed="false">Wi-Fi</button><button data-network="cell" aria-pressed="false">移动数据</button></div>
+<p class="sub">先在手机设置中切换网络，再选对应标签。</p>
+</div>
+<div id="steps"></div>
+<div class="buttons"><button id="run" class="primary">开始检测</button><button id="copy" hidden>复制结果</button></div>
+<div id="feedback" role="status"></div><textarea id="manual" readonly hidden aria-label="长按复制检测结果"></textarea>
+</section>
+<section class="card" id="progress" hidden>
+<div class="heading"><h2>手机实测</h2><strong id="count">0 / 4</strong></div>
+<div class="tracks" id="tracks"></div>
+<p class="sub" id="refresh">每 4 秒更新，关闭程序后清空。</p>
+</section>
+</div>
+<section id="share" class="card" hidden>
+<div class="heading"><h2>连接樱花隧道</h2><span>TCP · HTTPS</span></div>
+<p>将隧道指向 <code>127.0.0.1:3000</code>，开启自动 HTTPS，完成子域绑定并重启隧道。</p>
+<label for="address">樱花公网地址</label>
+<input id="address" type="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://子域.nyat.app:远程端口">
+<button class="primary" id="generate" disabled>生成测试码</button>
+<p id="linkHint" role="status">只填樱花分配的 HTTPS 地址，请勿填写密钥。</p>
+<div id="shareReady" hidden>
+<div id="qr" aria-label="手机临时检测二维码"></div>
+<p class="sub">安卓和 iPhone 用系统相机扫码，选择浏览器打开。</p>
+<div class="buttons linkbox"><input id="mobileLink" type="text" aria-label="手机临时测试链接" readonly><button id="linkCopy">复制链接</button></div>
+</div>
+<div id="before">
+<div class="instruction"><b>01</b><span>用两部手机分别扫码，关闭 VPN。</span></div>
+<div class="instruction"><b>02</b><span>每台手机都测一次 Wi-Fi 和移动数据。</span></div>
+<div class="instruction"><b>03</b><span>核对四项记录，先停隧道，再停止检测。</span></div>
+</div>
+</section>
+</div>
+<footer><span>仅用模拟数据　·　不连接 Neon　·　无需登录</span><div id="protect">请勿分享电脑控制页、二维码或测试链接。</div></footer>
+</main>
+</body></html>

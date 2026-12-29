@@ -1,0 +1,8 @@
+{
+  "name": "tripbook-windows-probe",
+  "private": true,
+  "version": "3.6.2-pre.1",
+  "type": "module",
+  "dependencies": { "qrcode-generator": "2.0.4" },
+  "devDependencies": { "marked": "17.0.1" }
+}

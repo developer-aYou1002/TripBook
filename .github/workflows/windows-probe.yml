@@ -1,0 +1,36 @@
+name: Windows probe
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'deploy/windows-probe/**'
+      - 'tests/windows-*'
+      - '.github/workflows/windows-probe.yml'
+permissions:
+  contents: read
+jobs:
+  offline:
+    runs-on: windows-2025
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Install locked build dependencies
+        run: |
+          npm ci --prefix neon --include=dev --ignore-scripts --no-audit --no-fund
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          npm ci --prefix deploy/windows-probe --include=dev --ignore-scripts --no-audit --no-fund
+      - name: Assemble the offline archive
+        run: |
+          node deploy/windows-probe/guide.mjs
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          python deploy/windows-probe/package.py
+      - name: Exercise the bundled Windows runtime and launchers
+        run: python tests/windows-package.py
+      - name: Verify isolated database and API
+        shell: pwsh
+        run: |
+          Expand-Archive -Path build/TripBook-v3.6.2-pre.1-Windows-x64.zip -DestinationPath build/check
+          & ./build/check/TripBook-362/runtime/node.exe --test tests/windows-sandbox.test.mjs tests/windows-probe.test.mjs
