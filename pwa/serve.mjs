@@ -13,7 +13,24 @@ const admin = process.env.TRIPBOOK_ADMIN || '';
 if (!/^[a-zA-Z0-9_-]{32,256}$/.test(admin)) throw Error('请为本机测试设置独立的 TRIPBOOK_ADMIN');
 const bundle = packAssets();
 const db = await createTestPool();
-const site = createSite(createApi(db,admin),bundle);
+// Only this loopback preview uses an in-memory fake inbox. The deployed
+// entry point never imports serve.mjs or accepts a test code.
+const code = process.env.TRIPBOOK_TEST_OTP;
+if (code && !/^\d{6}$/.test(code)) throw Error('测试验证码必须是 6 位数字');
+const sent = new Set();
+const localMail = {
+  async send(email) {
+    if(!code) throw new Error('Preview inbox disabled');
+    sent.add(email);
+    // No outbound mail or cooldown in the disposable local preview.
+    const conn=await db.connect();
+    try{await conn.query('DELETE FROM tripbook.auth_limits')}finally{conn.release()}
+  },
+  async verify(email, value) {
+    return code && code === value && sent.delete(email) ? 'test:'+email : null;
+  }
+};
+const site = createSite(createApi(db,admin,localMail),bundle);
 
 const server = createServer(async (req,res) => {
   try {

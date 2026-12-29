@@ -73,8 +73,8 @@ test('fresh install, repeat migration, two clients, room isolation, revocation a
   assert.deepEqual(await a('GET trip?since=1', token), { status: 200, revision: 2, trip });
   const { devices } = await a('GET devices', token);
   assert.deepEqual(devices, [
-    { id: devices[0].id, device: '安卓', owner: true },
-    { id: devices[1].id, device: '苹果', owner: false },
+    { id: devices[0].id, device: '安卓', owner: true, role: 'owner' },
+    { id: devices[1].id, device: '苹果', owner: false, role: 'editor' },
   ]);
   const other = await a('POST create', admin, input);
   const id = devices[1].id;
