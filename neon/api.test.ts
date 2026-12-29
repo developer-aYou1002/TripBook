@@ -1,0 +1,228 @@
+import { after, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
+import { createApi } from './index.ts';
+import { createTestPool, createEphemeralPgPool } from './test-pool.ts';
+
+const pool = await (process.env.TRIPBOOK_EPHEMERAL_POSTGRES === '1'
+  ? createEphemeralPgPool()
+  : createTestPool());
+after(() => pool.end());
+const admin = randomBytes(32).toString('hex');
+const initial = { kind: 'custom', title: '汕头 → 南澳 🌊', bills: [{ cents: 1337 }] };
+const input = { device: '安卓', trip: initial };
+type Payload = Record<string, unknown> | string;
+
+function client() {
+  const api = createApi(pool, admin);
+  return async (methodPath: string, token = '', data?: Payload, status = 200) => {
+    const [method, path] = methodPath.split(' ');
+    const headers = new Headers();
+    if (token) headers.set('Authorization', 'Bearer ' + token);
+    if (data !== undefined) headers.set('Content-Type', 'application/json; charset=utf-8');
+    const response = await api.fetch(
+      new Request('https://example.invalid/v1/' + path, {
+        method,
+        headers,
+        body: typeof data === 'string' ? data : JSON.stringify(data),
+      }),
+    );
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    const raw = await response.text();
+    if (status) assert.equal(response.status, status, methodPath + ' ' + raw.slice(0, 80));
+    if (response.status === 204) assert.equal(raw, '');
+    const obj = raw ? JSON.parse(raw) : {};
+    if (response.status >= 400) assert.deepEqual(Object.keys(obj), ['error']);
+    if (response.status === 429) assert.equal(response.headers.get('retry-after'), '2');
+    return { status: response.status, ...obj };
+  };
+}
+
+async function sql(text: string, args: unknown[] = []) {
+  const db = await pool.connect();
+  try {
+    return (await db.query(text, args)).rows;
+  } finally {
+    db.release();
+  }
+}
+
+test('fresh install, repeat migration, two clients, room isolation, revocation and leave', async () => {
+  const a = client(),
+    b = client();
+  assert.deepEqual(await a('GET health'), { status: 200, service: 'tripbook', protocol: 1 });
+  await a('POST create', 'wrong', input, 401);
+  await a('GET trip', admin, undefined, 401);
+  const { token, owner, revision, room } = await a('POST create', admin, input);
+  assert.ok(owner && room && revision === 1 && token.length === 43);
+  await pool.migrate();
+  const { invite, expiresIn } = await a('POST invite', token, {});
+  assert.ok(invite.length === 22 && expiresIn === 900);
+  const guest = await b('POST join', '', { invite, device: '苹果' });
+  assert.notEqual(guest.token, token);
+  assert.equal(guest.room, room);
+  assert.equal(guest.owner, false);
+  assert.deepEqual(guest.trip, initial);
+  await b('GET devices', guest.token, undefined, 403);
+  await b('POST invite', guest.token, {}, 403);
+  await b('POST revoke', guest.token, { id: 'other' }, 403);
+  await a('GET trip?since=1', token, undefined, 204);
+  const trip = { ...initial, title: '🌙 夜游', bills: [{ cents: 1500 }] };
+  assert.equal((await b('PUT trip', guest.token, { revision, trip })).revision, 2);
+  await a('PUT trip', token, { revision, trip: initial }, 409);
+  assert.deepEqual(await a('GET trip?since=1', token), { status: 200, revision: 2, trip });
+  const { devices } = await a('GET devices', token);
+  assert.deepEqual(devices, [
+    { id: devices[0].id, device: '安卓', owner: true },
+    { id: devices[1].id, device: '苹果', owner: false },
+  ]);
+  const other = await a('POST create', admin, input);
+  const id = devices[1].id;
+  await a('POST revoke', other.token, { id }, 404);
+  await a('POST revoke', token, { id: devices[0].id }, 404);
+  const pending = await a('POST invite', token, {});
+  await a('POST revoke', token, { id });
+  await b('POST join', '', { invite: pending.invite, device: '苹果' }, 401);
+  await b('GET trip', guest.token, undefined, 401);
+  await b('PUT trip', guest.token, { revision: 2, trip }, 401);
+  const join = async () =>
+    b('POST join', '', { invite: (await a('POST invite', token, {})).invite, device: '新客' });
+  const one = await join();
+  await b('POST leave', one.token, {});
+  await b('GET trip', one.token, undefined, 401);
+  const two = await join();
+  await a('POST leave', token, {});
+  await a('GET trip', token, undefined, 401);
+  await b('GET trip', two.token, undefined, 401);
+  await a('GET trip?since=1', other.token, undefined, 204);
+  await a('POST leave', other.token, {});
+});
+
+test('one-use invitations, replacement, expiry and rollback after device failure', async () => {
+  const call = client();
+  const { token, room } = await call('POST create', admin, input);
+  const code = async () => (await call('POST invite', token, {})).invite;
+  const join = (invite: string, status = 200) => call('POST join', '', { device: '同伴', invite }, status);
+  const old = await code(),
+    next = await code();
+  await join(old, 401);
+  await sql('UPDATE tripbook.invites SET expires=clock_timestamp() WHERE room=$1', [room]);
+  await join(next, 401);
+  const fresh = await code();
+  await sql("ALTER TABLE tripbook.devices ADD CONSTRAINT reject_test CHECK(device <> '同伴')");
+  assert.equal((await join(fresh, 500)).error, 'storage_error');
+  await sql('ALTER TABLE tripbook.devices DROP CONSTRAINT reject_test');
+  await join(fresh);
+  await join(fresh, 401);
+  await call('POST leave', token, {});
+});
+
+test('concurrent requests have one invite winner and one write winner', async () => {
+  const call = client();
+  const { token } = await call('POST create', admin, input);
+  const { invite } = await call('POST invite', token, {});
+  async function race(action: (i: number) => Promise<{ status: number }>, loser: number) {
+    const responses = await Promise.all(Array.from({ length: 10 }, (_, i) => action(i)));
+    assert.deepEqual(responses.map((r) => r.status).sort(), [200, ...Array(9).fill(loser)]);
+  }
+  await race((i) => call('POST join', '', { invite, device: '苹果' + i }, 0), 401);
+  await race((i) => call('PUT trip', token, { revision: 1, trip: { winner: i } }, 0), 409);
+  await call('GET trip?since=2', token, undefined, 204);
+  await call('POST leave', token, {});
+});
+
+test('malformed requests, query allowlist, byte limits and throttling', async () => {
+  const call = client();
+  await call('GET missing', '', undefined, 404);
+  for (const bad of [
+    '',
+    'null',
+    '[]',
+    '{}{}',
+    { ...input, role: 'owner' },
+    { ...input, trip: [] },
+    { ...input, device: 'a\0b' },
+    { ...input, device: '鱼'.repeat(65) },
+  ]) {
+    await call('POST create', admin, bad, 400);
+  }
+  const { token } = await call('POST create', admin, input);
+  for (const query of ['since=1&since=2', 'token=fake', 'since=-1', 'since=1.2']) {
+    await call('GET trip?' + query, token, undefined, 400);
+  }
+  await call('PUT trip', token, { revision: 0, trip: {} }, 400);
+  await call('POST invite', token, ' '.repeat(4097), 413);
+  await call('POST create', admin, ' '.repeat((6 << 20) + 1), 413);
+  const text = 'a'.repeat((5 << 20) - Buffer.byteLength(JSON.stringify({ title: '海' }))) + '海';
+  await call('PUT trip', token, { revision: 1, trip: { title: text + 'x' } }, 413);
+  await call('PUT trip', token, { revision: 1, trip: { title: text } });
+  assert.equal((await call('GET trip', token)).trip.title, text);
+  await call('POST leave', token, {});
+  const bad = client();
+  for (let i = 0; i < 30; i++) await bad('POST create', 'wrong', input, 401);
+  await bad('POST create', 'wrong', input, 429);
+  await bad('GET health');
+});
+
+test('unset admin fails closed, failed database never returns private error text', async () => {
+  assert.throws(() => createApi(pool, ''), /TRIPBOOK_ADMIN/);
+  const unavailable = createApi(
+    {
+      connect: async () => {
+        throw new Error('database private diagnostic');
+      },
+    },
+    admin,
+  );
+  const response = await unavailable.fetch(new Request('https://example.invalid/v1/health'));
+  assert.equal(response.status, 500);
+  assert.deepEqual(await response.json(), { error: 'storage_error' });
+});
+
+test('a token revoked while the request body is arriving cannot write', async () => {
+  const send = client();
+  const { token } = await send('POST create', admin, input);
+  const { invite } = await send('POST invite', token, {});
+  const guest = await send('POST join', '', { invite, device: '浏览器' });
+  const { devices } = await send('GET devices', token);
+  // Release the upload's preflight lease, then force revocation before the write transaction.
+  let first = true;
+  const paused = createApi(
+    {
+      connect: async () => {
+        if (first) first = false;
+        else await send('POST revoke', token, { id: devices[1].id });
+        return pool.connect();
+      },
+    },
+    admin,
+  );
+  const overwritten = { ...initial, title: '不应生效' };
+  const response = await paused.fetch(
+    new Request('https://example.invalid/v1/trip', {
+      method: 'PUT',
+      headers: { Authorization: 'Bearer ' + guest.token, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ revision: 1, trip: overwritten }),
+    }),
+  );
+  assert.equal(response.status, 401);
+  assert.deepEqual((await send('GET trip', token)).trip, initial);
+  await send('POST leave', token, {});
+});
+
+if ('url' in pool) {
+  const database = pool.url;
+  test('production fetch adapter reaches a schema created by the migration command', async () => {
+    const { execFileSync } = await import('node:child_process');
+    const run = `
+      import api from './index.ts';
+      const health=await api.fetch(new Request('https://example.invalid/v1/health'));
+      if (health.status!==200 || (await health.json()).protocol!==1) process.exit(1);
+      process.exit(0);
+    `;
+    execFileSync(process.execPath, ['--input-type=module', '-e', run], {
+      cwd: new URL('.', import.meta.url),
+      env: { ...process.env, DATABASE_URL: database, TRIPBOOK_ADMIN: admin },
+    });
+  });
+}
