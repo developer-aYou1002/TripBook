@@ -1,14 +1,22 @@
 # TripBook · 旅行手记
 
-一款本地优先的 Android 旅行规划应用，支持多趟旅行、每日行程编排、费用记录、AA 分摊、返程时间保护和文件夹备份。内置汕头与南澳岛两套旅行方案。配置自己的 DeepSeek 和高德 Web 服务密钥后，可以让助手查询天气、对比路线并提出日程调整。修改前需确认。
+一款本地优先的旅行规划应用，支持 Android 原生版和 iPhone 主屏幕网页版。Android 版支持多趟旅行、每日行程编排、费用记录、AA 分摊、返程时间保护和文件夹备份。内置汕头与南澳岛两套旅行方案。Android 配置自己的 DeepSeek 和高德 Web 服务密钥后，可以让助手查询天气、对比路线并提出日程调整。修改前需确认。
 
-**[下载 Android v3.0.0](https://github.com/developer-aYou1002/TripBook/releases/download/v3.0.0/TripBook-v3.0.0.apk)** · [同行同步指南](docs/V3.0同行同步.md) · [服务器安装包](https://github.com/developer-aYou1002/TripBook/releases/tag/v3.0.0) · [智能规划](docs/V2.5智能规划.md) · [换机与备份](docs/V2.4使用指南.md) · [构建说明](docs/构建与维护.md)
+**[下载 Android v3.1.0](https://github.com/developer-aYou1002/TripBook/releases/download/v3.1.0/TripBook-v3.1.0.apk)** · [iPhone 加入与跨端同步](docs/V3.1跨端同行.md) · [Linux 服务器安装包](https://github.com/developer-aYou1002/TripBook/releases/tag/v3.1.0) · [智能规划](docs/V2.5智能规划.md) · [换机与备份](docs/V2.4使用指南.md) · [构建说明](docs/构建与维护.md)
 
 <p>
 <img src="docs/screenshots/v2.4.0/出行工具.png" width="30%" alt="旅行总览">
 <img src="docs/screenshots/v2.5.0/智能规划.png" width="30%" alt="智能规划">
 <img src="docs/screenshots/v2.5.0/保护设置.png" width="30%" alt="返程保护">
 </p>
+
+## 3.1 · Android 和 iPhone 同行
+
+使用 [Neon 版部署](pwa/README.md) 后，Android 的「我的 → 同行同步」和 iPhone 的 Safari 共用同一个 HTTPS 根地址。发起人只共享选中的旅行。同行人先把网页添加到主屏幕，重新打开后凭一次性邀请码加入。无需给同行人分发数据库凭据，也无需安装微信小程序。
+
+- [双端使用与备份](docs/V3.1跨端同行.md) · [Neon PostgreSQL 接口](neon/README.md)
+- iPhone 支持本地旅行库、南澳两套方案、行程编排、清单、账本、AA、离线访问和文件导入导出。DeepSeek、高德联查、私聊与文件夹自动备份继续在 Android 上使用。
+- 两台手机在前台约每 10 秒核对一次，也可手动同步。共享和备份互相独立。换机前先备份，保留原设备至同步核对完成。
 
 ## 3.0 · 与同行人共享旅行
 
@@ -30,6 +38,8 @@
 
 | 目录 | 内容 |
 | --- | --- |
+| [pwa](pwa) | iPhone 主屏幕应用、IndexedDB、缓存、同源部署和本地预览 |
+| [neon](neon) | Neon Functions、PostgreSQL 迁移与接口测试 |
 | [server](server) | 私人同步服务与权限测试 |
 | [deploy](deploy) | Linux 打包、安装、HTTPS 及备份恢复 |
 | [android](android) | 原生界面、SQLite、文件夹备份、DeepSeek 和高德客户端 |
@@ -59,6 +69,7 @@ bash tests/run.sh
 
 | 标签 | 主要内容 |
 | --- | --- |
+| [v3.1.0](https://github.com/developer-aYou1002/TripBook/tree/v3.1.0) | iPhone PWA、Neon Functions + PostgreSQL、跨端邀请与离线账本 |
 | [v3.0.0](https://github.com/developer-aYou1002/TripBook/tree/v3.0.0) | 私人服务器、同行邀请、离线合并、冲突处理与设备管理 |
 | [v2.5.0](https://github.com/developer-aYou1002/TripBook/tree/v2.5.0) | 智能联查、路线优化、动态重排与返程保护 |
 | [v2.4.0](https://github.com/developer-aYou1002/TripBook/tree/v2.4.0) | 天气、地图与聊天记录整库备份 |
