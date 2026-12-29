@@ -50,6 +50,7 @@
 | [neon](neon) | Neon Functions、PostgreSQL 迁移与接口测试 |
 | [server](server) | 私人同步服务与权限测试 |
 | [deploy](deploy) | Linux 打包、安装、HTTPS 及备份恢复 |
+| [deploy/workers-check](deploy/workers-check) | 3.6.2 独立手机直连测试，正式应用仍使用原入口 |
 | [android](android) | 原生界面、SQLite、文件夹备份、DeepSeek 和高德客户端 |
 | [src](src) | 行程引擎、费用和校验规则、离线 HTML 与原生界面桥接 |
 | [art](art) | 应用内图片资源 |

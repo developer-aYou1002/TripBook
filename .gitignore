@@ -35,3 +35,8 @@ trip-signing/
 tests/island-saved.*
 旅行手记-自动-*.json
 旅行手记-手动-*.json
+
+# Local Cloudflare development state
+.wrangler/
+.dev.vars
+.dev.vars.*
