@@ -143,7 +143,7 @@
    valid(epoch);
    await db('put',m);valid(epoch);links.set(m.id,m);
  }
- const failure=(status,path)=>{
+ const failure=(status,path,reason='')=>{
    const cloudRequest=/^(cloud|auth)\//.test(path);
    const errors={
      400:'请检查设备名和输入内容。',
@@ -153,12 +153,26 @@
      413:'单趟旅行内容超过 5 MiB，请精简后重试。',422:'云端旅行数量已达上限，请先整理已有旅行。',429:'操作频繁，请稍后再试。'
    };
    if(cloudRequest)Object.assign(errors,{
-     400:'请检查邮箱、验证码或设备名称。',
-     401:path==='auth/verify'?'验证码错误或已过期，请重新获取。':'登录已失效，请重新登录。本机资料仍保留。',
+     400:'请检查用户名、密码或设备名称。',
+     401:'登录已失效，请重新登录。本机资料仍保留。',
      403:'没有权限执行这项操作。',404:'内容已移除或此服务暂未开放账号功能。',
      409:'这份授权已被绑定或内容有更新，请刷新后重试。',
      503:'账号服务暂时不可用，请稍后再试。'
    });
+   if(path.startsWith('auth/')){
+     const detail={
+       invalid_username:'用户名格式不正确，请检查后重试。',
+       invalid_password:'密码需要 10–128 个字符，不能全为空白。',
+       same_password:'请设置与原密码不同的新密码。',
+       username_taken:'用户名已被使用，请换一个或直接登录。',
+       already_setup:'已设置用户名，请重新打开账号页面。',
+       invalid_credentials:'用户名或密码错误，请重新输入。',
+       invalid_recovery:'用户名或恢复码不正确，或恢复码已失效。',
+       wrong_password:'当前密码错误，请重新输入。',
+       setup_required:'请先在账号与云端设置用户名和密码。'
+     };
+     if(Object.hasOwn(detail,reason))errors[status]=detail[reason];
+   }
    if(path==='trip')errors[403]='当前为只读权限，本机修改未上传。';
    return Object.assign(Error(errors[status]||'暂时无法连接同步服务。请稍后重试。'),{status});
  };
@@ -176,7 +190,12 @@
           cache:'no-store',mode:'same-origin',credentials:'omit',redirect:'error',
           referrerPolicy:'no-referrer',headers,body:body?json(body):undefined,signal:abort.signal});
      }catch{throw failure(0,path)}
-     if(!response.ok)throw failure(response.status,path);
+     if(!response.ok){
+       let code='';
+       if(path.startsWith('auth/')&&Number(response.headers.get('Content-Length')||0)<4096)
+         try{code=(await response.json())?.error}catch{}
+       throw failure(response.status,path,typeof code==='string'?code:'');
+     }
      if(response.status===204&&path.startsWith('trip?'))return null;
      ensure([200,201].includes(response.status));
      const limit=/^(trip\?|join|cloud\/(restore|read))/.test(path)?max+1024*1024:512*1024;
@@ -374,8 +393,8 @@
    document.documentElement.classList.add('ts-active');
    panel=node('div',document.body,undefined,'overlay');
    panel.id='tb-sync';panel.tabIndex=-1;panel.setAttribute('role','dialog');panel.setAttribute('aria-modal','true');
-   panel.onkeydown=e=>{if(e.key==='Escape'){e.preventDefault();if(!busy)close()}};
-   panel.onclick=e=>{if(e.target===panel&&!busy)close()};
+   panel.onkeydown=e=>{if(e.key==='Escape'){e.preventDefault();if(!busy&&!panel.querySelector('.ts-rescue'))close()}};
+   panel.onclick=e=>{if(e.target===panel&&!busy&&!panel.querySelector('.ts-rescue'))close()};
    layout(showAccount?'账号与云端':'同行同步',false);
    // Wait until an existing automatic request settles before reading links.
    const show=async()=>{
@@ -450,7 +469,7 @@
  }
  async function form(owner,invitation='',target='',useKey=false){
    const user=cloud&&!useKey?await cloud.identity().catch(()=>null):null;
-   const account=owner?user:null;
+   const account=owner&&user?.username?user:null;
    const saved=owner&&!!await localSetting('creator').catch(()=>null);
    const name=await localSetting('device').catch(()=>null);
    const main=layout(owner?'发起共享':invitation?'收到同行邀请':'凭码加入',true);
@@ -481,7 +500,7 @@
    device.value=user?.device||name||(/Android/i.test(navigator.userAgent)?'我的安卓手机':'我的 iPhone');
    let secret;
    if(account){
-     node('small',card,'同步到 '+account.email);
+     node('small',card,'同步到 '+account.username);
      hint(card,'将这趟旅行的全部方案、清单、同行人称呼与账单同步到账号。只有受邀者可以加入。');
      button(card,'改用创建密钥',()=>form(true,'',target,true),'plain');
    }else if(owner){
@@ -529,12 +548,13 @@
      let warning='';
      try{await remember(m.device,owner&&secret?code:null)}
      catch{warning=' 当前浏览器未能记住设置，下次可能需重新输入。'}
-     if(owner)settings(m,(account?'已关联邮箱账号，':'共享已创建，')+'可邀请同行人。'+warning);
+     if(owner)settings(m,(account?'已关联云端账号，':'共享已创建，')+'可邀请同行人。'+warning);
      else await home('已加入「'+m.title+'」，请从旅行库打开。'+(readOnly(m)?'只读权限，修改不上传。':'')+warning);
    },'primary');
-   if(owner&&!account&&cloud&&!sea)button(main,'改用邮箱账号',async()=>{
+   if(owner&&!account&&cloud&&!sea)button(main,'改用账号登录',async()=>{
      const resume=()=>form(true,'',target);
-     if(await cloud.identity())return resume();
+     const current=await cloud.identity();
+     if(current)return current.username?resume():cloud.open();
      cloud.signIn(resume);
    },'plain');
    if(invitation&&!navigator.standalone&&!matchMedia('(display-mode: standalone)').matches){

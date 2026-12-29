@@ -1,13 +1,15 @@
 // Run node pwa/build.mjs && node tests/pwa-account.cjs [--chromium].
-// All devices, trips and inboxes are synthetic. No deployed origin is used.
+// All devices, trips and credentials are synthetic. No deployed origin is used.
 const {webkit,chromium,devices}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
-const {spawn}=require('node:child_process'),{randomBytes,randomInt}=require('node:crypto');
+const {spawn}=require('node:child_process'),{randomBytes}=require('node:crypto');
 const {once}=require('node:events'),assert=require('node:assert/strict');
 const path=require('node:path');
 async function test(){
  const admin=randomBytes(32).toString('hex');
- const otp=String(randomInt(100000,1000000));
- const proc=spawn(process.execPath,['pwa/serve.mjs'],{env:{...process.env,PORT:0,TRIPBOOK_ADMIN:admin,TRIPBOOK_TEST_OTP:otp}});
+ const unique=()=>randomBytes(17).toString('hex');
+ const password=unique(),updated=unique(),replacement=unique();
+ const privateValues=new Set([password,updated,replacement]);
+ const proc=spawn(process.execPath,['pwa/serve.mjs'],{env:{...process.env,PORT:0,TRIPBOOK_ADMIN:admin}});
  const failures=[],writes=new Map();
  let browser;
  try{
@@ -21,7 +23,11 @@ async function test(){
      p.on('request',r=>{
        if(r.url()===url+'v1/trip'&&r.method()==='PUT')writes.set(p,writes.get(p)+1);
        if(/^https?:/.test(r.url())&&!r.url().startsWith(url))failures.push('external');
-       if(r.url().includes('@'))failures.push('private URL');
+       if(r.url().includes('@')||[...privateValues].some(x=>r.url().includes(x)))failures.push('private URL');
+       if(r.url().includes('/v1/auth/')){
+         if(!r.url().startsWith(url+'v1/auth/')||r.url().includes('?'))failures.push('foreign auth');
+         if(r.url().endsWith('/send')||r.url().endsWith('/verify'))failures.push('old auth');
+       }
      });
      await p.goto(url);
      await p.waitForFunction(()=>window.TripSync&&navigator.serviceWorker.controller);
@@ -55,21 +61,24 @@ async function test(){
    const status=p=>sheet(p).locator('[role=status]').innerText();
    const files=async p=>{await go(p,'files');await go(p,'webAccount')};
    const close=p=>click(p,'关闭');
-   const account=async(p,email,device,bad=false)=>{
-     await files(p);
-     if(bad)await proof(p,'login');
-     await sheet(p).getByLabel('邮箱地址').fill(email);
-     await click(p,'发送验证码');
-     const code=sheet(p).locator('[autocomplete=one-time-code]');
-     if(bad){
-       await code.fill('000000');await click(p,'验证并登录');
-       assert.match(await status(p),/验证码/);
-     }
-     await code.fill(otp);
-     await sheet(p).getByLabel('本机名称').fill(device);
-     await click(p,'验证并登录');
-     await sheet(p).getByText(email,{exact:true}).first().waitFor();
-     assert.ok(await p.evaluate(async email=>{
+   const fill=(p,label,text)=>sheet(p).getByLabel(label,{exact:true}).fill(text);
+   const recovery=async(p)=>{
+     const item=sheet(p).locator('.ts-rescue code');
+     await item.waitFor();
+     const code=await item.textContent();
+     assert.ok(/^[A-Z0-9]{4}(?:-[A-Z0-9]{4}){7}$/.test(code));
+     privateValues.add(code);
+     await p.keyboard.press('Escape');
+     assert.ok(await item.isVisible());
+     await click(p,'隐藏恢复码');assert.ok(!(await item.textContent()));
+     await click(p,'查看恢复码');assert.ok((await item.textContent())===code);
+     await click(p,'我已保存，继续');
+     assert.ok(!await p.evaluate(code=>document.body.innerText.includes(code),code));
+     return code;
+   };
+   const checkVault=async(p,username)=>{
+     await sheet(p).getByText(username,{exact:true}).first().waitFor();
+     assert.ok(await p.evaluate(async secrets=>{
        const db=await new Promise((ok,no)=>{
          const r=indexedDB.open('tripbook-creator-v1');r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error);
        });
@@ -78,12 +87,38 @@ async function test(){
          r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error);
        });
        db.close();
-       return rec&&rec.key.extractable===false&&rec.box.byteLength>43&&!JSON.stringify(rec).includes(email)&&
-         !PWAStore.keys().some(k=>PWAStore.getItem(k).includes(email));
-     },email));
+       if(!rec||rec.key.extractable!==false||rec.box.byteLength<43)return false;
+       const clear=await crypto.subtle.decrypt({name:'AES-GCM',iv:rec.iv,additionalData:new TextEncoder().encode(location.origin)},rec.key,rec.box);
+       const profile=JSON.parse(new TextDecoder().decode(clear));
+       return !('password' in profile||'recoveryCode' in profile||'email' in profile)&&
+         !secrets.some(value=>JSON.stringify(rec).includes(value)||PWAStore.keys().some(k=>PWAStore.getItem(k).includes(value)));
+     },[username,...privateValues]));
+   };
+   const account=async(p,username,device,register=false,checkFields=false)=>{
+     await files(p);
+     if(checkFields)await proof(p,'login');
+     if(register)await click(p,'注册');
+     if(checkFields)await proof(p,'register');
+     await fill(p,'用户名',username);
+     const submit=register?'注册并登录':'登录账号';
+     if(checkFields){
+       await fill(p,'密码','abcdefgh');await click(p,submit);
+       assert.match(await status(p),/10/);
+       await fill(p,'密码',password);await fill(p,'确认密码','different');
+       await click(p,submit);assert.match(await status(p),/不一致/);
+       await click(p,'显示密码');
+       assert.equal(await sheet(p).getByLabel('密码',{exact:true}).getAttribute('type'),'text');
+       await click(p,'隐藏密码');
+     }
+     await fill(p,'密码',password);
+     if(register)await fill(p,'确认密码',password);
+     await fill(p,'本机名称',device);await click(p,submit);
+     const code=register?await recovery(p):'';
+     await checkVault(p,username);
+     return code;
    };
    const a=await page(320),b=await page(390),guest=await page(360);
-   const email='traveler@example.test',member='guest@example.test';
+   const user='旅人_Wave-35',member='同行人35';
    // Keep an old anonymous owner link, then explicitly associate it.
    await go(a,'files');await go(a,'example');await go(a,'confirm');
    const id=await a.evaluate(()=>portfolio().find(t=>t.kind==='custom').id);
@@ -91,7 +126,7 @@ async function test(){
    await sheet(a).locator('select').selectOption(id);
    await sheet(a).getByLabel('设备名称').fill('主手机');await sheet(a).locator('[type="password"]').fill(admin);
    await click(a,'确认并共享');await close(a);
-   await account(a,email,'主手机',true);
+   const firstCode=await account(a,user,'主手机',true,true);
    await click(a,'绑定到账号');await click(a,'确认绑定');
    assert.match(await status(a),/已绑定/);
    await click(a,'开启云同步');
@@ -107,8 +142,8 @@ async function test(){
    await click(a,'云端备份 · 3');await click(a,'删除');await click(a,'确认删除');
    assert.equal(await exact(a,'恢复副本').count(),2);
    await close(a);
-   console.log('OK · OTP, encrypted login, legacy owner binding, cloud creation, backup history, independent copy and delete');
-   await account(b,email,'备用手机');
+   console.log('OK · registration, encrypted login, legacy owner binding, cloud creation, backup history, independent copy and delete');
+   await account(b,user,'备用手机');
    assert.equal(await exact(b,'恢复到本机').count(),2);
    await click(b,'恢复到本机');await click(b,'确认恢复');
    await click(b,'恢复到本机');await click(b,'确认恢复');
@@ -149,7 +184,7 @@ async function test(){
    await sync(guest);await click(guest,'立即同步');assert.match(await status(guest),/只读/);
    assert.equal(writes.get(guest),0);
    await close(guest);
-   await account(guest,member,'同行设备');
+   await account(guest,member,'同行设备',true);
    assert.equal(await exact(guest,'恢复到本机').count(),0);
    // Race the grant with binding: the viewer has not pulled the new role.
    await click(guest,'绑定到账号');
@@ -175,7 +210,7 @@ async function test(){
    await click(a,'远程退出');await click(a,'确认退出');
    await close(a);
    await home(b);await files(b);
-   await sheet(b).getByLabel('邮箱地址').waitFor();
+   await sheet(b).getByLabel('用户名',{exact:true}).waitFor();
    assert.equal(await b.evaluate(()=>TripSync.status().count),0);
    assert.equal(await b.evaluate(()=>allTrips.size),4);
    await close(b);
@@ -184,7 +219,7 @@ async function test(){
    await go(a,'open:'+backupId);await go(a,'webShareTrip');
    assert.equal(await sheet(a).locator('input[type=password]').count(),0);
    await click(a,'确认并共享');
-   assert.match(await status(a),/邮箱账号/);
+   assert.match(await status(a),/云端账号/);
    await close(a);
    await home(a);await files(a);await click(a,'退出登录');await click(a,'确认退出');
    assert.equal(await a.evaluate(()=>TripSync.status().count),0);
@@ -194,10 +229,34 @@ async function test(){
    await click(guest,'退出登录');await click(guest,'仅清除本机登录');
    assert.equal(await guest.evaluate(()=>TripSync.status().count),0);
    assert.equal(await guest.evaluate(()=>allTrips.size),3);
+   await home(a);await account(a,user,'主手机');
+   await home(b);await account(b,user,'备用手机');
+   await click(a,'修改密码');
+   await fill(a,'当前密码',unique());await fill(a,'新密码',updated);await fill(a,'确认密码',updated);
+   await click(a,'确认修改');assert.match(await status(a),/当前密码错误/);
+   await fill(a,'当前密码',password);await click(a,'确认修改');
+   const secondCode=await recovery(a);
+   assert.ok(secondCode!==firstCode);await checkVault(a,user);
+   await click(a,'更新恢复码');await fill(a,'当前密码',updated);await click(a,'生成新恢复码');
+   const thirdCode=await recovery(a);assert.ok(thirdCode!==secondCode);await close(a);
+   await close(b);await home(b);await files(b);
+   await fill(b,'用户名',user.toLowerCase());await fill(b,'密码',password);await click(b,'登录账号');
+   assert.match(await status(b),/密码错误/);
+   await click(b,'忘记密码');
+   await fill(b,'恢复码',secondCode);await fill(b,'新密码',replacement);await fill(b,'确认密码',replacement);
+   await click(b,'重置密码');assert.match(await status(b),/恢复码/);
+   await fill(b,'恢复码',thirdCode.toLowerCase().replaceAll('-',' '));await click(b,'重置密码');
+   const latest=await recovery(b);assert.ok(latest!==thirdCode);
+   await fill(b,'密码',replacement);await click(b,'登录账号');await checkVault(b,user);
+   assert.equal(await exact(b,'恢复到本机').count(),3);
+   await home(a);await files(a);
+   await sheet(a).getByLabel('用户名',{exact:true}).waitFor();
+   assert.equal(await a.evaluate(()=>allTrips.size),3);
+   console.log('OK · password change, invalidation, code rotation, recovery, retained cloud and local journeys');
    assert.deepEqual(failures,[]);
    console.log('OK · remote sign-out, local and offline sign-out preserve all local trips and remove account grants');
  }finally{
    await browser?.close();proc.kill();
  }
 }
-test().catch(e=>{console.error(e.name,e.message.split('\n')[0],e.stack.split('\n').filter(l=>l.includes('pwa-account.cjs')).slice(-3));process.exitCode=1});
+test().catch(e=>{console.error(e.name,e.stack.split('\n').filter(l=>l.includes('pwa-account.cjs')).slice(-3));process.exitCode=1});

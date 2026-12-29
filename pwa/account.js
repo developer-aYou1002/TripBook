@@ -7,26 +7,36 @@ function accountClient(){
  const deviceName=()=>/Android/i.test(navigator.userAgent)?'我的安卓手机':/iPad/i.test(navigator.userAgent)?'我的 iPad':'我的 iPhone';
  const channel=typeof BroadcastChannel==='function'?new BroadcastChannel('tripbook-account-v1'):null;
  // A login tag is random, local only and independent of the credential. It
- // guards against stale screens, including signing out and back into one email.
+ // guards against stale screens, including signing out and back into the same account.
  const sameLogin=async user=>(await localSetting('account'))?.tag===user.tag;
  const exact=async user=>ensure(await sameLogin(user),changedUser);
+ const namePattern=/^(?=.*[a-zA-Z0-9\u4e00-\u9fff])[a-zA-Z0-9_\u4e00-\u9fff-]{3,24}$/;
+ const nameGuide='用户名可用 3–24 位汉字、字母、数字、下划线或短横线，至少包含一个汉字、字母或数字。';
+ const displayName=user=>user.username||'旧版账号';
  async function identity(){
    const record=await localSetting('account');
    if(!record)return null;
-   const data=parse(await unseal(record));
-   ensure(data.tag===record.tag&&typeof data.email==='string'&&/^[\w-]{43}$/.test(data.token));
-   return data;
+   const user=parse(await unseal(record));
+   ensure(user.tag===record.tag&&user.account&&/^[\w-]{43}$/.test(user.token));
+   // A still authenticated 3.4 session can choose its own username. Never
+   // derive that name from, or present a sign-in field for, the old email.
+   ensure(namePattern.test(user.username||'')||(!user.username&&typeof user.email==='string'));
+   return user;
  }
- async function saveLogin(reply,device){
-   ensure(reply?.account&&typeof reply.email==='string'&&/^[\w-]{43}$/.test(reply.token)&&Number.isFinite(reply.expires));
-   const tag=Array.from(crypto.getRandomValues(new Uint8Array(16)),x=>x.toString(16).padStart(2,'0')).join('');
-   const record={tag,...await seal(json({account:reply.account,email:reply.email,token:reply.token,expires:reply.expires,device,tag}))};
-   const check=await vault('readwrite',store=>{
+ async function saveLogin(reply,device,existing=null){
+   ensure(reply?.account&&namePattern.test(reply.username||'')&&/^[\w-]{43}$/.test(reply.token)&&Number.isFinite(reply.expires));
+   const tag=existing?.tag||Array.from(crypto.getRandomValues(new Uint8Array(16)),x=>x.toString(16).padStart(2,'0')).join('');
+   // Allow-list the saved fields. Credentials typed into the form and the
+   // one-time recovery code must never be serialized into the device vault.
+   const record={tag,...await seal(json({account:reply.account,username:reply.username,token:reply.token,expires:reply.expires,device,tag}))};
+   const prior=await vault('readwrite',store=>{
      const current=store.get('account');
-     current.onsuccess=()=>{if(!current.result)store.add(record,'account')};
+     current.onsuccess=()=>{
+       if(existing?current.result?.tag===tag:!current.result)store.put(record,'account');
+     };
      return current;
    });
-   ensure(!check,changedUser);
+   ensure(existing?prior?.tag===tag:!prior,changedUser);
    channel?.postMessage('login');
  }
  async function eraseLogin(tag){
@@ -46,7 +56,7 @@ function accountClient(){
  }
  if(channel)channel.onmessage=()=>{
    generation++;
-   if(panel)close();
+   if(panel&&!panel.querySelector('.ts-rescue'))close();
    refresh().then(changed,()=>{});
  };
  async function request(user,path,body){
@@ -65,7 +75,7 @@ function accountClient(){
  }
  function field(parent,label,type,placeholder,limit,autofill='off'){
    const el=node('input',node('label',parent,label));
-   el.type=type;el.placeholder=placeholder;el.maxLength=limit;
+   el.type=type;el.placeholder=placeholder;if(limit)el.maxLength=limit;
    el.autocapitalize='none';el.spellcheck=false;el.autocomplete=autofill;
    return el;
  }
@@ -82,79 +92,203 @@ function accountClient(){
    button(card,yes,action,danger?'danger':'primary');
    button(card,'取消',back,'plain');
  }
- let lastSent=0;
- function login(address='',next=null){
+ const codeValid=value=>typeof value==='string'&&/^[A-Z0-9]{4}(?:-[A-Z0-9]{4}){7}$/.test(value);
+ function nameField(parent,value,creating){
+   const input=field(parent,'用户名','text',creating?'3–24 位，可用汉字':'输入用户名',0,'username');
+   input.value=value;input.autocorrect='off';input.name='username';
+   if(creating)hint(parent,'支持汉字、字母、数字、_ 和 -，英文不区分大小写。');
+   return input;
+ }
+ function passwordField(parent,title,placeholder,autofill='new-password'){
+   const item=node('div',parent,undefined,'password');
+   const input=field(item,title,'password',placeholder,0,autofill);
+   input.autocorrect='off';input.name=autofill==='off'?'recovery-code':autofill;
+   const toggle=button(item,'显示',()=>{
+     const hide=input.type==='text';
+     input.type=hide?'password':'text';toggle.textContent=hide?'显示':'隐藏';
+     toggle.setAttribute('aria-label',toggle.textContent+title);
+   },'plain');
+   toggle.setAttribute('aria-label','显示'+title);
+   return input;
+ }
+ function pair(parent,first='新密码'){
+   const one=passwordField(parent,first,'10–128 个字符');
+   const two=passwordField(parent,'确认密码','再次输入'+first);
+   return {last:two,read(){
+     const value=one.value,n=[...value].length;
+     ensure(n>=10&&n<=128&&value.trim(),'密码需要 10–128 个字符，不能全为空白。');
+     ensure(value===two.value,'两次输入的密码不一致。');
+     return value;
+   }};
+ }
+ function scrub(card){
+   for(const input of card.querySelectorAll('.ts-password input'))input.value='';
+ }
+ function clearPreviews(){
+   for(const input of panel?.querySelectorAll('.ts-password input')||[]){
+     input.type='password';
+     const toggle=input.closest('.ts-password').querySelector('button');
+     toggle.textContent='显示';
+     toggle.setAttribute('aria-label',toggle.getAttribute('aria-label').replace(/^隐藏/,'显示'));
+   }
+ }
+ document.addEventListener('visibilitychange',()=>{if(document.hidden)clearPreviews()});
+ window.addEventListener('pagehide',()=>{
+   if(panel?.querySelector('.ts-password,.ts-rescue')){
+     scrub(panel);close();
+   }
+ });
+ // Keep the recovery code only in this confirmation screen. Never copy it
+ // automatically, serialize it, or let an accidental backdrop tap discard it.
+ function showRecovery(code,name,copyText,done){
+   ensure(codeValid(code),'无法显示恢复码。请登录后在「更新恢复码」中重新生成。');
+   const main=layout('保存恢复码',false);
+   panel.querySelector('.ts-heading button').remove();
+   const card=node('section',main,undefined,'rescue');
+   node('span',card,'仅显示这一次','attention');
+   node('h2',card,name);
+   hint(card,copyText);
+   const text=node('code',card,code);
+   const toggle=button(card,'隐藏恢复码',()=>show(text.hidden),'plain');
+   const show=visible=>{
+     text.textContent=visible?code:'';
+     text.hidden=!visible;
+     toggle.textContent=visible?'隐藏恢复码':'查看恢复码';
+   };
+   const hide=()=>{if(document.hidden)show(false)};
+   document.addEventListener('visibilitychange',hide);
+   const dispose=()=>{
+     document.removeEventListener('visibilitychange',hide);watch.disconnect();
+     code='';text.textContent='';
+   };
+   const watch=new MutationObserver(()=>{if(!card.isConnected)dispose()});
+   watch.observe(panel,{childList:true});watch.observe(document.body,{childList:true});
+   hide();
+   button(card,'复制恢复码',async()=>{
+     try{
+       await navigator.clipboard.writeText(code);
+       announce('已复制，请粘贴到自己的密码管理器。');
+     }catch{show(true);announce('浏览器未允许复制。请长按恢复码手动复制。',true)}
+   });
+   hint(main,'忘记密码时，需要用户名和恢复码。请将两者一起存到安全的地方，不要发给同行人。');
+   button(main,'我已保存，继续',async()=>{
+     dispose();
+     if(panel)layout('账号与云端',false);
+     await done();
+   },'primary');
+ }
+ async function signedIn(reply,device,next,registered){
+   try{await saveLogin(reply,device)}
+   catch(e){
+     if(reply?.token)try{await api('auth/logout',reply.token,{})}catch{}
+     if(registered&&codeValid(reply?.recoveryCode)){
+       return showRecovery(reply.recoveryCode,reply.username,'已注册。本机未能保存登录，请先保管好恢复码，再重新登录。',()=>open());
+     }
+     if(e.message===changedUser)throw e;
+     throw Error('此浏览器无法保存登录。请允许本机存储后重新登录。');
+   }
+   const finish=async()=>{
+     await refresh();
+     if(next)await next();
+     else await open('已登录。选择旅行后才会开启同步。');
+   };
+   if(registered)return showRecovery(reply.recoveryCode,reply.username,'注册成功。恢复码可用一次，之后会生成新码。',finish);
+   await finish();
+ }
+ function login(value='',next=null,register=false){
    const main=layout('账号与云端',false);
    const hero=node('div',main,undefined,'hero');
    node('small',hero,'TRIPBOOK   /   云端旅行');
-   node('h2',hero,'换一台手机，接着旅行');
-   hint(hero,'只同步你选择的旅行。不登录也能扫码加入，继续使用本机资料。');
-   const card=node('div',main,undefined,'card');
-   node('h3',card,'邮箱注册或登录');
-   const email=field(card,'邮箱地址','email','name@example.com',254,'email');
-   email.value=address;email.inputMode='email';
-   const send=button(card,'发送验证码',async()=>{
-     const value=email.value.trim().toLowerCase();
-     ensure(value&&email.validity.valid&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value),'请填写有效的邮箱地址。');
+   node('h2',hero,register?'创建旅行手记账号':'换一台手机，接着旅行');
+   hint(hero,register?'注册后请保存恢复码，忘记密码时用它找回账号。':'只同步你选择的旅行。未登录也能扫码加入。');
+   const card=node('section',main,undefined,'card');
+   const tabs=node('div',card,undefined,'switch');
+   const user=nameField(card,value,register);
+   for(const [title,mode] of [['登录',false],['注册',true]]){
+     const tab=button(tabs,title,()=>{if(mode!==register)login(user.value,next,mode)});
+     tab.setAttribute('aria-pressed',String(mode===register));
+   }
+   const password=register?null:passwordField(card,'密码','输入密码','current-password');
+   const fresh=register?pair(card,'密码'):null;
+   const device=field(card,'本机名称','text','例如 小林的手机',64);
+   device.value=deviceName();
+   const submit=button(card,register?'注册并登录':'登录账号',async()=>{
+     const username=user.value.trim(),name=device.value.trim();
+     ensure(namePattern.test(username),nameGuide);
+     const secret=register?fresh.read():password.value;
+     ensure(secret&&[...secret].length<=128,'请输入密码。');
+     ensure(name&&[...name].length<=64,'请填写设备名称。');
      ensure(!await localSetting('account'),changedUser);
-     announce('正在发送验证码…');
-     ensure((await api('auth/send','',{email:value}))?.ok);
-     lastSent=Date.now();
-     verify(value,next);
+     announce(register?'正在注册…':'正在登录…');
+     const reply=await api(register?'auth/register':'auth/login','',{username,password:secret,device:name});
+     scrub(card);await signedIn(reply,name,next,register);
    },'primary');
-   enter(email,send);
-   hint(card,'首次验证后自动注册。只有你主动选择的旅行会上传。');
+   enter(password||fresh.last,submit);enter(device,submit);
+   if(!register)button(card,'忘记密码',()=>credentials('reset',null,user.value,next),'plain');
    button(main,'继续使用本机旅行',close,'plain');
    if(!navigator.onLine)announce('已离线。请联网后登录。');
  }
- function verify(email,next){
-   const back=()=>login(email,next),main=layout('验证邮箱',back);
+ function legacy(user,notice=''){
+   const main=layout('账号与云端',false);
    const card=node('section',main,undefined,'card');
-   node('h3',card,'查看你的收件箱');
-   node('strong',card,email,'identity');
-   hint(card,'请输入邮件中的 6 位验证码。没收到时也请查看垃圾邮件。');
-   const code=field(card,'验证码','text','6 位数字',6,'one-time-code');
-   code.inputMode='numeric';code.pattern='[0-9]{6}';
-   const device=field(card,'本机名称','text','例如 小林的手机',64);
-   device.value=deviceName();
-   const submit=button(card,'验证并登录',async()=>{
-     const value=code.value.trim(),name=device.value.trim();
-     ensure(/^\d{6}$/.test(value),'请输入 6 位数字验证码。');
-     ensure(name&&name.length<=64,'请填写设备名称。');
-     ensure(!await localSetting('account'),changedUser);
-     announce('正在验证…');
-     const reply=await api('auth/verify','',{email,code:value,device:name});
-     code.value='';
-     try{await saveLogin(reply,name)}
-     catch(e){
-       if(reply?.token)try{await api('auth/logout',reply.token,{})}catch{}
-       if(e.message===changedUser)throw e;
-       throw Error('此浏览器无法安全保存账号。请允许本机存储后重新登录。');
+   node('h2',card,'为原账号设置登录方式');
+   hint(card,'在这台仍登录的设备上设置用户名和密码，原有旅行、备份及权限都会保留。设置前请勿退出登录。');
+   button(card,'设置用户名和密码',()=>credentials('setup',user),'primary');
+   button(main,'重新检查',()=>open(),'plain');
+   button(main,'退出登录',()=>logout(user),'plain');
+   announce(notice);
+ }
+ function credentials(mode,user,value='',next=null){
+   const reset=mode==='reset',setup=mode==='setup',rotate=mode==='recovery';
+   const title=reset?'找回密码':setup?'设置用户名和密码':rotate?'更新恢复码':'修改密码';
+   const back=reset?()=>login(value,next):()=>open();
+   const main=layout(title,back),card=node('section',main,undefined,'card');
+   if(user)node('h3',card,displayName(user));
+   const notice=reset?'用用户名和恢复码设置新密码。重置后所有设备将退出，旧恢复码失效。':
+     setup?'原账号的旅行和备份都会保留。其他设备需要重新登录。':
+     rotate?'新码生成后旧码立即失效，不影响已登录的设备。':
+       '修改后本机继续登录，其他设备将退出。请保存新的恢复码，旧码将失效。';
+   hint(card,notice);
+   const name=reset||setup?nameField(card,value,setup):null;
+   const current=setup?null:reset?passwordField(card,'恢复码','输入或粘贴恢复码','off'):
+     passwordField(card,'当前密码','输入当前密码','current-password');
+   const fresh=rotate?null:pair(card,setup?'密码':'新密码');
+   const submit=button(card,reset?'重置密码':setup?'保存并继续':rotate?'生成新恢复码':'确认修改',async()=>{
+     const username=name?name.value.trim():user.username;
+     ensure(namePattern.test(username),nameGuide);
+     const password=fresh?.read();
+     if(current)ensure(current.value,reset?'请填写恢复码。':'请输入当前密码。');
+     let reply;
+     if(reset){
+       const recoveryCode=current.value.replace(/[\s-]/g,'').toUpperCase();
+       ensure(/^[A-Z0-9]{32}$/.test(recoveryCode),'请输入完整的 32 位恢复码。');
+       ensure(!await localSetting('account'),changedUser);
+       announce('正在重置密码…');
+       reply=await api('auth/reset','',{username,recoveryCode,newPassword:password});
+     }else{
+       if(mode==='change')ensure(password!==current.value,'请设置与原密码不同的新密码。');
+       announce('正在保存…');
+       const body=setup?{username,password}:rotate?{currentPassword:current.value}:
+         {currentPassword:current.value,newPassword:password};
+       reply=await request(user,'auth/'+mode,body);
      }
-     await refresh();
-     if(next)await next();
-     else await open('已登录。本机旅行仍保留，选择后才会同步。');
+     ensure(reply?.ok);scrub(card);
+     if(setup){
+       try{await saveLogin({...user,username:reply.username},user.device,user)}
+       catch{/* Keep the valid previous login. auth/me will reconcile its name on next open. */}
+     }
+     showRecovery(reply.recoveryCode,reply.username||username,reset?'密码已重置。请保存新恢复码，再用新密码登录。':
+       setup?'已更新原账号，原有旅行和备份已保留。':rotate?'已生成新恢复码，旧码已失效。':'密码已修改，旧恢复码已失效。',async()=>{
+         if(reset){login(username,next);announce('密码已重置，请用新密码登录。')}
+         else await open();
+       });
    },'primary');
-   enter(code,submit);enter(device,submit);
-   const tools=group(card);
-   button(tools,'更换邮箱',back,'plain');
-   const resend=button(tools,'重新发送',async()=>{
-     ensure(Date.now()-lastSent>=60000,'请稍后再试。');
-     ensure((await api('auth/send','',{email}))?.ok);
-     code.value='';lastSent=Date.now();countdown();announce('新验证码已发送。');
-   },'plain');
-   function countdown(){
-     if(!resend.isConnected)return;
-     const left=Math.ceil((60000-(Date.now()-lastSent))/1000);
-     resend.disabled=left>0;resend.textContent=left>0?left+' 秒后重发':'重新发送';
-     if(left>0)setTimeout(countdown,1000);
-   }
-   countdown();
+   enter(fresh?.last||current,submit);
  }
  function logout(user,local=false){
    const back=()=>open();
    const onlyLocal=local||!navigator.onLine;
-   prompt('退出登录',user.email+' · 将保留全部本机旅行和未绑定的扫码共享，其他人使用本机仍能看到这些资料。账号旅行会停止同步。'+
+   prompt('退出登录',displayName(user)+' · 将保留全部本机旅行和未绑定的扫码共享，其他人使用本机仍能看到这些资料。账号旅行会停止同步。'+
      (onlyLocal?'离线退出只清除此设备的凭证，请用其他已登录设备撤销此会话。':'重新登录后可从云端恢复为新副本。'),
      onlyLocal?'仅清除本机登录':'确认退出',async()=>{
        if(!onlyLocal){
@@ -230,7 +364,7 @@ function accountClient(){
  function createOrBackup(user,backup,back){
    const main=layout(backup?'备份旅行':'开启云同步',back);
    const card=node('section',main,undefined,'card');
-   node('small',card,user.email);
+   node('small',card,displayName(user));
    const items=backup?books():available();
    if(!items.length){
      hint(card,backup?'旅行库还是空的。':'本机旅行均已关联，可在账号页查看和绑定已有共享。');
@@ -247,7 +381,7 @@ function accountClient(){
        await open('已备份，进入「云端备份」可查看历史版本。');
      }else{
        const m=await accountLink(user,{id},user.device);
-       settings(m,'云同步已开启。切换到其他设备后，用同一邮箱登录并恢复。',()=>open());
+       settings(m,'云同步已开启。切换到其他设备后，用同一账号登录并恢复。',()=>open());
      }
    },'primary');
  }
@@ -261,8 +395,9 @@ function accountClient(){
  async function bind(m){
    const user=await identity();
    if(!user)return login('',()=>bind(m));
+   if(!user.username)return legacy(user);
    const back=()=>open();
-   prompt('绑定到账号','将「'+m.title+'」的'+roleName(m)+'权限绑定到 '+user.email+'。登录其他设备即可恢复。'+
+   prompt('绑定到账号','将「'+m.title+'」的'+roleName(m)+'权限绑定到 '+displayName(user)+'。登录其他设备即可恢复。'+
      (m.owner?'此账号会保存旅行更新的历史备份。':'权限和退出操作将影响同一账号的所有设备。'),'确认绑定',async()=>{
        const epoch=generation;
        await refresh();valid(epoch);
@@ -318,16 +453,36 @@ function accountClient(){
      return;
    }
    if(!user)return login();
+   if(!user.username){
+     if(navigator.onLine){
+       layout('账号与云端',false);announce('正在检查原有登录…');
+       try{
+         const data=await request(user,'auth/me');
+         ensure(data.account===user.account);
+         if(!data.needsSetup&&data.username){
+           await saveLogin({...user,username:data.username},user.device,user);
+           user.username=data.username;
+         }
+       }catch(e){
+         if(e.status===401)throw e;
+         return legacy(user,'连接失败，请重试或继续使用本机旅行。');
+       }
+     }
+     if(!user.username)return legacy(user);
+   }
    const back=()=>open(),main=layout('账号与云端',false);
    const hero=node('section',main,undefined,'hero');
    node('small',hero,'已登录 · '+user.device);
-   node('h2',hero,user.email,'identity');
+   node('h2',hero,displayName(user),'identity');
    const actions=group(hero);
    button(actions,'开启云同步',()=>createOrBackup(user,false,back),'light');
    button(actions,'立即备份',()=>createOrBackup(user,true,back),'ghost');
    const tools=group(main);
    const history=button(tools,'云端备份',()=>backups(user));
    button(tools,'登录设备',()=>sessions(user));
+   const security=group(main);
+   button(security,'修改密码',()=>credentials('change',user));
+   button(security,'更新恢复码',()=>credentials('recovery',user));
    const heading=node('div',main,undefined,'strip');
    const title=node('h3',heading,'云端旅行');
    button(heading,'刷新',back,'plain');
