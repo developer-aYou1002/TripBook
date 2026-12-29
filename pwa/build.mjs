@@ -38,14 +38,15 @@ for(const name of ['index.html','nanao.html']){
    html=patch(html,"const exit=()=>location.replace('index.html')","const exit=()=>webVisit('index.html')");
    html=patch(html,'整库自动备份请在「我的」中设置。','整库导出请返回旅行库，进入「我的」。');
  }
- const extra=(minimal?'':read('pwa/qr.js')+'\n'+read('pwa/sync.js'))+'\n'+read('pwa/app.js');
+ const scanner=sea||minimal?'':read('pwa/jsqr.js')+'\n'+read('pwa/scan.js')+'\n';
+ const extra=scanner+(minimal?'':read('pwa/qr.js')+'\n'+read('pwa/sync.js'))+'\n'+read('pwa/app.js');
  html=appendScript(html,extra);
  const hashes=[hash(boot)];
  html=html.replace(/<script( id="[^"]+")?>([\s\S]*?)<\/script>/g,(_,id,code)=>{
    hashes.push(hash(code));
    return '<script'+(id||'')+' type="application/x-tripbook">'+code+'</script>';
  });
- const policy="default-src 'none'; script-src "+hashes.join(' ')+"; style-src 'unsafe-inline'; img-src 'self' data: blob:; object-src 'none'; base-uri 'none'; form-action 'none'; connect-src 'self'; worker-src 'self'; frame-src 'none'; manifest-src 'self'";
+ const policy="default-src 'none'; script-src "+hashes.join(' ')+"; style-src 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; connect-src 'self'; worker-src 'self'; frame-src 'none'; manifest-src 'self'";
  html=html.replace(/<meta http-equiv="Content-Security-Policy"[^>]*>/,'<meta http-equiv="Content-Security-Policy" content="'+policy+'">');
  html=patch(html,'</head>',`<meta name="referrer" content="no-referrer"><meta name="robots" content="noindex,nofollow">
  <link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/icon-180.png">

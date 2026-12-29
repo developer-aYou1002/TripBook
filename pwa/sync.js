@@ -62,7 +62,7 @@
    }catch{throw Error('无法读取本机创建密钥，请选择「更换密钥」后重试。')}
  }
  let links=new Map(), issues=new Map(), panel=null, busy=false, lastFocus, inactive=[];
- let generation=0, persist, pendingInvite='';
+ let generation=0, persist, pendingInvite='', waitingScreen=null;
  function sessionStore(){
    if(!persist)persist=new Promise((resolve,reject)=>{
      const r=indexedDB.open('tripbook-sync-v1',1);
@@ -115,6 +115,19 @@
    if(id===undefined){links.clear();issues.clear();await db('clear')}
    else{links.delete(id);issues.delete(id);await db('delete',id)}
    changed();
+ }
+ function shortcut(id){
+   const m=links.get(id);
+   if(!m)return '发起共享';
+   return m.owner&&!m.revoked&&!m.conflict?'邀请同行人':'管理共享';
+ }
+ async function showTrip(id){
+   ensure(id===active()&&books().some(t=>t.id===id),'请重新打开这趟旅行。');
+   const m=links.get(id);
+   if(!m)return form(true,'',id);
+   if(!m.owner||m.revoked||m.conflict)return settings(m);
+   settings(m,'正在生成新的邀请…');
+   await invite(m);
  }
  function valid(epoch){ensure(generation===epoch,'本机资料已变化，请重新同步。')}
  async function writeState(m,epoch){
@@ -290,13 +303,13 @@
  const stop=()=>panel?.isConnected;
  function close(){
    if(!panel)return;
-   panel.remove();panel=null;
+   panel.remove();panel=null;waitingScreen=null;
    document.documentElement.classList.remove('ts-active');
    inactive.forEach(el=>el.inert=false);inactive=[];
    lastFocus?.focus({preventScroll:true});
    queueMicrotask(showPendingInvite);
  }
- function open(invitation=''){
+ function open(invitation='',target='',manual=false){
    if(stop())return;
    lastFocus=document.activeElement;
    inactive=[...document.body.children].filter(el=>!el.inert&&el.matches('div,main,header,section,footer,nav,button,aside'));
@@ -308,12 +321,14 @@
    panel.onclick=e=>{if(e.target===panel&&!busy)close()};
    layout('同行同步',false);
    // Wait until an existing automatic request settles before reading links.
-   if(busy){announce('正在完成同步…');return}
-   run(async()=>{
+   const show=async()=>{
      await refresh();
-     if(invitation)await form(false,invitation);
+     if(target)await showTrip(target);
+     else if(invitation||manual)await form(false,invitation);
      else await home();
-   });
+   };
+   if(busy){waitingScreen=show;announce('正在完成同步…');return}
+   run(show);
  }
  async function run(job){
    if(busy)return;
@@ -373,13 +388,18 @@
      node('code',target,value,'manual');
    }
  }
- async function form(owner,invitation=''){
+ async function form(owner,invitation='',target=''){
    const saved=owner&&!!await localSetting('creator').catch(()=>null);
    const name=await localSetting('device').catch(()=>null);
    const main=layout(owner?'发起共享':invitation?'收到同行邀请':'凭码加入',true);
    const card=node('div',main,undefined,'card');
    let choice;
-   if(owner){
+   if(owner&&target){
+     const t=books().find(t=>t.id===target);
+     ensure(t&&active()===target&&!links.has(target),'当前旅行已变化，请重新打开。');
+     node('small',card,'只共享这趟旅行');
+     node('h2',card,t.title);
+   }else if(owner){
      const trips=books().filter(t=>!links.has(t.id));
      ensure(trips.length,'没有可共享的旅行。');
      const label=node('label',card,'选择旅行');
@@ -436,7 +456,8 @@
    button(main,owner?'确认并共享':'加入旅行',async()=>{
      announce(owner?'正在创建共享…':'正在加入旅行…');
      const code=owner?(secret?secret.value.trim():await savedSecret()):(invitation||parseInvite(secret.value));
-     const m=await connect(choice?.value||'',device.value.trim(),code);
+     ensure(!target||target===active(),'请重新打开这趟旅行。');
+     const m=await connect(target||choice?.value||'',device.value.trim(),code);
      if(secret)secret.value='';
      let warning='';
      try{await remember(m.device,owner&&secret?code:null)}
@@ -552,10 +573,18 @@
    }catch{/* the manual panel reports local storage failures */}
    finally{
      busy=false;changed();
-     if(panel)await home();else showPendingInvite();
+     const next=waitingScreen;waitingScreen=null;
+     if(panel)await run(next||(()=>home()));else showPendingInvite();
    }
  }
- window.TripSync=Object.freeze({open:()=>open(),status,forget,reset:()=>forget()});
+ window.TripSync=Object.freeze({
+   open:()=>open(),status,forget,reset:()=>forget(),shortcut,
+   openTrip:()=>{const id=active();if(id)open('',id)},
+   scan:()=>{
+     if(sea||panel||!window.tripScanner)return;
+     window.tripScanner({parseInvite,submit:code=>open(code,'',!code)});
+   }
+ });
  // Wait for the library's initial render. Never redeem an invitation simply
  // because a link was opened by a person, a preview or a QR reader.
  function showPendingInvite(){
