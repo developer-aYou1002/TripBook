@@ -2,13 +2,17 @@
 
 一款本地优先的旅行规划应用，支持 Android 原生版和 iPhone 主屏幕网页版。Android 版支持多趟旅行、每日行程编排、费用记录、AA 分摊、返程时间保护和文件夹备份。内置汕头与南澳岛两套旅行方案。Android 配置自己的 DeepSeek 和高德 Web 服务密钥后，可以让助手查询天气、对比路线并提出日程调整。修改前需确认。
 
-**[下载 Android v3.6.0](https://github.com/developer-aYou1002/TripBook/releases/download/v3.6.0/TripBook-v3.6.0.apk)** · [iPhone 网页版](https://br-spring-resonance-br6asvmx-tripbook.compute.c-6.ap-southeast-1.aws.neon.tech/) · [升级与账号说明](docs/V3.6账号与个人中心.md) · [扫一扫](docs/V3.3扫一扫.md) · [Linux 服务器安装包](https://github.com/developer-aYou1002/TripBook/releases/tag/v3.6.0) · [智能规划](docs/V2.5智能规划.md) · [换机与备份](docs/V2.4使用指南.md) · [构建说明](docs/构建与维护.md)
+**[下载 Android v3.6.1](https://github.com/developer-aYou1002/TripBook/releases/download/v3.6.1/TripBook-v3.6.1.apk)** · [iPhone 网页版](https://br-spring-resonance-br6asvmx-tripbook.compute.c-6.ap-southeast-1.aws.neon.tech/) · [升级与账号说明](docs/V3.6账号与个人中心.md) · [扫一扫](docs/V3.3扫一扫.md) · [Linux 服务器安装包](https://github.com/developer-aYou1002/TripBook/releases/tag/v3.6.1) · [智能规划](docs/V2.5智能规划.md) · [换机与备份](docs/V2.4使用指南.md) · [构建说明](docs/构建与维护.md)
 
 <p>
 <img src="docs/screenshots/v2.4.0/出行工具.png" width="30%" alt="旅行总览">
 <img src="docs/screenshots/v2.5.0/智能规划.png" width="30%" alt="智能规划">
 <img src="docs/screenshots/v2.5.0/保护设置.png" width="30%" alt="返程保护">
 </p>
+
+## 3.6.1 · 注册连接检查
+
+管理员注册码和普通注册邀请码都填在「注册邀请码」栏，**用户名可自选**。在「注册账号」点「检查注册连接」可以通过同一接口测试访问，无需提交表单，也不会消耗邀请码。若显示注册请求被拒绝（403），请在 Wi-Fi 和移动数据之间切换后重试。仅凭通用 403 无法判断邀请码状态。
 
 ## 3.6 · 账号与个人中心
 
@@ -73,6 +77,7 @@ bash tests/run.sh
 
 | 标签 | 主要内容 |
 | --- | --- |
+| [v3.6.1](https://github.com/developer-aYou1002/TripBook/tree/v3.6.1) | 区分注册请求受阻与邀请码校验失败，支持不提交表单的连接检查 |
 | [v3.6.0](https://github.com/developer-aYou1002/TripBook/tree/v3.6.0) | 登录后使用、邀请码注册、个人中心、离线多账号隔离、原有资料关联 |
 | [v3.5.0](https://github.com/developer-aYou1002/TripBook/tree/v3.5.0) | 用户名密码登录、修改密码、一次性恢复码找回、保留原有旅行与权限 |
 | [v3.4.0](https://github.com/developer-aYou1002/TripBook/tree/v3.4.0) | 邮箱验证码、多设备同步、绑定与换机、历史备份、成员权限 |
