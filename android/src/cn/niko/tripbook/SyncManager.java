@@ -21,6 +21,10 @@ final class SyncManager {
     private boolean polling;
     private volatile boolean active,closed;
     SyncPanel panel;
+    private Runnable watchDetail;
+    void watch(Runnable listener){watchDetail=listener;}
+    void unwatch(Runnable listener){if(watchDetail==listener)watchDetail=null;}
+    void detailChanged(){if(active&&!closed&&watchDetail!=null)watchDetail.run();}
     private final Runnable poll=new Runnable(){
         @Override public void run(){
             if(closed||!active)return;
@@ -43,7 +47,8 @@ final class SyncManager {
                             String before=notices.put(uid,reason(e));
                             if(e instanceof SyncSession.Conflict || (e instanceof SyncTransport.Failure &&
                                     ((SyncTransport.Failure)e).status==401)) {
-                                tell("「"+item.optString("title")+"」同步已暂停，请到「我的 → 同行同步」处理。");
+                                main.post(()->detailChanged());
+                                tell("「"+item.optString("title")+"」同步已暂停，可在旅行总览处理。");
                             }else if(before==null||!before.equals(reason(e)))tell("同步未完成，保留本机修改，稍后自动重试。");
                         }
                     }
@@ -58,7 +63,7 @@ final class SyncManager {
     }
     void foreground(boolean value){
         active=value;main.removeCallbacks(poll);
-        if(value&&!closed)main.postDelayed(poll,1800);
+        if(value&&!closed){detailChanged();main.postDelayed(poll,1800);}
     }
     void close(){closed=true;foreground(false);panel.close();worker.shutdown();}
     private void tell(String text){main.post(()->{if(active&&!closed)Toast.makeText(activity,text,Toast.LENGTH_SHORT).show();});}

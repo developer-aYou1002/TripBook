@@ -69,6 +69,9 @@
     const hasRoute = f.rows.some(r => r.duration > 0);
     const [actual, expected] = categories.map(groupTotals).reduce(([a,b],[x,y]) => [a+x,b+y],[0,0]);
     return {
+      sharing:typeof IslandHost!=='undefined'&&IslandHost.record?{
+        id:IslandHost.record.id,title:IslandHost.record.title,date:IslandHost.record.start,archived:!!IslandHost.record.archived
+      }:null,
       page, web, current, compact, day, active:model.active, title:plan().title, stay:plan().stay,
       notice:byId('localNotice').hidden ? '' : label('localNotice'),
       issue:problems.length ? label('travelStatus') : '', danger:levelOf(problems) === 'danger',

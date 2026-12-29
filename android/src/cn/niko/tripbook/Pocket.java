@@ -57,6 +57,7 @@ final class Pocket {
     void command(String action,JSONObject data){
         if(dead||action==null||action.isEmpty())return;
         if(action.equals("chat")){if(chat==null)chat=new Chat(k,web,(FrameLayout)root.getParent());chat.open(data==null?"":data.optString("draft"));return;}
+        if(action.equals("scanInvite")){((MainActivity)ctx).scanInvite();return;}
         if(action.equals("sync")){((MainActivity)ctx).showSync(state.optJSONArray("rows"));return;}
         if(action.equals("new")){NewTravel.show(k);return;}
         if(action.equals("ledgerTools")||action.equals("quick")||action.equals("search")||action.startsWith("more:")){
@@ -193,6 +194,13 @@ final class Pocket {
         if(sea||page.matches("overview|day|checks|ledger"))tool("spark","AI 旅行助手","chat");
         switch(page){
             case "home":
+                LinearLayout scan=k.row();k.bg(scan,SKY,16);k.pad(scan,8,6);
+                k.add(scan,k.icon("scan",18,BLUE));k.gap(scan,4);
+                k.add(scan,k.one("扫一扫",13,BLUE,true));
+                FrameLayout scanHit=new FrameLayout(ctx);
+                scanHit.setMinimumHeight(k.dp(44));scanHit.setContentDescription("扫一扫加入旅行");
+                scanHit.addView(scan,new FrameLayout.LayoutParams(WRAP,WRAP,Gravity.CENTER));
+                k.tap(scanHit,"scanInvite");k.add(bar,scanHit);
                 tool("search","搜索旅行","search");
                 tool(d.optBoolean("archive")?"trips":"archive",d.optBoolean("archive")?"返回旅行库":"已归档",d.optBoolean("archive")?"active":"archived");
                 break;

@@ -39,7 +39,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 public final class MainActivity extends Activity {
     private static final String HOST="appassets.androidplatform.net";
     private static final String HOME="https://"+HOST+"/index.html";
-    private static final int PICK_DIR=20,IMPORT=21,RESTORE=22,EXPORT=23,PHOTO=25,ISLAND_BACKUP=26;
+    private static final int PICK_DIR=20,IMPORT=21,RESTORE=22,EXPORT=23,PHOTO=25,ISLAND_BACKUP=26,SCAN_INVITE=27;
     private static final int PAPER=0xfff5f7f9;
     private FolderBackup data;
     private DeepSeekClient planner;
@@ -51,7 +51,7 @@ public final class MainActivity extends Activity {
     // Delivery is transient. Never send a link, administrator key or invitation to
     // WebView, savedInstanceState, preferences or the Android activity history.
     private String incoming="";
-    private boolean inFront,changingPage,explainedWait;
+    private boolean inFront,changingPage,explainedWait,manualJoin;
     private long inviteReceived;
     private final Runnable invitation=this::presentInvitation;
     private long targetForm;
@@ -270,22 +270,33 @@ public final class MainActivity extends Activity {
         if((in.getFlags()&Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY)!=0)return;
         String code=TripInvite.fromView(url);
         if(code.isEmpty()){toast("邀请链接不完整，请复制完整链接或使用邀请码。");return;}
-        incoming=code;explainedWait=false;
+        queueInvitation(code,false);
+    }
+    void scanInvite(){
+        if(!readyForSharing(true)||sync==null||sync.panel.showing()||pending!=0)return;
+        try{startActivityForResult(new Intent(this,ScanActivity.class),SCAN_INVITE);}
+        catch(android.content.ActivityNotFoundException e){queueInvitation("",true);}
+    }
+    private void queueInvitation(String code,boolean manual){
+        manualJoin=manual;incoming=code;explainedWait=false;
         inviteReceived=android.os.SystemClock.elapsedRealtime();
+        scheduleInvite(80);
     }
     private void scheduleInvite(long delay){
-        if(web==null||!inFront||incoming.isEmpty())return;
+        if(web==null||!inFront||(!manualJoin&&incoming.isEmpty()))return;
         web.removeCallbacks(invitation);
         web.postDelayed(invitation,delay);
     }
     private void presentInvitation(){
-        if(incoming.isEmpty()||!inFront||web==null||sync==null||isFinishing()||isDestroyed())return;
+        if((!manualJoin&&incoming.isEmpty())||!inFront||web==null||sync==null||isFinishing()||isDestroyed())return;
         long elapsed=android.os.SystemClock.elapsedRealtime()-inviteReceived;
-        if(elapsed>15*60*1000L){incoming="";toast("请向发起人索取新的邀请。");return;}
+        if(elapsed>15*60*1000L){manualJoin=false;incoming="";toast("请向发起人索取新的邀请。");return;}
         if(!changingPage&&readyForSharing(true)&&!sync.panel.showing()){
             JSONArray rows=pocket.inviteRows();
             if(rows!=null){
-                if(sync.panel.openInvite(rows,incoming)){incoming="";return;}
+                if(manualJoin?sync.panel.openManual(rows):sync.panel.openInvite(rows,incoming)){
+                    incoming="";manualJoin=false;return;
+                }
             }else{
                 // Joining writes to the library. Leave a trip only when its editor
                 // has closed and the local engine reports all operations safe.
@@ -305,6 +316,7 @@ public final class MainActivity extends Activity {
         inFront=false;if(web!=null)web.removeCallbacks(invitation);
         super.onPause();
     }
+    SyncManager sharing(){return sync;}
     void showSync(JSONArray rows){if(sync!=null)sync.panel.open(rows);}
     String islandId(){
         Uri uri=Uri.parse(String.valueOf(web.getUrl()));
@@ -428,6 +440,18 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onActivityResult(int request,int result,Intent intent){
         super.onActivityResult(request,result,intent);
+        if(request==SCAN_INVITE){
+            // Only this private activity can return an invite. Check the code
+            // again, strip transient extras, then use the normal confirmation.
+            if(result==RESULT_FIRST_USER)queueInvitation("",true);
+            else if(result==RESULT_OK&&intent!=null){
+                String code=intent.getStringExtra("code");
+                intent.removeExtra("code");
+                if(InviteDecoder.valid(code))queueInvitation(code,false);
+                else toast("未识别到有效的旅行邀请。");
+            }
+            return;
+        }
         if(request!=pending||pending==0)return;
         pending=0;
         Uri uri=result==RESULT_OK&&intent!=null?intent.getData():null;

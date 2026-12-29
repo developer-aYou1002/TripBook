@@ -9,6 +9,8 @@ public final class ShareTargetTest {
         JSONObject row=new JSONObject().put("id","nanao_copy").put("title","汕头 · 南澳岛").put("date","2027-01-01").put("token","excluded");
         ShareTarget target=new ShareTarget(row);
         check(!target.row.has("token"));
+        JSONObject custom=new JSONObject().put("id","custom").put("title","测试").put("range","1月1日 — 2日");
+        check(new ShareTarget(custom).row.getString("date").equals(custom.getString("range")));
         JSONObject other=new JSONObject().put("id","nanao").put("title",row.getString("title")).put("owner",true).put("valid",true);
         JSONObject invalid=new JSONObject().put("id",target.id).put("valid",false).put("owner",true);
         check(ShareTarget.action(target.match(Arrays.asList(invalid,other)))==CREATE);

@@ -31,6 +31,7 @@ final class SyncPanel {
     private JSONArray rows;
     private final Set<String> linked=new HashSet<>();
     private boolean busy;
+    private ShareTarget focused;
     private Runnable back;
 
     SyncPanel(MainActivity a,SyncManager s){ctx=a;sync=s;k=new Kit(ctx,null);}
@@ -43,15 +44,51 @@ final class SyncPanel {
     }
     // Called on the main thread after the Activity has cleared the incoming Intent.
     // No request or clipboard operation occurs until the recipient confirms.
+    boolean openManual(JSONArray trips){
+        if(showing()||busy||trips==null)return false;
+        launch(trips);form(false,sync.links.address(false),"");
+        return true;
+    }
     boolean openInvite(JSONArray trips,String code){
         if(showing()||busy||trips==null||code==null||!code.matches("[A-Za-z0-9_-]{22}"))return false;
         launch(trips);form(false,TripInvite.ORIGIN,code);return true;
     }
+    void openTrip(ShareTarget item,ShareTarget.Action requested){
+        if(showing()||busy||item==null||!ctx.readyForSharing(true))return;
+        launch(new JSONArray().put(item.row));
+        focused=item;
+        focusedHome("",requested);
+    }
+    // Re-check membership on the worker before issuing an invitation. A stale
+    // button must not create another trip or accidentally rotate an invite.
+    private void focusedHome(String banner,ShareTarget.Action requested){
+        ShareTarget item=focused;
+        section("管理共享",true);
+        task("正在读取这趟旅行…",()->item.match(sync.links.list()),m->{
+            byId.clear();linked.clear();
+            if(m==null){
+                if(requested==ShareTarget.Action.CREATE)form(true,sync.links.address(true),"");
+                else{
+                    close();
+                    Toast.makeText(ctx,banner.isEmpty()?"这趟旅行尚未共享":banner,Toast.LENGTH_SHORT).show();
+                }
+                return;
+            }
+            linked.add(item.id);byId.put(item.id,m);
+            card(m);
+            ShareTarget.Action active=ShareTarget.action(m);
+            if(active==ShareTarget.Action.INVITE&&requested==active)invite(m);
+            else if(active==ShareTarget.Action.CONFLICT&&requested==active)runSync(m.optString("uid"),null,false);
+            else if(!banner.isEmpty())message(banner,false);
+        });
+    }
     private void launch(JSONArray trips){
+        focused=null;byId.clear();linked.clear();
         rows=trips;
         dialog=new Dialog(ctx,android.R.style.Theme_Material_Light_Dialog_NoActionBar);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
         dialog.setCanceledOnTouchOutside(false);
+        dialog.setOnDismissListener(d->sync.detailChanged());
         dialog.setOnKeyListener((d,code,e)->{
             if(code!=KeyEvent.KEYCODE_BACK)return false;
             if(e.getAction()==KeyEvent.ACTION_UP)nav();
@@ -119,6 +156,7 @@ final class SyncPanel {
     }
     private final Map<String,JSONObject> byId=new HashMap<>();
     private void home(String banner){
+        if(focused!=null){focusedHome(banner,ShareTarget.Action.MANAGE);return;}
         section("同行同步",true);
         task("读取本机设置…",()->sync.links.list(),list->{
             linked.clear();byId.clear();
@@ -222,13 +260,22 @@ final class SyncPanel {
                 JSONObject row=rows.optJSONObject(i);
                 if(row==null||linked.contains(row.optString("id")))continue;
                 ids.add(row.optString("id"));
-                titles.add(row.optString("title")+" · "+row.optString("date")+(row.optBoolean("archived")?"（已归档）":""));
+                String date=row.optString("date");
+                titles.add(row.optString("title")+(date.isEmpty()?"":" · "+date)+(row.optBoolean("archived")?"（已归档）":""));
             }
             if(ids.isEmpty()){note(c,"暂无可共享旅行，请先新建旅行或管理已有共享。");return;}
-            k.add(c,k.text("选择一趟旅行",17,INK,true));
-            ArrayAdapter<String> a=new ArrayAdapter<>(ctx,android.R.layout.simple_spinner_item,titles);
-            a.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-            spinner.setAdapter(a);spinner.setMinimumHeight(k.dp(47));k.add(c,spinner,4);
+            if(focused!=null){
+                back=this::close;close.setText("取消");
+                k.add(c,k.text("当前旅行",13,MUTED,true));
+                k.add(c,k.text(focused.row.optString("title"),20,INK,true),6);
+                String date=focused.row.optString("date");
+                note(c,(date.isEmpty()?"":date+"  ·  ")+"共享这趟旅行的全部方案与账本");
+            }else{
+                k.add(c,k.text("选择一趟旅行",17,INK,true));
+                ArrayAdapter<String> a=new ArrayAdapter<>(ctx,android.R.layout.simple_spinner_item,titles);
+                a.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+                spinner.setAdapter(a);spinner.setMinimumHeight(k.dp(47));k.add(c,spinner,4);
+            }
         }else{
             k.add(c,k.text(pinned?"收到一份旅行邀请":"加入同行人的旅行",17,INK,true));
             note(c,"确认后下载一个独立副本，双方可以编辑。原有旅行不会被覆盖。");
@@ -268,8 +315,8 @@ final class SyncPanel {
             if(!owner&&key.isEmpty()){
                 message("邀请码格式有误，或邀请链接与所选服务不匹配。请核实来源后重试。",true);return;
             }
-            int i=spinner.getSelectedItemPosition();
-            String local=owner?ids.get(i):"";
+            int i=focused!=null?0:spinner.getSelectedItemPosition();
+            String local=owner?(focused!=null?focused.id:ids.get(i)):"";
             boolean keep=owner&&remember.isChecked();
             Runnable send=()->task("正在安全连接…",()->sync.connect(origin,name,local,key,keep),m->{
                 secret.setText("");
@@ -368,7 +415,7 @@ final class SyncPanel {
             copyField(manual,"一次性邀请码",inv.code,true);
             copyField(manual,"服务器地址",origin,false);
             k.add(manual,button("仅分享服务器地址",false,()->share(origin+"/")),8);
-            k.add(c,button("完成",false,()->home("")),12);
+            k.add(c,button("完成",false,()->{if(focused==null)home("");else close();}),12);
         });
     }
     private void copyField(LinearLayout c,String name,String value,boolean sensitive){

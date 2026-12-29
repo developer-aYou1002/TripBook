@@ -178,6 +178,7 @@ final class TripScreens {
         k.add(header,h,17);
         progress(header,(double)num("done")/Math.max(1,num("total")),0xFF75EAD7,0x44FFFFFF,8);
         k.tap(header,"editTrip:"+str("id")); k.add(root,header);
+        SharingStrip.add(k,root,d);
         k.add(root,TravelTools.bar(k,str("destination"),str("dateISO")),10);
 
         JSONArray plans=array(d,"plans");

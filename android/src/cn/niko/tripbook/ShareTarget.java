@@ -20,7 +20,7 @@ final class ShareTarget {
         row=new JSONObject();
         try{
             row.put("id",id).put("title",data.optString("title"))
-               .put("date",data.optString("date")).put("archived",data.optBoolean("archived"));
+               .put("date",data.optString("date",data.optString("range"))).put("archived",data.optBoolean("archived"));
         }catch(org.json.JSONException impossible){throw new IllegalArgumentException();}
     }
     JSONObject match(List<JSONObject> list){

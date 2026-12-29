@@ -240,6 +240,6 @@ final class Deck {
         k.add(files,line("import","导入旅行","JSON、ZIP、离线 HTML 或旧版南澳备份","import"));
         k.add(files,line("book","体验示例攻略","两天一夜 · 晴雨两种走法","example"));
         if(!d.optBoolean("hasIsland"))k.add(files,line("sunrise","恢复内置南澳攻略","","restoreIsland"));
-        k.add(files,line("info","关于旅行手记","3.2.0 · 使用说明与图片来源","about"));k.add(root,files,12);return root;
+        k.add(files,line("info","关于旅行手记","3.3.0 · 使用说明与图片来源","about"));k.add(root,files,12);return root;
     }
 }

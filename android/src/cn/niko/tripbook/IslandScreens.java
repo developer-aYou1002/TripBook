@@ -191,6 +191,7 @@ final class IslandScreens {
               "深圳北往返   ·   2 人   ·   "+s("stay"),false);
         LinearLayout tabs=k.row();k.bg(tabs,WHITE,16);k.pad(tabs,4);
         planTab(tabs,"A","南澳两天一夜");planTab(tabs,"B","汕头＋南澳");k.add(root,tabs,10);
+        SharingStrip.add(k,root,model.optJSONObject("sharing"));
         notices();
         LinearLayout tools=k.row();k.bg(tools,WHITE,18);k.pad(tools,3,5);
         if (yes("ai")) {
