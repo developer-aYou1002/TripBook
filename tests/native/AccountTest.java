@@ -133,18 +133,48 @@ public final class AccountTest {
         AccountStore store=new AccountStore(context,links);
         String user="周末Voyage",pass="  登岛 "+"x".repeat(10)+"  ",next="z".repeat(17);
         String accountId="fixture-id";
+        String enrollment="ABCD".repeat(5);
+        check(AccountInput.invitation("  abcd-Abcd-abcd ABCD-abcd  ").equals(enrollment));
+        check(AccountInput.invitation("z".repeat(22)).isEmpty());
+        check(AccountInput.invitation(code).isEmpty());
         JSONObject login=new JSONObject().put("account",accountId).put("username",user).put("token",AUTH)
-                .put("expires",System.currentTimeMillis()+60000);
+                .put("expires",System.currentTimeMillis()+60000).put("profileId","10007").put("nickname",user)
+                .put("avatar","sea").put("isAdmin",true);
         JSONObject issued=new JSONObject().put("ok",true).put("recoveryCode",code);
         links.register(new JSONObject().put("room","guest"));
+        rejected(400,()->store.signIn(user,pass,"测试手机",""));
+        expect("POST","auth/register",null,403,"{\"error\":\"invalid_invite_code\"}");
+        rejected(403,()->store.signIn(user,pass,"测试手机",enrollment));
+        check(!store.active());
         expect("POST","auth/register",null,200,new JSONObject(login.toString()).put("recoveryCode",code).toString());
-        check(code.equals(store.signIn(user,pass,"测试手机",true)));
-        check(sent().getString("password").equals(pass)&&sent().length()==3);
+        check(code.equals(store.signIn(user,pass,"测试手机",enrollment)));
+        check(sent().getString("password").equals(pass)&&sent().length()==4&&sent().getString("inviteCode").equals(enrollment));
+        check(store.profileId().equals("10007")&&store.admin()&&!context.prefs.values.containsValue(enrollment));
+        check(store.available()&&store.identity().equals(accountId));
+        AccountStore resumed=new AccountStore(context,links);
+        resumed.verifyLocal();
+        check(resumed.available()&&store.session().equals(resumed.session()));
+        expect("GET","auth/me",AUTH,503,"{}");
+        rejected(503,resumed::me);
+        check(resumed.available());
+        expect("POST","auth/profile",AUTH,200,"{\"nickname\":\"海边\",\"profileId\":\"10007\",\"avatar\":\"plane\",\"isAdmin\":true}");
+        store.saveProfile("海边","plane");
+        check(sent().length()==2&&sent().getString("nickname").equals(store.nickname())&&store.avatar().equals("plane"));
+        expect("POST","auth/invite",AUTH,200,"{}");
+        store.invite("7","1");
+        check(sent().getString("days").equals("7")&&sent().getString("uses").equals("1"));
+        expect("GET","auth/invites",AUTH,200,"{\"invites\":[]}");
+        check(store.codes().getJSONArray("invites").length()==0);
+        expect("POST","auth/cancel",AUTH,200,"{}");
+        store.cancelCode("test");
+        check(sent().getString("id").equals("test"));
         check(store.active()&&!store.needsSetup()&&store.name().equals(user));
         check(!context.prefs.values.containsValue(pass)&&!context.prefs.values.containsValue(code)&&!context.prefs.values.containsValue(AUTH));
         check(DeepSeekVault.slots.size()==1&&AUTH.equals(DeepSeekVault.slots.get(store.session())));
         String session=store.session();
-        links.register(new JSONObject().put("room","associated").put("session",session));
+        JSONObject linked=new JSONObject().put("room","associated").put("owner",true).put("session",session)
+                .put("origin",TripInvite.ORIGIN).put("base",INITIAL).put("revision",3);
+        links.register(linked);
         expect("POST","auth/change",AUTH,403,"{\"error\":\"wrong_password\"}");
         rejected(403,()->store.change(pass,next));
         check(store.session().equals(session)&&links.list().size()==2);
@@ -156,7 +186,7 @@ public final class AccountTest {
         check(store.session().equals(session)&&links.list().size()==2);
         expect("POST","auth/logout",AUTH,200,"{}");
         store.logout(false);
-        check(!store.active()&&links.list().size()==1&&links.list().get(0).getString("room").equals("guest"));
+        check(!store.active()&&links.list().size()==2&&links.retired.contains(linked.getString("uid")));
         check(DeepSeekVault.slots.isEmpty()&&context.prefs.values.isEmpty());
         expect("POST","auth/reset",null,401,"{}");
         rejected(401,()->store.reset(user,"x".repeat(32),pass));
@@ -164,10 +194,27 @@ public final class AccountTest {
         check(code.equals(store.reset(user,AccountInput.recovery(code),pass))&&!store.active());
         check(sent().getString("recoveryCode").equals("CAFE".repeat(8))&&sent().getString("newPassword").equals(pass)&&sent().length()==3);
         expect("POST","auth/login",null,401,"{}");
-        rejected(401,()->store.signIn(user,pass,"手机",false));
+        rejected(401,()->store.signIn(user,pass,"手机",null));
         expect("POST","auth/login",null,200,login.toString());
-        check(store.signIn(user.toLowerCase(java.util.Locale.ROOT),pass,"手机",false).isEmpty()&&store.active());
+        check(store.signIn(user.toLowerCase(java.util.Locale.ROOT),pass,"手机",null).isEmpty()&&store.active());
         check(store.name().equals(user)&&!context.prefs.values.containsValue(pass));
+        check(!sent().has("inviteCode")&&sent().length()==3&&!resumed.available());
+        rejected(401,resumed::me); // stale tasks cannot use a newly signed-in session
+        rejected(401,()->store.guard(linked));
+        expect("POST","cloud/restore",AUTH,200,new JSONObject().put("token",DEVICE).put("room","associated")
+            .put("owner",true).put("revision",5).put("trip",new JSONObject().put("title","远端改动")).toString());
+        store.renew(linked);
+        store.guard(linked);
+        check(links.retired.isEmpty()&&linked.getInt("revision")==3&&linked.getString("base").equals(INITIAL));
+        String invite="k".repeat(22);
+        Travel joined=new Travel();
+        expect("POST","join",AUTH,401,"{}");
+        rejected(401,()->store.join(invite,"设备",joined));
+        check(store.available());
+        expect("POST","join",AUTH,200,new JSONObject().put("token",DEVICE).put("room","another")
+            .put("owner",false).put("role","viewer").put("revision",1).put("trip",new JSONObject(INITIAL)).toString());
+        JSONObject saved=store.join(invite,"设备",joined);
+        check(saved.getString("session").equals(store.session())&&!saved.has("token")&&sent().getString("invite").equals(invite));
         // Simulate an existing 3.4 sign-in and retain its vault and device grants.
         context.prefs.edit().remove("username").putString("email","old@example.invalid").commit();
         session=store.session();
@@ -177,7 +224,12 @@ public final class AccountTest {
         check(!context.prefs.values.containsKey("email")&&sent().length()==2&&sent().getString("username").equals(user));
         expect("GET","auth/me",AUTH,401,"{}");
         rejected(401,store::me);
-        check(!store.active()&&links.list().size()==1&&DeepSeekVault.slots.isEmpty());
+        check(!store.active()&&links.list().size()==3&&links.retired.size()==2&&DeepSeekVault.slots.isEmpty());
+        expect("POST","auth/login",null,200,login.toString());
+        store.signIn(user,pass,"手机",null);
+        context.prefs.putString("expires","1");
+        rejected(401,store::verifyLocal);
+        check(!store.active()&&!store.available());
     }
     public static void main(String[] args)throws Exception{
         URL.setURLStreamHandlerFactory(protocol->new URLStreamHandler(){
@@ -186,6 +238,9 @@ public final class AccountTest {
         SyncTransport api=new SyncTransport(TripInvite.ORIGIN),other=new SyncTransport("https://example.invalid");
         rejected(0,()->other.account("auth/me",AUTH,null));
         rejected(0,()->other.account("auth/register",null,new JSONObject()));
+        rejected(0,()->other.account("join",AUTH,new JSONObject()));
+        rejected(0,()->other.account("auth/invite",AUTH,new JSONObject()));
+        rejected(401,()->api.account("join",null,new JSONObject()));
         rejected(0,()->other.manage(DEVICE,"role",new JSONObject()));
         rejected(401,()->api.account("cloud/list",null,null));
         rejected(401,()->api.account("auth/login",AUTH,new JSONObject()));
@@ -211,6 +266,6 @@ public final class AccountTest {
         check(last.sent.toString().contains(DEVICE));
         permissions(api);
         check(requests==before+12&&expectedPath==null);
-        System.out.println("OK password accounts, one-time recovery, legacy setup, host isolation, private restore, viewer changes, promotion/demotion, invitations");
+        System.out.println("OK invitation-only accounts, offline and expired login, profile and invite management, reconnect preserving merge base, one-time recovery, legacy setup, host isolation, private restore, viewer changes, promotion/demotion, invitations");
     }
 }

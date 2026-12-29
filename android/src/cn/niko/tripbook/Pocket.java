@@ -58,7 +58,9 @@ final class Pocket {
         if(dead||action==null||action.isEmpty())return;
         if(action.equals("chat")){if(chat==null)chat=new Chat(k,web,(FrameLayout)root.getParent());chat.open(data==null?"":data.optString("draft"));return;}
         if(action.equals("scanInvite")){((MainActivity)ctx).scanInvite();return;}
-        if(action.equals("account")){((MainActivity)ctx).sharing().panel.openAccount(state.optJSONArray("rows"));return;}
+        if(action.equals("account")||action.startsWith("account:")){
+            ((MainActivity)ctx).sharing().panel.openAccount(state.optJSONArray("rows"),action.length()>8?action.substring(8):"");return;
+        }
         if(action.equals("sync")){((MainActivity)ctx).showSync(state.optJSONArray("rows"));return;}
         if(action.equals("new")){NewTravel.show(k);return;}
         if(action.equals("ledgerTools")||action.equals("quick")||action.equals("search")||action.startsWith("more:")){
@@ -66,6 +68,11 @@ final class Pocket {
         }
         String payload=quote(data!=null?data.toString():"{}");
         web.evaluateJavascript("window.mobileAction && window.mobileAction("+quote(action)+",JSON.parse("+payload+"))",null);
+    }
+    void refreshProfile(){
+        if(dead||!"files".equals(lastKey))return;
+        lastData="";
+        web.evaluateJavascript("window.refreshApp&&window.refreshApp()",null);
     }
     private void clearKeyboard(){
         View v=ctx.getCurrentFocus();
@@ -103,7 +110,7 @@ final class Pocket {
         k.add(card,k.text("暂时无法显示旅行",19,INK,true));
         k.add(card,k.text("本机记录不会被清除。可以重新打开旅行库，或核对已有备份。",14,MUTED,false),9);
         TextView retry=k.btn("返回旅行库",null,true);
-        retry.setOnClickListener(v->web.loadUrl("https://appassets.androidplatform.net/index.html"));
+        retry.setOnClickListener(v->web.loadUrl(((MainActivity)ctx).homeUrl()));
         k.add(card,retry,18);
         if(String.valueOf(web.getUrl()).contains("/index.html"))k.add(card,k.btn("从备份恢复","restore",false),9);
         return card;

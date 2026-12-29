@@ -35,7 +35,7 @@ final class DeepSeekClient {
     DeepSeekClient(Activity context,Consumer<String> result){
         activity=context;
         callback=result;
-        vault=new DeepSeekVault(context.getApplicationContext());
+        vault=new DeepSeekVault(UserSpace.of(context));
     }
     long generation(){return generation;}
     boolean hasKey(){return vault.hasKey();}

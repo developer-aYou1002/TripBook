@@ -90,7 +90,7 @@
      if(action.startsWith('ps:'))return window.plannerAction(action,v);
      if(action==='createNative'){
         const t=normalize({title:v.title,origin:v.origin,destination:v.destination,start:v.start,people:+v.people,budget:+v.budget,plans:[T.emptyPlan(+v.count)]});
-        put(t);archive=false;return goTrip(t.id);
+        put(t);if(v.cloud===true&&host.newCloudTrip)host.newCloudTrip(t.id);archive=false;return goTrip(t.id);
      }
      const [verb,...args]=action.split(':');
      if(Object.hasOwn(actions,verb))actions[verb](...args);

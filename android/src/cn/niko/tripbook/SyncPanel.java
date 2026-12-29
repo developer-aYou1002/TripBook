@@ -35,12 +35,29 @@ final class SyncPanel {
     Runnable back;
 
     SyncPanel(MainActivity a,SyncManager s){ctx=a;sync=s;k=new Kit(ctx,null);}
-    boolean showing(){return dialog!=null&&dialog.isShowing();}
-    void close(){if(dialog!=null)dialog.dismiss();dialog=null;busy=false;}
-    void openAccount(JSONArray trips){
+    private boolean embedded;
+    boolean showing(){return embedded||dialog!=null&&dialog.isShowing();}
+    boolean gateBack(){if(!embedded)return false;nav();return true;}
+    // Full-screen native gate. No dismissable dialog or trip underneath.
+    void gate(FrameLayout target){
+        embedded=true;
+        LinearLayout frame=k.col(),bar=k.row();
+        k.pad(bar,20,4);
+        title=k.text("旅行手记",19,INK,true);k.flex(bar,title);
+        close=k.text("返回",15,BLUE,true);k.pad(close,10,12);hit(close,this::nav);k.add(bar,close);k.add(frame,bar);
+        status=k.text("",14,GREEN,true);k.pad(status,20,10);k.add(frame,status);
+        body=k.col();k.pad(body,18,14);
+        scroll=new ScrollView(ctx);scroll.setVerticalScrollBarEnabled(false);scroll.addView(body,MATCH,WRAP);
+        frame.addView(scroll,new LinearLayout.LayoutParams(MATCH,0,1));
+        int width=Math.min(k.dp(540),ctx.getResources().getDisplayMetrics().widthPixels);
+        target.addView(frame,new FrameLayout.LayoutParams(width,MATCH,Gravity.CENTER_HORIZONTAL));
+        new AccountPanel(this,sync,body,ctx).welcome();
+    }
+    void close(){embedded=false;if(dialog!=null)dialog.dismiss();dialog=null;busy=false;}
+    void openAccount(JSONArray trips,String target){
         if(showing()||busy||trips==null)return;
         launch(trips);
-        new AccountPanel(this,sync,body,ctx).open("");
+        new AccountPanel(this,sync,body,ctx).openTarget(target);
     }
     private void nav(){if(!busy)back.run();}
     void open(JSONArray trips){
@@ -81,6 +98,7 @@ final class SyncPanel {
             }
             linked.add(item.id);byId.put(item.id,m);
             card(m);
+            if(TripInvite.ORIGIN.equals(m.optString("origin"))&&!m.has("session"))return;
             ShareTarget.Action active=ShareTarget.action(m);
             if(active==ShareTarget.Action.INVITE&&requested==active)invite(m);
             else if(active==ShareTarget.Action.CONFLICT&&requested==active)runSync(m.optString("uid"),null,false);
@@ -128,14 +146,17 @@ final class SyncPanel {
         status.setTextColor(error?RED:GREEN);status.setBackgroundColor(error?0xfffdefe8:0xffe1f3eb);
     }
     void requireSaved(){
-        close.setVisibility(View.INVISIBLE);dialog.setCancelable(false);
+        close.setVisibility(View.INVISIBLE);if(dialog!=null)dialog.setCancelable(false);
         back=()->message("请保存恢复码后点「我已保存」。",false);
     }
     void section(String name,boolean top){
-        if(close.getVisibility()!=View.VISIBLE){close.setVisibility(View.VISIBLE);dialog.setCancelable(true);}
+        if(close.getVisibility()!=View.VISIBLE){close.setVisibility(View.VISIBLE);if(dialog!=null)dialog.setCancelable(true);}
         body.removeAllViews();scroll.scrollTo(0,0);
         title.setText(name);close.setText(top?"完成":"返回");
-        back=top?this::close:()->home("");
+        if(embedded){
+            back=ctx::finish;
+            close.setVisibility(top?View.INVISIBLE:View.VISIBLE);
+        }else back=top?this::close:()->home("");
         message("",false);
     }
     void confirm(String name,String detail,String action,Runnable r){
@@ -143,15 +164,15 @@ final class SyncPanel {
                 .setNegativeButton("取消",null).setPositiveButton(action,(d,i)->r.run()).create();
         a.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);a.show();
     }
-    private void idle(){busy=false;dialog.setCancelable(true);close.setEnabled(true);close.setAlpha(1);}
+    private void idle(){busy=false;if(dialog!=null)dialog.setCancelable(true);close.setEnabled(true);close.setAlpha(1);}
     <T> void task(String label,SyncManager.Task<T> fn,Consumer<T> done){
         task(label,fn,done,null);
     }
     <T> void task(String label,SyncManager.Task<T> fn,Consumer<T> done,Consumer<Exception> fail){
         if(busy||!showing())return;
-        View focus=dialog.getCurrentFocus();
+        View focus=embedded?ctx.getCurrentFocus():dialog.getCurrentFocus();
         if(focus!=null)((InputMethodManager)ctx.getSystemService(Context.INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(focus.getWindowToken(),0);
-        busy=true;dialog.setCancelable(false);close.setEnabled(false);close.setAlpha(.35f);message(label,false);
+        busy=true;if(dialog!=null)dialog.setCancelable(false);close.setEnabled(false);close.setAlpha(.35f);message(label,false);
         Dialog current=dialog;
         sync.submit(fn,x->{
             if(current!=dialog||!showing())return;idle();message("",false);done.accept(x);
@@ -198,6 +219,12 @@ final class SyncPanel {
         boolean account=m.has("session"),viewer="viewer".equals(m.optString("role"));
         note(c,(owner?"管理员":viewer?"只读成员":"可编辑成员")+" · "+m.optString("device")+
                 (account?" · 已绑定账号":"")+"\n"+m.optString("origin"));
+        if(!account&&TripInvite.ORIGIN.equals(m.optString("origin"))){
+            note(c,"升级前的设备共享需要先绑定账号。行程和未同步的修改仍在本机。");
+            if(AccountStore.allowed(m))k.add(c,button("绑定当前账号",true,()->bind(m)),10);
+            k.add(c,button("仅本机解绑",false,()->leave(m,true)),9);
+            return;
+        }
         if(viewer)note(c,"只读权限仅接收同行更新。本机编辑不会上传，收到新版本时本机改动将另存到归档。");
         boolean revoked=m.optBoolean("revoked");
         if(revoked)note(c,"该设备已失去授权。本机数据仍保留，请仅本机解绑后使用新邀请码加入。");
@@ -218,8 +245,6 @@ final class SyncPanel {
             }
             else k.add(c,button("管理设备",false,()->devices(m)),10);
         }
-        if(AccountStore.allowed(m)&&!account&&sync.account.active())
-            k.add(c,button("绑定当前账号",false,()->bind(m)),10);
         TextView end=button(owner?"结束共享":"退出共享",false,()->leave(m,false));end.setTextColor(RED);k.bg(end,WHITE,10);
         TextView forget=button("仅本机解绑",false,()->leave(m,true));
         if(revoked)k.add(c,forget,9);else line(c,end,forget);
@@ -302,15 +327,10 @@ final class SyncPanel {
             k.add(c,k.text(pinned?"收到一份旅行邀请":"加入同行人的旅行",17,INK,true));
             note(c,"确认后下载独立副本，编辑权限由发起人设置。原有旅行不会被覆盖。");
         }
-        boolean signed=owner&&TripInvite.ORIGIN.equals(origin)&&sync.account.active();
+        boolean signed=TripInvite.ORIGIN.equals(origin)&&sync.account.active();
         EditText label=field(c,"设备名称",signed?sync.account.device():sync.links.deviceName(),"例如  小林的手机",64,false);
-        CheckBox account=new CheckBox(ctx);
-        if(signed){
-            account.setText("使用账号同步 · "+sync.account.name());
-            account.setChecked(true);account.setTextColor(INK);account.setTextSize(14);k.add(c,account,10);
-            note(c,"登录账号可换机恢复。取消勾选可沿用仅设备授权的创建密钥。");
-        }
-        boolean saved=owner&&sync.links.hasCreator(origin);
+        if(signed)note(c,"将关联账号 "+sync.account.name()+"，可在其他设备恢复。");
+        boolean saved=!signed&&owner&&sync.links.hasCreator(origin);
         LinearLayout kept=k.col();k.add(c,kept);
         LinearLayout entry=k.col();k.add(c,entry);
         EditText secret=field(entry,owner?"创建密钥":"一次性邀请码或邀请链接",invitation,
@@ -332,19 +352,12 @@ final class SyncPanel {
             k.add(kept,k.text("已在本机加密保存创建密钥",14,GREEN,true),13);
             line(kept,button("更换密钥",false,replace),button("清除密钥",false,()->forget(origin)));
         }
-        if(signed){
-            account.setOnCheckedChangeListener((v,checked)->{
-                kept.setVisibility(!checked&&saved?View.VISIBLE:View.GONE);
-                entry.setVisibility(!checked&&!saved?View.VISIBLE:View.GONE);
-                secret.setText("");
-            });
-            kept.setVisibility(View.GONE);entry.setVisibility(View.GONE);
-        }
+        if(signed&&owner)entry.setVisibility(View.GONE);
         Runnable connect=()->{
             String name=label.getText().toString().trim();
             if(name.isEmpty()){message("请填写设备名称。",true);return;}
             String value=secret.getText().toString().trim();
-            boolean useAccount=signed&&account.isChecked();
+            boolean useAccount=signed;
             boolean reuse=saved&&entry.getVisibility()==View.GONE;
             if(owner&&!useAccount&&!reuse&&!value.matches("[a-zA-Z0-9_-]{32,256}")){
                 message("请填写正确的服务器创建密钥。",true);return;
@@ -357,7 +370,8 @@ final class SyncPanel {
             String local=owner?(focused!=null?focused.id:ids.get(i)):"";
             boolean keep=owner&&remember.isChecked();
             Runnable send=()->task("正在安全连接…",()->useAccount?
-                sync.account.create(local,name,sync.engine("",false)):sync.connect(origin,name,local,key,keep),m->{
+                (owner?sync.account.create(local,name,sync.engine("",false)):sync.account.join(key,name,sync.engine("",false))):
+                    sync.connect(origin,name,local,key,keep),m->{
                 secret.setText("");
                 home(!owner?"已加入「"+m.optString("title")+"」 · "+("viewer".equals(m.optString("role"))?"只读":"可编辑")+"。可回旅行库查看。":
                     m.optBoolean("profileWarning")?"共享已创建，但本机密钥设置未能更新，请检查保存状态。":

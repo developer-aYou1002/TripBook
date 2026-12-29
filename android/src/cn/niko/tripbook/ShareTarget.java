@@ -30,6 +30,7 @@ final class ShareTarget {
     }
     static Action action(JSONObject link){
         if(link==null)return Action.CREATE;
+        if(TripInvite.ORIGIN.equals(link.optString("origin"))&&!link.has("session"))return Action.MANAGE;
         if(link.optBoolean("revoked"))return Action.REVOKED;
         if(link.optBoolean("conflict"))return Action.CONFLICT;
         if(link.optBoolean("owner"))return Action.INVITE;

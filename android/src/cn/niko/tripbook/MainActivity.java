@@ -37,8 +37,21 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 /** WebView stays offline. Network clients and credentials stay on the native side. */
 public final class MainActivity extends Activity {
-    private static final String HOST="appassets.androidplatform.net";
-    private static final String HOME="https://"+HOST+"/index.html";
+    private String host;
+    private UserSpace space;
+    private FrameLayout frame;
+    private boolean locking;
+    UserSpace space(){if(space==null)throw new IllegalStateException();return space;}
+    String homeUrl(){return "https://"+host+"/index.html";}
+    boolean locked(){return space==null;}
+    boolean invited(){return !incoming.isEmpty();}
+    boolean online(){
+        try{
+            android.net.ConnectivityManager manager=getSystemService(android.net.ConnectivityManager.class);
+            android.net.NetworkCapabilities caps=manager.getNetworkCapabilities(manager.getActiveNetwork());
+            return caps!=null&&caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET);
+        }catch(Exception unavailable){return true;}
+    }
     private static final int PICK_DIR=20,IMPORT=21,RESTORE=22,EXPORT=23,PHOTO=25,ISLAND_BACKUP=26,SCAN_INVITE=27;
     private static final int PAPER=0xfff5f7f9;
     private FolderBackup data;
@@ -64,10 +77,9 @@ public final class MainActivity extends Activity {
     @Override protected void onCreate(Bundle state){
         super.onCreate(state);
         if(state==null)readInvitation(getIntent());
-        data=FolderBackup.get(this);
-        data.bind(this);
-        planner=new DeepSeekClient(this,this::plannerResult);
-        FrameLayout frame=new FrameLayout(this);
+        // No trip, WebView, AI key or sharing credential is touched here.
+        getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
+        frame=new FrameLayout(this);
         frame.setBackgroundColor(PAPER);
         if(Build.VERSION.SDK_INT>=30){
             getWindow().setDecorFitsSystemWindows(false);
@@ -94,6 +106,44 @@ public final class MainActivity extends Activity {
         loading.setTextColor(Kit.BLUE);
         loading.setText("旅行手记");
         loading.setPadding(40,40,40,40);
+        frame.addView(loading,ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.MATCH_PARENT);
+        sync=new SyncManager(this,null);
+        if(!UserSpace.inspect(getApplicationContext(),sync.account.identity())){
+            loading.setText("请腾出一些存储空间，再重新打开旅行手记。");
+            return;
+        }
+        sync.bootstrap(this::authenticated);
+    }
+    void relock(String notice){
+        if(locking||isFinishing()||isDestroyed())return;
+        locking=true;
+        getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
+        if(!notice.isEmpty())toast(notice);
+        incoming="";manualJoin=false;
+        frame.setVisibility(View.INVISIBLE);
+        sync.close();
+        recreate();
+    }
+    void refreshProfile(){
+        if(pocket!=null)pocket.refreshProfile();
+    }
+    void authenticated(){
+        if(locking||isFinishing()||isDestroyed())return;
+        AccountStore session=sync.account;
+        if(!session.available()||session.needsSetup()||UserSpace.needsChoice(getApplicationContext(),session.identity())){
+            frame.removeAllViews();
+            sync.panel.gate(frame);
+            return;
+        }
+        try{space=UserSpace.open(getApplicationContext(),session.identity());}
+        catch(RuntimeException e){toast("本机资料未能打开，请检查存储空间。");finish();return;}
+        sync.close();
+        frame.removeAllViews();
+        getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
+        host=space.prefix+"appassets.androidplatform.net";
+        data=FolderBackup.get(space);
+        data.bind(this);
+        planner=new DeepSeekClient(this,this::plannerResult);
         try{
             web=new WebView(this);
             configure();
@@ -103,7 +153,8 @@ public final class MainActivity extends Activity {
             frame.addView(web,1,1);
             pocket=new Pocket(this,frame,web);
             sync=new SyncManager(this,data.store);
-            web.loadUrl(HOME);
+            web.loadUrl(homeUrl());
+            if(inFront){sync.foreground(true);scheduleInvite(200);}
         }catch(RuntimeException error){
             loading.setTextSize(16);
             loading.setText("请在系统设置中启用或更新 Android System WebView，再重新打开旅行手记。");
@@ -111,10 +162,10 @@ public final class MainActivity extends Activity {
         frame.addView(loading,ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.MATCH_PARENT);
     }
 
-    private static boolean local(Uri u){
-        return u!=null && "https".equals(u.getScheme()) && HOST.equals(u.getEncodedAuthority());
+    private boolean local(Uri u){
+        return u!=null && "https".equals(u.getScheme()) && host.equals(u.getEncodedAuthority());
     }
-    private static boolean page(Uri u){
+    private boolean page(Uri u){
         return local(u)&&("/index.html".equals(u.getEncodedPath())||"/nanao.html".equals(u.getEncodedPath()));
     }
     private static WebResourceResponse denied(){
@@ -196,7 +247,7 @@ public final class MainActivity extends Activity {
                     }
                     loading.setTextSize(16);
                     loading.setText("旅行库未能启动，请点此重试。\n若仍无法打开，请更新 Android System WebView。");
-                    loading.setOnClickListener(v->web.loadUrl(HOME));
+                    loading.setOnClickListener(v->web.loadUrl(homeUrl()));
                     loading.setVisibility(View.VISIBLE);
                 });
             }
@@ -205,7 +256,7 @@ public final class MainActivity extends Activity {
                 loading.setVisibility(View.VISIBLE);
                 loading.setTextSize(16);
                 loading.setText("暂时无法打开旅行，请点此重试。");
-                loading.setOnClickListener(v->web.loadUrl(HOME));
+                loading.setOnClickListener(v->web.loadUrl(homeUrl()));
             }
         });
         web.setWebChromeClient(new WebChromeClient(){
@@ -246,6 +297,8 @@ public final class MainActivity extends Activity {
         });
     }
     private void back(){
+        if(locking)return;
+        if(locked()){if(sync==null||!sync.panel.gateBack())finish();return;}
         if(pocket!=null&&pocket.chatBack())return;
         if(web==null||loading.getVisibility()==View.VISIBLE){finish();return;}
         web.evaluateJavascript("(function(){if(typeof window.tripBack==='function'){window.tripBack();return true;}return false;})()",ok->{
@@ -260,6 +313,7 @@ public final class MainActivity extends Activity {
     @Override protected void onNewIntent(Intent next){
         super.onNewIntent(next);
         readInvitation(next);
+        if(locked()&&invited())toast("已收到旅行邀请，请先登录。");
         scheduleInvite(0);
     }
     private void readInvitation(Intent in){
@@ -372,7 +426,7 @@ public final class MainActivity extends Activity {
         return JSONObject.quote(value).replace("\u2028","\\u2028").replace("\u2029","\\u2029");
     }
     private boolean plannerPage(){
-        return web!=null && !isFinishing() && !isDestroyed() && page(Uri.parse(String.valueOf(web.getUrl())));
+        return !locking && web!=null && !isFinishing() && !isDestroyed() && page(Uri.parse(String.valueOf(web.getUrl())));
     }
     private void onPlannerPage(Runnable task){
         final long generation=planner.generation();
@@ -441,6 +495,7 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onActivityResult(int request,int result,Intent intent){
         super.onActivityResult(request,result,intent);
+        if(locked()||locking)return;
         if(request==SCAN_INVITE){
             // Only this private activity can return an invite. Check the code
             // again, strip transient extras, then use the normal confirmation.
@@ -492,6 +547,9 @@ public final class MainActivity extends Activity {
     public final class Bridge {
         @JavascriptInterface public void mobile(String state){
             onPlannerPage(()->{ if(pocket!=null)pocket.render(state); });
+        }
+        @JavascriptInterface public void newCloudTrip(String local){
+            onPlannerPage(()->{if(sync!=null&&local!=null&&local.matches("[a-zA-Z0-9_-]{1,100}"))sync.queueNew(local);});
         }
         @JavascriptInterface public void showUndo(String message){
             onPlannerPage(()->{if(pocket!=null)pocket.showUndo(message);});

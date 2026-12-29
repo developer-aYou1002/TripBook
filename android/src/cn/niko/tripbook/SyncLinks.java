@@ -13,8 +13,21 @@ import java.util.*;
 final class SyncLinks {
     private final TravelStore store;
     private final Context context;
-    SyncLinks(Context ctx,TravelStore store){this.store=store;this.context=ctx.getApplicationContext();}
+    SyncLinks(Context ctx,TravelStore store){this.store=store;this.context=UserSpace.of(ctx);}
     private SQLiteDatabase db(){return store.getWritableDatabase();}
+    void queue(String id){
+        synchronized(store){
+            db().execSQL("INSERT OR IGNORE INTO cloud_pending(local) SELECT ? WHERE EXISTS(SELECT 1 FROM records WHERE k=?)",new Object[]{id,"tb_"+id});
+        }
+    }
+    List<String> pending(){
+        List<String> ids=new ArrayList<>();
+        synchronized(store){
+            try(Cursor c=db().rawQuery("SELECT local FROM cloud_pending",null)){while(c.moveToNext())ids.add(c.getString(0));}
+        }
+        return ids;
+    }
+    void drop(String id){synchronized(store){db().delete("cloud_pending","local=?",new String[]{id});}}
     private DeepSeekVault vault(String uid){return new DeepSeekVault(context,uid);}
     // Only profile metadata is in this index. Each server has a private vault separate from device tokens.
     private SharedPreferences profiles(){
@@ -150,6 +163,8 @@ final class SyncLinks {
     void setAuto(String uid,boolean on){
         synchronized(store){db().execSQL("UPDATE sync_links SET auto=? WHERE uid=? AND valid=1 AND auto IN (0,1)",new Object[]{on?1:0,uid});}
     }
+    void retire(String uid)throws Exception{vault(uid).erase();}
+    void reauthorize(String uid,String token)throws Exception{vault(uid).put(token);}
     String token(String uid)throws Exception{return vault(uid).read();}
     void forget(String uid)throws Exception{
         synchronized(store){db().delete("sync_links","uid=?",new String[]{uid});}

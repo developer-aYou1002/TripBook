@@ -9,6 +9,10 @@ final class SyncLinks {
     final Map<String,JSONObject> rows=new HashMap<>();
     List<JSONObject> list(){return new ArrayList<>(rows.values());}
     String deviceName(){return "测试手机";}
+    final Set<String> retired=new HashSet<>();
+    void hold(String id,boolean revoked){retired.add(id);}
+    void retire(String id){retired.add(id);}
+    void reauthorize(String id,String token){if(!token.equals("d".repeat(43)))throw new AssertionError();retired.remove(id);}
     String token(String id){return "d".repeat(43);}
     void save(JSONObject row,boolean fresh)throws Exception{rows.put(row.getString("uid"),row);}
     JSONObject load(String id){return rows.get(id);}

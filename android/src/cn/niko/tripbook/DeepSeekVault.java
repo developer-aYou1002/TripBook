@@ -29,7 +29,7 @@ final class DeepSeekVault {
 
     DeepSeekVault(Context context){this(context,false);}
     DeepSeekVault(Context context,boolean maps){
-        ALIAS=maps?"cn.niko.tripbook.amap.v1":"cn.niko.tripbook.deepseek.v1";
+        ALIAS=(maps?"cn.niko.tripbook.amap.v1":"cn.niko.tripbook.deepseek.v1")+UserSpace.of(context).prefix;
         prefs=context.getSharedPreferences(maps?"amap.private":"deepseek.private",Context.MODE_PRIVATE);
     }
     // Sync device keys are separate from the planner and never enter a trip export.

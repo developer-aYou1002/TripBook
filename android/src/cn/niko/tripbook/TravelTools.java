@@ -47,7 +47,7 @@ final class TravelTools {
         TextView b=k.btn(name,null,blue);b.setOnClickListener(v->click.run());return b;
     }
     static void settings(Kit k){
-        DeepSeekVault keys=new DeepSeekVault(k.ctx.getApplicationContext(),true);
+        DeepSeekVault keys=new DeepSeekVault(UserSpace.of(k.ctx),true);
         LinearLayout box=k.col();boolean has=keys.hasKey();
         k.add(box,k.text(has?"已配置高德 Web 服务 Key":"高德 Web 服务 Key",17,INK,true));
         k.add(box,k.text("在高德开放平台创建应用，添加「Web 服务」类型的 Key。天气、地点搜索和地图预览共用此密钥，调用会消耗高德配额。",14,MUTED,false),8);
@@ -77,7 +77,7 @@ final class TravelTools {
         erase.setOnClickListener(v->new AlertDialog.Builder(k.ctx).setTitle("移除本机高德密钥？").setNegativeButton("取消",null).setPositiveButton("移除",(a,b)->update.accept(null)).show());
     }
     private TravelTools(Kit kit,String region,String date,String place){
-        k=kit;target=date;vault=new DeepSeekVault(k.ctx.getApplicationContext(),true);
+        k=kit;target=date;vault=new DeepSeekVault(UserSpace.of(k.ctx),true);
         boolean weather=place==null;
         box=k.col();result=k.col();
         city=input(k,"城市或区县，如南澳县",region);

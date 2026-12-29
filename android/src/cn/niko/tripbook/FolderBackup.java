@@ -31,10 +31,10 @@ import java.util.concurrent.atomic.AtomicLong;
 
 /** Process-scoped: all SAF writes/permission changes are serialized off the UI thread. */
 final class FolderBackup {
-    private static FolderBackup instance;
+    private static final java.util.Map<String,FolderBackup> instances=new java.util.HashMap<>();
     static synchronized FolderBackup get(Context context){
-        if(instance==null)instance=new FolderBackup(context.getApplicationContext());
-        return instance;
+        UserSpace space=UserSpace.of(context);
+        return instances.computeIfAbsent(space.prefix,key->new FolderBackup(space));
     }
     final TravelStore store;
     final ScheduledThreadPoolExecutor io=new ScheduledThreadPoolExecutor(1);
@@ -45,11 +45,13 @@ final class FolderBackup {
     private volatile WeakReference<MainActivity> owner=new WeakReference<>(null);
     private ScheduledFuture<?> pending;
 
-    private FolderBackup(Context context){
+    private FolderBackup(UserSpace context){
         resolver=context.getContentResolver();
         store=new TravelStore(context);
         prefs=context.getSharedPreferences("saf-folder",Context.MODE_PRIVATE);
-        tmp=new File(context.getCacheDir(),"tripbook.backup.tmp");
+        tmp=new File(context.getCacheDir(),context.prefix+"tripbook.backup.tmp");
+        io.setKeepAliveTime(8,TimeUnit.SECONDS);
+        io.allowCoreThreadTimeOut(true);
         io.setRemoveOnCancelPolicy(true);
         io.execute(()->{ if(tmp.exists())tmp.delete(); });
     }
@@ -79,6 +81,9 @@ final class FolderBackup {
     }
     private void release(Uri tree){
         if(tree!=null)try{
+            synchronized(FolderBackup.class){
+                for(FolderBackup other:instances.values())if(other!=this&&tree.equals(other.tree()))return;
+            }
             resolver.releasePersistableUriPermission(tree,Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
         }catch(Exception ignored){ }
     }

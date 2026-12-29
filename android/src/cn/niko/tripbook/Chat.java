@@ -93,8 +93,8 @@ final class Chat {
     private static final String TAG="@@TRIP@@";
     Chat(Kit kit,WebView w,FrameLayout h){
         k=kit;ctx=k.ctx;web=w;host=h;
-        settings=ctx.getSharedPreferences("smart.planner",0);amap=new DeepSeekVault(ctx.getApplicationContext(),true);
-        db=new ChatBook(ctx.getApplicationContext());vault=new DeepSeekVault(ctx.getApplicationContext());
+        settings=UserSpace.of(ctx).getSharedPreferences("smart.planner",0);amap=new DeepSeekVault(UserSpace.of(ctx),true);
+        db=new ChatBook(UserSpace.of(ctx));vault=new DeepSeekVault(UserSpace.of(ctx));
     }
     interface Reply{void receive(JSONObject data)throws Exception;}
     private void port(String op,String arg,Reply reply){

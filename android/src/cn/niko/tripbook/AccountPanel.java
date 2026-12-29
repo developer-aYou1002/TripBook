@@ -1,6 +1,11 @@
 package cn.niko.tripbook;
 
 import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.graphics.drawable.GradientDrawable;
+import android.view.Gravity;
+import android.view.View;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import java.text.SimpleDateFormat;
@@ -82,27 +87,72 @@ final class AccountPanel {
     private boolean validDevice(EditText field,String value){
         return !value.isEmpty()&&!value.matches("(?s).*\\p{Cc}.*")||problem(field,"请填写设备名称。");
     }
+    void welcome(){
+        if(!account.active()){login();return;}
+        if(account.needsSetup()){register(true,"");return;}
+        legacyChoice(true);
+    }
+    private void legacyChoice(boolean gate){
+        p.section("原有本机资料",gate);
+        if(!gate)p.back=()->open("");
+        LinearLayout c=card("发现升级前的旅行库");
+        p.note(c,"当前账号  ·  "+account.name());
+        p.note(c,"如果这是你的资料，可以将原来的行程、账本、聊天、接口设置和文件夹备份关联到这个账号。仅改变本机归属，不会自动上传原来的私人资料。");
+        p.note(c,"关联后，其他账号无法查看。认领前请核对账号，这个操作只能进行一次。");
+        k.add(c,p.button("关联到当前账号",true,()->p.confirm("确认资料归属？","确认原资料属于 "+account.name()+"。现有旅行和账本会保留，原来的同步关系继续使用。","确认关联",()->{
+            if(!UserSpace.useLegacy(ctx.getApplicationContext(),account.identity(),true)){
+                p.message("未能保存归属，请重试。",true);return;
+            }
+            if(gate)ctx.authenticated();else ctx.relock("已切换至升级前的旅行库。");
+        })),16);
+        if(gate){
+            k.add(c,p.button("稍后处理，先用独立旅行库",false,()->{
+                try{UserSpace.open(ctx.getApplicationContext(),account.identity());ctx.authenticated();}
+                catch(Exception error){p.message("未能创建独立旅行库，请检查可用空间。",true);}
+            }),9);
+            p.note(c,"稍后可从「我的 → 账号与云端」认领，两套资料可独立切换。");
+            k.add(c,p.button("换个账号登录",false,()->leave(true)),12);
+        }
+    }
+    private void hero(){
+        FrameLayout banner=new FrameLayout(ctx);
+        k.bg(banner,0xff144365,22);banner.setClipToOutline(true);
+        ImageView photo=new ImageView(ctx);photo.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        photo.setImageResource(R.drawable.welcome_bay);banner.addView(photo,MATCH,MATCH);
+        LinearLayout overlay=k.col();
+        overlay.setBackground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,new int[]{0xc408314b,0x14093751}));
+        overlay.setGravity(Gravity.BOTTOM);k.pad(overlay,21,20);
+        k.add(overlay,k.text("TripBook",32,WHITE,true));
+        k.add(overlay,k.text(ctx.invited()?"先登录，再确认这份旅行邀请":"规划下一段旅程",16,WHITE,true),7);
+        banner.addView(overlay,MATCH,MATCH);
+        body.addView(banner,MATCH,k.dp(145));
+    }
     private void login(){login("");}
     private void login(String user){
-        p.section("账号与云端",true);
-        LinearLayout c=card("登录旅行手记");
+        if(!ctx.locked()){ctx.relock("");return;}
+        p.section("旅行手记",true);
+        hero();
+        LinearLayout c=card("欢迎回来");
         EditText name=username(c,user);
         EditText pass=password(c,"密码","输入密码");
         reveal(c,pass);
-        EditText phone=device(c);
-        k.add(c,p.button("登录",true,()->{
+        Runnable submit=()->{
             String username=AccountInput.trim(name.getText().toString());
-            String password=pass.getText().toString(),device=AccountInput.trim(phone.getText().toString());
-            if(!validName(name,username)||!validPassword(pass,password,null)||!validDevice(phone,device))return;
-            p.task("正在登录…",()->account.signIn(username,password,device,false),unused->{
-                pass.setText(""); open("已登录，可恢复云端旅行或开启同步。");
+            String password=pass.getText().toString();
+            if(!validName(name,username)||!validPassword(pass,password,null))return;
+            p.task("正在登录…",()->account.signIn(username,password,account.device(),null),unused->{
+                pass.setText("");ctx.authenticated();
             });
-        }),13);
+        };
+        pass.setImeOptions(pass.getImeOptions()|android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
+        pass.setOnEditorActionListener((v,a,e)->{
+            if(a!=android.view.inputmethod.EditorInfo.IME_ACTION_DONE)return false;
+            submit.run();return true;
+        });
+        k.add(c,p.button("登录",true,submit),9);
         p.line(c,p.button("注册账号",false,()->register(false,name.getText().toString())),
             p.button("忘记密码",false,()->reset(name.getText().toString())));
-        LinearLayout tip=card("继续使用本机旅行库");
-        p.note(tip,"登录不会自动上传旅行。无需登录也可记账、备份和扫码加入。");
-        k.add(tip,p.button("暂不登录",false,p::close),12);
+        p.note(body,"首次登录需要联网。登录有效期内，可以离线查看和编辑已保存的旅行。");
     }
     private void register(boolean setup,String initial){
         p.section(setup?"设置登录信息":"注册账号",false);
@@ -110,18 +160,22 @@ final class AccountPanel {
         if(setup)p.note(c,"保留现有旅行、权限和本次登录，其他设备需重新登录。");
         p.note(c,"用户名可用汉字、英文字母、数字、下划线和短横线。请记住用户名，找回密码时会用到。");
         EditText name=username(c,initial);
-        p.back=()->{if(setup)open("");else login(name.getText().toString());};
+        p.back=()->{if(setup&&ctx.locked())ctx.finish();else if(setup)open("");else login(name.getText().toString());};
         EditText pass=password(c,"密码","10–128 个字符");
         EditText repeat=password(c,"确认密码","再次输入密码");
         reveal(c,pass,repeat);
+        EditText invitation=setup?null:p.field(c,"注册邀请码","","输入管理员提供的 20 位邀请码",0,false);
+        if(!setup)p.note(c,"注册邀请码与加入旅行的短码不同。");
         EditText phone=setup?null:device(c);
         p.note(c,"完成后请保存一次性恢复码，用于忘记密码时重置。");
         k.add(c,p.button(setup?"保存登录信息":"注册并登录",true,()->{
             String username=AccountInput.trim(name.getText().toString()),password=pass.getText().toString();
             String device=setup?"":AccountInput.trim(phone.getText().toString());
             if(!validName(name,username)||!validPassword(pass,password,repeat)||(!setup&&!validDevice(phone,device)))return;
+            String key=setup?"":AccountInput.invitation(invitation.getText().toString());
+            if(!setup&&key.isEmpty()){problem(invitation,"请填写 20 位注册邀请码，可保留空格或短横线。");return;}
             p.task(setup?"正在设置…":"正在注册…",
-                ()->setup?account.setup(username,password):account.signIn(username,password,device,true),
+                ()->setup?account.setup(username,password):account.signIn(username,password,device,key),
                 code->{
                     pass.setText("");repeat.setText("");
                     showRecovery(code,account.name(),setup?"登录信息已设置，其他设备需重新登录。":"注册成功，已在这台设备登录。",false);
@@ -199,22 +253,128 @@ final class AccountPanel {
         k.add(c,p.button("我已保存",true,()->{
             value.setText("");
             if(signedOut){login(username);p.message("请用新密码登录。",false);}
+            else if(ctx.locked())ctx.authenticated();
             else open("登录信息已更新。请妥善保管恢复码。");
         }),9);
+    }
+    void openTarget(String item){
+        switch(item){
+            case "profile":profile();break;
+            case "security":security();break;
+            case "devices":devices();break;
+            case "register":invitations();break;
+            case "switch":logout(true);break;
+            case "logout":logout(false);break;
+            default:open("");
+        }
+    }
+    private static final String[] AVATARS={"sea","mountain","sun","train","tent","plane"};
+    private static final String[] ICONS={"🌊","⛰️","☀️","🚆","⛺","✈️"};
+    private static final String[] LABELS={"海浪","山峰","阳光","列车","帐篷","飞机"};
+    static String avatar(AccountStore a){
+        for(int i=0;i<AVATARS.length;i++)if(AVATARS[i].equals(a.avatar()))return ICONS[i];
+        return ICONS[0];
+    }
+    private void profile(){
+        nested("个人资料");
+        LinearLayout c=card("旅行头像");
+        String[] chosen={account.avatar()};
+        TextView[] icons=new TextView[AVATARS.length];
+        Runnable paint=()->{
+            for(int i=0;i<icons.length;i++){
+                boolean active=chosen[0].equals(AVATARS[i]);
+                k.bg(icons[i],active?SKY:BG,14);
+                icons[i].setText(ICONS[i]+" "+(active?"✓":""));
+                icons[i].setSelected(active);
+            }
+        };
+        LinearLayout row=null;
+        for(int i=0;i<ICONS.length;i++){
+            final int index=i;
+            if(i%3==0){row=k.row();k.add(c,row,10);}else k.gap(row,8);
+            icons[i]=k.text("",21,BLUE,true);icons[i].setContentDescription(LABELS[i]);
+            icons[i].setGravity(Gravity.CENTER);icons[i].setMinimumHeight(k.dp(52));k.touch(icons[i]);
+            icons[i].setOnClickListener(v->{chosen[0]=AVATARS[index];paint.run();});
+            k.flex(row,icons[i]);
+        }
+        paint.run();
+        EditText nick=p.field(c,"昵称",account.nickname(),"1–24 个字",0,false);
+        p.note(c,"用户名  "+account.name()+"   ·   ID "+account.profileId());
+        p.note(c,"昵称和头像会同步到其他设备，登录时仍使用原用户名。");
+        k.add(c,p.button("保存资料",true,()->{
+            String value=AccountInput.trim(nick.getText().toString());
+            if(value.isEmpty()||value.codePointCount(0,value.length())>24){
+                problem(nick,"昵称需为 1–24 个字。");return;
+            }
+            run("正在保存…",()->account.saveProfile(value,chosen[0]),message->{ctx.refreshProfile();open(message);});
+        }),14);
+    }
+    private void invitations(){
+        if(!account.admin()){open("");return;}
+        nested("注册邀请码");
+        LinearLayout c=card("邀请朋友注册");
+        p.note(c,"只有管理员可以生成注册邀请码。注册后需另发旅行邀请，好友才能加入你的旅行。");
+        EditText days=p.field(c,"有效天数","7","1–30 天",2,false);
+        EditText uses=p.field(c,"可注册人数","1","1–10 人",2,false);
+        days.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+        uses.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+        k.add(c,p.button("生成注册码",true,()->{
+            String d=days.getText().toString(),u=uses.getText().toString();
+            if(!d.matches("[1-9]|[12][0-9]|30")){problem(days,"请输入 1–30 天。");return;}
+            if(!u.matches("[1-9]|10")){problem(uses,"请输入 1–10 人。");return;}
+            run("正在生成…",()->account.invite(d,u),result->{
+                String code=result.optString("inviteCode","");
+                if(AccountInput.invitation(code).isEmpty()){p.message("未能读取邀请码，请核对有效注册码。",true);return;}
+                nested("保存注册邀请码");p.back=this::invitations;
+                LinearLayout card=card("请私下发给受邀人");
+                String formatted=AccountInput.invitation(code).replaceAll("(.{4})(?!$)","$1-");
+                TextView value=k.text(formatted,16,BLUE,true);k.bg(value,SKY,12);k.pad(value,8,16);
+                value.setGravity(Gravity.CENTER);k.add(card,value,12);
+                p.note(card,"仅显示一次  ·  "+date(result.optLong("expires"))+" 前可注册 "+result.optInt("remaining")+" 人");
+                k.add(card,p.button("复制注册邀请码",true,()->p.copy("注册邀请码",formatted,true)),12);
+                k.add(card,p.button("管理有效注册码",false,this::invitations),10);
+            });
+        }),12);
+        run("正在读取有效注册码…",()->account.codes().getJSONArray("invites"),list->{
+            if(list.length()==0)p.note(body,"暂时没有可用的注册码。");
+            for(int i=0;i<list.length();i++){
+                JSONObject item=list.optJSONObject(i);if(item==null)continue;
+                String id=item.optString("id"),expires=date(item.optLong("expires"));
+                LinearLayout row=card("剩余 "+item.optInt("remaining")+" 次  ·  "+expires+" 到期");
+                p.note(row,"编号尾号  "+id.substring(Math.max(0,id.length()-6)));
+                k.add(row,p.button("撤销注册码",false,()->p.confirm("撤销这个注册码？","已注册的账号不受影响。","确认撤销",
+                    ()->run("正在撤销…",()->account.cancelCode(id),ok->invitations()))),8);
+            }
+        });
     }
     void open(String banner){
         if(!account.active()){
             login();if(!banner.isEmpty())p.message(banner,false);return;
         }
         p.section("账号与云端",true);
-        LinearLayout header=card(account.name());
+        LinearLayout header=card(avatar(account)+"  "+account.nickname());
         k.bg(header,SKY,20);
+        p.note(header,"用户名 "+account.name()+"  ·  ID "+account.profileId());
+        k.add(header,p.button("个人资料",false,this::profile),8);
         k.add(header,k.text("当前设备  ·  "+account.device(),13,BLUE,true),8);
         if(account.needsSetup()){
             p.note(header,"请先设置用户名和密码，方便换机登录，已有数据和授权保留。");
             k.add(header,p.button("设置用户名和密码",true,()->register(true,"")),11);
         }else k.add(header,p.button("账号安全",false,this::security),11);
-        p.line(header,p.button("登录设备",false,this::devices),p.button("退出登录",false,this::logout));
+        p.line(header,p.button("登录设备",false,this::devices),p.button("切换账号",false,()->logout(true)));
+        if(account.admin())k.add(header,p.button("注册邀请码",false,this::invitations),8);
+        android.content.Context app=ctx.getApplicationContext();
+        String uid=account.identity();
+        if(UserSpace.canClaim(app,uid)){
+            k.add(header,p.button("关联升级前的本机资料",false,()->legacyChoice(false)),10);
+        }else if(UserSpace.hasBoth(app,uid)){
+            boolean prior=UserSpace.legacy(app,uid);
+            String text=prior?"切换至独立旅行库":"切换至升级前的旅行库";
+            k.add(header,p.button(text,false,()->p.confirm(text+"？","两套本机资料分别保留，不会覆盖或自动合并。","切换",()->{
+                if(UserSpace.useLegacy(app,uid,!prior))ctx.relock("");
+                else p.message("切换失败，原资料已保留。",true);
+            })),10);
+        }
         LinearLayout cloud=card("我的云端旅行");
         p.note(cloud,"只同步选中的旅行。其他设备可在这里恢复，恢复后自动接收前台更新。");
         k.add(cloud,p.button("云端旅行与换机恢复",true,this::rooms),13);
@@ -223,20 +383,24 @@ final class AccountPanel {
         p.note(backups,"云端旅行更新时自动为管理员保留版本。每个账号合计保留最近 30 份自动和手动备份。");
         p.line(backups,p.button("手动备份",true,()->picker(true)),p.button("历史版本",false,this::history));
         p.note(body,SCOPE+" 完整资料请继续使用文件夹备份。");
+        k.add(body,p.button("退出登录",false,()->logout(false)),12);
         if(!banner.isEmpty())p.message(banner,false);
     }
-    private void logout(){
-        nested("退出登录");
+    private void leave(boolean local){
+        p.task("正在退出…",()->account.logout(local),ctx::relock,failure->{if(!account.active())ctx.relock("");});
+    }
+    private void logout(boolean switching){
+        nested(switching?"切换账号":"退出登录");
         LinearLayout c=card("退出 "+account.name()+"？");
         if(account.needsSetup()){
             k.add(c,k.text("尚未设置用户名和密码，退出后可能无法再次登录。",14,RED,true),10);
             k.add(c,p.button("先设置登录信息",false,()->register(true,"")),10);
         }
-        p.note(c,"这台设备将停止账号同步，并移除本机登录凭证。未上传的修改仍在手机上，建议先完成同步。未绑定的游客共享不受影响。");
-        p.note(c,"本机行程和账本仍可查看。若要把手机交给他人，请另行处理本机资料。");
-        k.add(c,p.button("确认退出登录",true,()->submit("正在退出…",()->account.logout(false))),14);
+        p.note(c,"本机会停止同步并隐藏这个账号的行程、账本和聊天。未上传的修改会留在这台设备，使用原账号重新登录即可继续。");
+        p.note(c,"云端资料不会删除。"+(switching?"退出后可用另一账号登录。":""));
+        k.add(c,p.button(switching?"退出并切换账号":"确认退出登录",true,()->leave(false)),14);
         k.add(c,p.button("离线清除本机登录",false,()->p.confirm("仅清除本机登录？","服务器上的登录仍可能有效。请在其他设备的「登录设备」里远程退出本机。","仅本机退出",
-                ()->submit("正在清除…",()->account.logout(true)))),10);
+                ()->leave(true))),10);
     }
     private void devices(){
         nested("登录设备");
@@ -336,7 +500,7 @@ final class AccountPanel {
                     "将把当前授权绑定到 "+account.name()+"，可在新设备恢复。绑定后不能改绑其他账号。","确认绑定",()->
                     submit("正在绑定…",()->account.bind(m.getString("uid"))))),10);
             }
-            if(count==0)p.note(card("没有待绑定的共享"),"已登录后使用账号创建的旅行已自动绑定。扫码加入的旅行可在这里绑定。");
+            if(count==0)p.note(card("没有待绑定的共享"),"已登录后使用账号创建的旅行已自动绑定。新版扫码加入的旅行会自动绑定。");
         });
     }
     private void history(){

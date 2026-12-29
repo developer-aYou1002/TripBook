@@ -16,7 +16,9 @@ final class SyncTransport {
 
     static final class Failure extends IOException {
         final int status;
-        Failure(int code, String message) { super(message); status=code; }
+        final boolean invalidAccount;
+        Failure(int code, String message) {this(code,message,false);}
+        Failure(int code,String message,boolean account) {super(message);status=code;invalidAccount=account;}
     }
     static String origin(String input) throws Failure {
         String s=input.trim();
@@ -95,17 +97,20 @@ final class SyncTransport {
     // expose a method taking a URL, arbitrary method, or a caller-supplied path.
     JSONObject account(String route,String token,JSONObject data)throws Exception{
         if(!DEFAULT.equals(origin))throw new Failure(0,"账号仅适用于旅行手记默认服务。");
-        if(!route.matches("auth/(register|login|reset|change|recovery|setup|logout|revoke|me)|cloud/(list|create|bind|detach|restore|backup|read|delete)"))
+        if(!route.matches("join|auth/(register|login|reset|change|recovery|setup|logout|revoke|me|profile|invite|invites|cancel)|cloud/(list|create|bind|detach|restore|backup|read|delete)"))
             throw new IllegalArgumentException();
         boolean anonymous=route.equals("auth/register")||route.equals("auth/login")||route.equals("auth/reset");
         if(anonymous?token!=null:token==null||!token.matches("[a-zA-Z0-9_-]{43}"))
             throw new Failure(401,"账号登录已失效，请重新登录。");
-        boolean get=route.equals("auth/me")||route.equals("cloud/list");
+        boolean get=route.equals("auth/me")||route.equals("auth/invites")||route.equals("cloud/list");
         return request(get?"GET":"POST",route,token,get?null:data==null?"{}":data.toString());
     }
     static Failure error(int code,String route) {return error(code,route,"");}
     private static Failure error(int code,String route,String reason) {
         if(route.startsWith("auth/")){
+            if("invalid_invite_code".equals(reason))return new Failure(code,"注册邀请码无效、已使用或已过期，请向管理员索取新码。");
+            if("invalid_profile".equals(reason))return new Failure(code,"请核对头像和昵称，昵称需为 1–24 个字。");
+            if(route.matches("auth/(invite|invites|cancel)")&&code==403)return new Failure(code,"只有管理员可以管理注册邀请码。");
             switch(code){
                 case 400:
                     if("invalid_username".equals(reason))return new Failure(code,"用户名需为 3–24 个字，可用汉字、字母、数字、短横线和下划线。");
@@ -126,6 +131,8 @@ final class SyncTransport {
                 case 429:return new Failure(code,"尝试次数过多，请稍后再试。");
             }
         }
+        if(route.equals("join")&&code==401&&"unauthorized".equals(reason))return new Failure(code,"账号登录已失效，请重新登录。",true);
+        if(route.equals("join")&&code==409)return new Failure(code,"此账号已加入旅行，请从「我的 → 账号与云端」恢复。");
         boolean cloud=route.startsWith("auth/")||route.startsWith("cloud/");
         String hint;
         if(cloud)switch(code){
@@ -161,7 +168,8 @@ final class SyncTransport {
         String path=route.equals("manifest.webmanifest")?"/manifest.webmanifest":"/v1/"+route;
         HttpsURLConnection c=(HttpsURLConnection)new URL(origin+path).openConnection();
         try {
-            c.setConnectTimeout(10000);c.setReadTimeout(20000);
+            boolean checking=route.equals("auth/me");
+            c.setConnectTimeout(checking?2800:10000);c.setReadTimeout(checking?4000:20000);
             c.setInstanceFollowRedirects(false);c.setUseCaches(false);c.setRequestMethod(method);
             c.setRequestProperty("Accept","application/json");
             c.setRequestProperty("Cache-Control","no-store");
@@ -178,7 +186,7 @@ final class SyncTransport {
             }
             int status=c.getResponseCode();
             if(status==204&&route.startsWith("trip?"))return null;
-            if(status!=200&&status!=201)throw error(status,route,route.startsWith("auth/")?reason(c):"");
+            if(status!=200&&status!=201)throw error(status,route,(route.startsWith("auth/")||route.equals("join"))?reason(c):"");
             int limit=(route.equals("join")||route.startsWith("trip?")||route.equals("cloud/read")
                     ||route.equals("cloud/restore"))?MAX_WIRE:128*1024;
             if(c.getContentLengthLong()>limit)throw error(413,route);

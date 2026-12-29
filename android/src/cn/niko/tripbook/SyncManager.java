@@ -20,6 +20,60 @@ final class SyncManager {
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private final Map<String,String> notices=new ConcurrentHashMap<>();
     private boolean polling;
+    private volatile long checked;
+    private void checkLogin()throws Exception{
+        if(!account.active())return;
+        account.verifyLocal();
+        if(activity.online()){
+            try{account.me();}
+            catch(java.io.IOException unavailable){/* Keep a valid offline session. A 401 clears it. */}
+            if(account.active())checked=android.os.SystemClock.elapsedRealtime();
+        }
+    }
+    void bootstrap(Runnable ready){
+        worker.execute(()->{
+            try{checkLogin();}
+            catch(Exception ignored){/* The gate renders from the validated local account. */}
+            main.post(()->{if(!closed)ready.run();});
+        });
+    }
+    private boolean expired(){
+        if(closed)return true;
+        if(links==null||account.available())return false;
+        main.post(()->{if(!closed)activity.relock("登录已失效，请重新登录。本机资料已保留。");});
+        return true;
+    }
+    void queueNew(String local){
+        if(closed||links==null)return;
+        worker.execute(()->{
+            if(closed)return;
+            try{
+                links.queue(local);
+                if(!activity.online())tell("已存本机，联网后将自动同步新旅行。");
+                main.post(this::detailChanged);
+                main.post(()->{if(active&&!closed){main.removeCallbacks(poll);main.postDelayed(poll,300);}});
+            }catch(Exception e){tell("已保存本机，可在「我的」手动开启云同步。");}
+        });
+    }
+    private void publishNew()throws Exception{
+        if(!activity.online())return;
+        for(String local:links.pending()){
+            if(!active||closed)break;
+            boolean bound=false;
+            for(JSONObject m:links.list())if(local.equals(m.optString("id"))&&m.optBoolean("valid"))bound=true;
+            if(bound){links.drop(local);continue;}
+            try{
+                account.create(local,account.device(),engine("",true));
+                links.drop(local);tell("新旅行已开启云同步。");main.post(this::detailChanged);
+            }catch(Deferred later){break;}
+            catch(Exception failure){
+                // A lost reply may follow a successfully created room.
+                // Never blindly create another one on the next poll.
+                links.drop(local);
+                tell("新旅行已保存在本机，请在「账号与云端」核对同步状态。");
+            }
+        }
+    }
     private volatile boolean active,closed;
     SyncPanel panel;
     private Runnable watchDetail;
@@ -28,16 +82,23 @@ final class SyncManager {
     void detailChanged(){if(active&&!closed&&watchDetail!=null)watchDetail.run();}
     private final Runnable poll=new Runnable(){
         @Override public void run(){
-            if(closed||!active)return;
+            if(closed||!active||links==null||expired())return;
             main.postDelayed(this,10000);
             if(polling||panel.showing()||!activity.readyForSharing(true))return;
             polling=true;
             String island=activity.islandId();
             worker.execute(()->{
                 try{
+                    if(android.os.SystemClock.elapsedRealtime()-checked>120000||checked==0){
+                        checkLogin();
+                        if(expired())return;
+                    }
+                    if(!activity.online())return;
+                    if(island==null)publishNew();
                     for(JSONObject item:links.list()){
                         String uid=item.getString("uid");
-                        if(!active||closed)break;
+                        if(!active||closed||expired())break;
+                        if(TripInvite.ORIGIN.equals(item.optString("origin"))&&!item.has("session"))continue;
                         if(!item.optBoolean("valid")||!item.optBoolean("auto")
                             ||(island!=null&&!island.equals(item.optString("id"))))continue;
                         try{
@@ -54,18 +115,22 @@ final class SyncManager {
                         }
                     }
                 }catch(Exception ignored){/* The manual panel reports local database errors. */}
-                finally{main.post(()->polling=false);}
+                finally{expired();main.post(()->polling=false);}
             });
         }
     };
     SyncManager(MainActivity activity,TravelStore store){
-        this.activity=activity;links=new SyncLinks(activity,store);
+        this.activity=activity;links=store==null?null:new SyncLinks(activity,store);
+        checked=android.os.SystemClock.elapsedRealtime();
         account=new AccountStore(activity,links);
         panel=new SyncPanel(activity,this);
     }
     void foreground(boolean value){
         active=value;main.removeCallbacks(poll);
-        if(value&&!closed){detailChanged();main.postDelayed(poll,1800);}
+        if(value&&!closed&&links!=null){
+            detailChanged();main.postDelayed(poll,1800);
+            if(!activity.locked()&&android.os.SystemClock.elapsedRealtime()-checked>15000)checked=0;
+        }
     }
     void close(){closed=true;foreground(false);panel.close();worker.shutdown();}
     private void tell(String text){main.post(()->{if(active&&!closed)Toast.makeText(activity,text,Toast.LENGTH_SHORT).show();});}
@@ -83,10 +148,10 @@ final class SyncManager {
     <T> void submit(Task<T> task,Consumer<T> success,Consumer<Exception> fail){
         worker.execute(()->{
             try{
-                if(!active||closed)throw new Deferred();
+                if(!active||closed||expired())throw new Deferred();
                 T result=task.run();
                 main.post(()->{if(!closed)success.accept(result);});
-            }catch(Exception e){main.post(()->{if(!closed)fail.accept(e);});}
+            }catch(Exception e){if(!expired())main.post(()->{if(!closed)fail.accept(e);});}
         });
     }
     SyncSession.Engine engine(String uid,boolean auto){
@@ -116,6 +181,7 @@ final class SyncManager {
         for(JSONObject m:links.list())if(!local.isEmpty()&&local.equals(m.getString("id"))&&m.optBoolean("valid"))
             throw new SyncTransport.Failure(0,"这趟旅行已共享。");
         SyncTransport api=new SyncTransport(addr);
+        if(TripInvite.ORIGIN.equals(api.origin))throw new SyncTransport.Failure(0,"默认服务需要通过当前账号共享。");
         boolean owner=!local.isEmpty(),reused=owner&&credential==null;
         if(reused){
             try{credential=links.creator(api.origin);}
@@ -151,6 +217,7 @@ final class SyncManager {
     }
     String sync(String uid,boolean auto,SyncSession.Conflict resolution,boolean useLocal)throws Exception{
         JSONObject state=links.load(uid);
+        account.renew(state);
         account.guard(state);
         long initial=state.getLong("revision");
         String role=SyncSession.role(state);
@@ -163,7 +230,10 @@ final class SyncManager {
             try{result=s.sync();}
             catch(SyncSession.Conflict conflict){links.hold(uid,false);throw conflict;}
             catch(SyncTransport.Failure failure){
-                if(failure.status==401)links.hold(uid,true);
+                if(failure.status==401){
+                    if(state.has("session"))account.me();
+                    links.hold(uid,true);
+                }
                 throw failure;
             }
         }
@@ -178,6 +248,7 @@ final class SyncManager {
         return manage(m,action,id,null);
     }
     JSONObject manage(JSONObject m,String action,String id,String role)throws Exception{
+        account.renew(m);
         account.guard(m);
         String uid=m.getString("uid");
         SyncTransport api=new SyncTransport(m.getString("origin"));

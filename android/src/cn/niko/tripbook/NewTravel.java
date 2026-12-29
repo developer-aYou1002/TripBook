@@ -42,6 +42,7 @@ final class NewTravel {
     private EditText name,origin,destination,budget;
     private int days=2,people=2;
     private boolean sent;
+    private android.widget.CheckBox cloud;
 
     static void show(Kit k){
         new NewTravel(k).open();
@@ -215,6 +216,11 @@ final class NewTravel {
             submit();return true;
         });
         k.add(box,budget,10);k.add(content,box,12);
+        LinearLayout save=k.card();
+        cloud=new android.widget.CheckBox(k.ctx);cloud.setText("自动同步到我的账号");cloud.setTextSize(15);
+        cloud.setChecked(true);cloud.setTextColor(INK);k.add(save,cloud);
+        k.add(save,k.text("联网后上传本次旅行、行程与账本，照片、聊天及密钥仅存本机。取消勾选只存本机。",13,MUTED,false),5);
+        k.add(content,save,12);
         LinearLayout note=k.row();k.pad(note,5,0);
         k.add(note,k.icon("photo",16,MUTED));k.gap(note,8);
         k.flex(note,k.text("创建后可在「编辑旅行」里添加封面照片。",13,MUTED,false));
@@ -237,7 +243,7 @@ final class NewTravel {
         }
         JSONObject fields=new JSONObject();
         try{
-            fields.put("title",read(name));fields.put("origin",read(origin));
+            fields.put("cloud",cloud.isChecked());fields.put("title",read(name));fields.put("origin",read(origin));
             fields.put("destination",read(destination));fields.put("start",start.toString());
             fields.put("people",people);fields.put("count",days);fields.put("budget",cap.doubleValue());
         }catch(JSONException impossible){throw new IllegalStateException(impossible);}

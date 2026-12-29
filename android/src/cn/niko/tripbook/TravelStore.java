@@ -38,6 +38,7 @@ final class TravelStore extends SQLiteOpenHelper {
         this.context=context.getApplicationContext();
     }
     @Override public void onOpen(SQLiteDatabase db){
+        db.execSQL("CREATE TABLE IF NOT EXISTS cloud_pending(local TEXT PRIMARY KEY)");
         ChatArchive.attach(context,db);
     }
 
@@ -135,6 +136,7 @@ final class TravelStore extends SQLiteOpenHelper {
         try{
             if(key.startsWith("tb_")){
                 String[] args={key.substring(3)};
+                db.delete("cloud_pending","local=?",args);
                 db.execSQL("DELETE FROM sync_base WHERE uid IN (SELECT uid FROM sync_links WHERE local=?)",args);
                 db.execSQL("UPDATE sync_links SET valid=0,auto=0 WHERE local=?",args);
             }
@@ -153,6 +155,7 @@ final class TravelStore extends SQLiteOpenHelper {
         try (JsonReader in = new JsonReader(new StringReader(json))) {
             HashSet<String> seen=new HashSet<>();
             // Do not let a restored library publish older/private content under a reused local id.
+            db.delete("cloud_pending",null,null);
             db.delete("sync_base",null,null);
             db.execSQL("UPDATE sync_links SET valid=0,auto=0");
             db.delete("records",null,null);

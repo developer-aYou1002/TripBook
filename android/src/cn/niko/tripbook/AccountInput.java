@@ -21,6 +21,14 @@ final class AccountInput {
         int length=value.codePointCount(0,value.length());
         return length>=10&&length<=128&&!trim(value).isEmpty()&&!value.matches("(?s).*\\p{Cs}.*");
     }
+    static String invitation(String input){
+        StringBuilder code=new StringBuilder();
+        for(int i=0;i<input.length();i++){
+            char c=input.charAt(i);
+            if(!space(c)&&c!='-')code.append(c);
+        }
+        return code.toString().matches("[a-zA-Z0-9]{20}")?code.toString().toUpperCase(Locale.ROOT):"";
+    }
     static String recovery(String input){
         StringBuilder clean=new StringBuilder();
         for(int i=0;i<input.length();i++){

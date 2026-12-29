@@ -215,13 +215,41 @@ final class Deck {
     private View settings(JSONObject d){
         LinearLayout root=k.col(),status=k.card();
         String folder=d.optString("folder"),backup=d.optString("backup");boolean failed=d.optBoolean("failed");
-        k.add(status,k.text("本机旅行库",14,BLUE,true));k.add(status,k.text(d.optJSONArray("rows").length()+" 趟旅行  ·  "+d.optInt("plans")+" 套方案",21,INK,true),7);
-        k.add(status,k.text("整库备份包含行程、账本和 AI 聊天记录。文件未加密，不含 API Key。",13,MUTED,false),8);
-        k.add(root,status);
-        LinearLayout sharing=k.card();k.pad(sharing,14,7);
-        k.add(sharing,line("cloud","账号与云端","用户名登录 · 多设备同步、备份与换机","account"));
+        MainActivity activity=(MainActivity)k.ctx;
+        AccountStore account=activity.sharing().account;
+        status.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{0xff113b58,0xff17698b}));
+        ((GradientDrawable)status.getBackground()).setCornerRadius(dp(22));
+        LinearLayout identity=k.row(),name=k.col();
+        TextView icon=k.text(AccountPanel.avatar(account),28,WHITE,false);
+        icon.setGravity(Gravity.CENTER);k.bg(icon,0xffedf7fd,30);
+        identity.addView(icon,dp(58),dp(58));k.gap(identity,14);
+        k.add(name,k.one(account.nickname(),21,WHITE,true));
+        String id=account.profileId().isEmpty()?account.name():"ID "+account.profileId();
+        k.add(name,k.one(id+"  ·  "+(activity.online()?"已登录":"离线使用"),13,0xffc4eafa,false),6);
+        k.flex(identity,name);k.add(identity,k.icon("edit",19,WHITE));link(identity,"account:profile");
+        k.add(status,identity);
+        LinearLayout numbers=k.row();
+        String[] labels={"本机旅行","行程方案","账本记录"};
+        int[] counts={d.optJSONArray("rows").length(),d.optInt("plans"),d.optInt("records")};
+        for(int i=0;i<3;i++){
+            LinearLayout metric=k.col();
+            TextView value=k.text(""+counts[i],20,WHITE,true),label=k.text(labels[i],12,0xffc4eafa,false);
+            value.setGravity(Gravity.CENTER);label.setGravity(Gravity.CENTER);
+            k.add(metric,value);k.add(metric,label,3);k.flex(numbers,metric);
+        }
+        k.add(status,numbers,18);k.add(root,status);
+        LinearLayout sharing=k.card();k.pad(sharing,14,6);
+        k.add(sharing,line("cloud","账号与云端","旅行同步、历史备份与换机恢复","account"));
         k.add(sharing,k.divider());
-        k.add(sharing,line("swap","同行同步","分享旅行 · Android 与 iPhone 一起编辑","sync"));
+        k.add(sharing,line("companions","同行同步","邀请旅伴，管理旅行与设备权限","sync"));
+        k.add(sharing,k.divider());
+        k.add(sharing,line("lock","账号安全","修改密码、更新恢复码","account:security"));
+        k.add(sharing,k.divider());
+        k.add(sharing,line("person","登录设备","查看或撤销设备登录","account:devices"));
+        if(account.admin()){
+            k.add(sharing,k.divider());
+            k.add(sharing,line("add","注册邀请码","生成或撤销注册码","account:register"));
+        }
         k.add(root,sharing,11);
         LinearLayout ai=k.card();k.pad(ai,14,7);
         k.add(ai,line("spark","DeepSeek 设置",d.optBoolean("hasKey")?d.optString("model")+" · 密钥已保存":"设置密钥、模型和连接测试","aiSetup"));k.add(root,ai,11);
@@ -229,6 +257,8 @@ final class Deck {
         maps.setOnClickListener(v->TravelTools.settings(k));k.add(root,maps,10);
         k.add(root,h("文件夹备份"),19);
         LinearLayout storage=k.card();
+        k.add(storage,k.text("整库备份包含本账号当前旅行库的行程、账本和 AI 聊天。文件未加密，不含 API Key。",13,MUTED,false),3);
+        k.gap(storage,10);
         k.add(storage,k.text(folder.isEmpty()?"尚未选择备份文件夹":folder,15,INK,true));
         k.add(storage,k.text(folder.isEmpty()?"建议在「文档」里新建独立文件夹。":failed?"备份未完成，请检查授权与剩余空间。":backup.isEmpty()?"正在准备首次备份":"上次备份  "+backup,13,failed?RED:MUTED,false),6);
         if(folder.isEmpty())k.add(storage,k.btn("选择备份文件夹","folder",true),13);
@@ -242,6 +272,10 @@ final class Deck {
         k.add(files,line("import","导入旅行","JSON、ZIP、离线 HTML 或旧版南澳备份","import"));
         k.add(files,line("book","体验示例攻略","两天一夜 · 晴雨两种走法","example"));
         if(!d.optBoolean("hasIsland"))k.add(files,line("sunrise","恢复内置南澳攻略","","restoreIsland"));
-        k.add(files,line("info","关于旅行手记","3.5.0 · 使用说明与图片来源","about"));k.add(root,files,12);return root;
+        k.add(files,line("info","关于旅行手记","3.6.0 · 使用说明与图片来源","about"));k.add(root,files,12);
+        LinearLayout actions=k.row();
+        k.flex(actions,k.btn("切换账号","account:switch",false));k.gap(actions,10);
+        TextView logout=k.btn("退出登录","account:logout",false);k.bg(logout,WHITE,14);logout.setTextColor(RED);
+        k.flex(actions,logout);k.add(root,actions,18);return root;
     }
 }
