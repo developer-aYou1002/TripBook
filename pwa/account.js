@@ -370,6 +370,13 @@ function accountClient(){
    else ensure(!localTrip(choice.room),'本机已经关联了这趟旅行。');
    ensure(engine.safe(choice.id),'请先完成编辑，再进行同步。');
    const raw=owner?snapshot(choice.id):'';
+   if(owner&&queued(choice.id)){
+     ensure(navigator.onLine,'本机已保留，请联网后再试。');
+     // A successful create may outlive a lost HTTP response or a closed tab.
+     // Persist the stop condition before sending this non-idempotent request.
+     window.PWAStore.setItem('@sync:'+choice.id,'review');
+     await window.PWAStore.flush();valid(epoch);await exact(user);
+   }
    const reply=owner?
      await request(user,'cloud/create',{trip:parse(raw),device}):
      await request(user,'cloud/restore',{room:choice.room,device});
@@ -383,6 +390,7 @@ function accountClient(){
      const m={id:item.id,device,owner:reply.owner,role:roleOf(reply),accountTag:user.tag,auto:true,token:reply.token,
        room:reply.room,revision:reply.revision,time:Date.now(),base:item.snapshot,title:parse(item.snapshot).title};
      await writeState(m,epoch);
+     if(owner&&queued(choice.id))unqueue(choice.id);
      return m;
    }catch(e){
      // Never call leave here. A restored owner can be the room administrator.

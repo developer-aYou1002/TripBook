@@ -27,7 +27,7 @@
    if(!island&&sync){
      for(const label of document.querySelectorAll('[data-web-trip]')){
        const linked=sync.status(label.dataset.webTrip);
-       label.textContent=linked.waiting?'待同步':linked.count?(linked.conflicts?'待处理冲突':linked.paused?'共享已暂停':linked.viewers?'只读':'同行共享'):'';
+       label.textContent=linked.waiting?(window.PWAStore.getItem('@sync:'+label.dataset.webTrip)==='review'?'待核对':'待同步'):linked.count?(linked.conflicts?'待处理冲突':linked.paused?'共享已暂停':linked.viewers?'只读':'同行共享'):'';
        label.hidden=!linked.count&&!linked.waiting;
      }
    }

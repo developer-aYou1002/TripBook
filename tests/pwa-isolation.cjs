@@ -120,6 +120,32 @@ async function main(){
    assert.deepEqual(await p.evaluate(()=>['本机旅行','同步旅行'].map(name=>TripSync.status(portfolio().find(t=>t.title===name).id).count)),[0,1]);
    assert.deepEqual(failures,[]);
    console.log('OK · opt-out and queued cloud creation after offline restart');
+   // Simulate successful delivery with the response lost. The retry queue
+   // must stop before navigating away, on reconnect and after process restart.
+   await p.evaluate(()=>{
+     const original=window.fetch;
+     window.testRequests=0;
+     window.fetch=async(...args)=>{
+       const res=await original(...args);
+       if(String(args[0]).endsWith('/v1/cloud/create')&&res.ok){
+         window.testRequests++;throw Error('Response lost');
+       }
+       return res;
+     };
+   });
+   await create(false,'核对云端');
+   await p.waitForFunction(()=>window.testRequests===1&&!TripSync.status().busy);
+   await p.evaluate(()=>window.dispatchEvent(new Event('online')));
+   await p.waitForFunction(()=>!TripSync.status().busy);
+   assert.equal(await p.evaluate(()=>window.testRequests),1);
+   await p.reload();await ready();
+   await p.locator('.web-sync').first().click();
+   await p.locator('#tb-sync').getByText('核对云端旅行',{exact:true}).waitFor();
+   assert.equal(await p.evaluate(()=>TripSync.status().waiting),1);
+   await tap('保留本机并移除提醒');
+   assert.equal(await p.evaluate(()=>TripSync.status().waiting),0);
+   assert.deepEqual(failures,[]);
+   console.log('OK · lost acknowledgement stops automatic creation across restart');
  }finally{await browser?.close();proxy?.close();proc.kill()}
 }
 main().catch(e=>{console.error(e.name,e.message.slice(0,240),e.stack.split('\n').filter(s=>s.includes('pwa-isolation.cjs')));process.exitCode=1});

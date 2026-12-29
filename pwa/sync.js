@@ -486,9 +486,18 @@
    if(launch)for(const t of books().filter(t=>queued(t.id)&&!links.has(t.id))){
      const card=node('section',main,undefined,'card');
      node('strong',card,t.title);
-     hint(card,issues.get(t.id)||'待开启云同步，联网后会自动重试。');
-     button(card,'立即重试',async()=>{await createPending(t.id);await home('已开启云同步。')},'primary');
-     button(card,'改为仅本机',()=>{unqueue(t.id);return home('已改为仅本机保存。')},'plain');
+     const review=needsReview(t.id);
+     const retry=async()=>{await createPending(t.id);await home('已开启云同步。')};
+     if(review){
+       hint(card,'未能确认云端是否已创建「'+t.title+'」。本机已保留，自动重试已暂停。请先到「账号与云端」核对。');
+       button(card,'核对云端旅行',()=>cloud.open(),'primary');
+       button(card,'重新创建',()=>confirm('重新创建云旅行','请先确认云端没有这趟旅行。若上次已创建成功，继续操作会生成重复旅行。',retry,'确认没有，重新创建'),'plain');
+       button(card,'保留本机并移除提醒',()=>{unqueue(t.id);return home('已移除提醒，未删除任何云端旅行。')},'plain');
+     }else{
+       hint(card,issues.get(t.id)||'待开启云同步，联网后会自动重试。');
+       button(card,'立即重试',retry,'primary');
+       button(card,'改为仅本机',()=>{unqueue(t.id);return home('已改为仅本机保存。')},'plain');
+     }
    }
    if(sea&&empty)hint(main,'需要加入其他旅行？请返回旅行库，选择「同行同步」。');
    if(!sea&&cloud)button(main,'账号与云端',()=>cloud.open());
@@ -723,9 +732,11 @@
    }
    button(main,'稍后处理',()=>home(),'plain');
  }
- const queued=id=>window.PWAStore?.getItem('@sync:'+id)==='requested';
+ const needsReview=id=>window.PWAStore?.getItem('@sync:'+id)==='review';
+ const queued=id=>needsReview(id)||window.PWAStore?.getItem('@sync:'+id)==='requested';
  function unqueue(id){window.PWAStore?.removeItem('@sync:'+id);issues.delete(id);changed()}
  function schedule(id){
+   if(needsReview(id))return;
    window.PWAStore.setItem('@sync:'+id,'requested');changed();
    setTimeout(poll,180);
  }
@@ -742,8 +753,8 @@
    busy=true;
    try{
      await refresh();
-     if(launch)for(const t of books())if(!panel&&queued(t.id)&&engine.safe(t.id)){
-       try{await createPending(t.id)}catch{/* Show failure in sync sheet, retry when online. */}
+     if(launch)for(const t of books())if(!panel&&queued(t.id)&&!needsReview(t.id)&&engine.safe(t.id)){
+       try{await createPending(t.id)}catch{/* Only retry if no create request could have been sent. */}
      }
      for(const m of visible()){
        if(panel||document.hidden)break;
