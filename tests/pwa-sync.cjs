@@ -1,0 +1,140 @@
+// node build.mjs && node tests/pwa-sync.cjs
+// To exercise the actual PWA with its IndexedDB mirror and worker, run:
+// node pwa/build.mjs && node tests/pwa-sync.cjs --built
+// Two isolated mobile browser profiles; one real local TripBook protocol server.
+// Only test data. Never use a deployed database or production credentials.
+const {webkit,chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
+const assert=require('node:assert/strict'), fs=require('node:fs'), path=require('node:path');
+const {execFileSync,spawn}=require('node:child_process'),{randomBytes,createHash}=require('node:crypto');
+const http=require('node:http'),os=require('node:os'),{once}=require('node:events');
+const root=path.join(__dirname,'..'),read=f=>fs.readFileSync(path.join(root,f),'utf8');
+const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'tripbook-sync-'));
+const admin=randomBytes(32).toString('hex');
+const button=(p,name)=>p.locator('#tb-sync').getByRole('button',{name,exact:true});
+const built=process.argv.includes('--built');
+const release=built?JSON.parse(read('build/pwa-assets.json')).build:'';
+const script=read('pwa/sync.js'),css=read('pwa/sync.css');
+const hash=createHash('sha256').update(script).digest('base64');
+const pages=new Map(['index.html','nanao.html'].map(file=>{
+  if(built)return ['/'+file,read('build/pwa/'+file)];
+  let doc=read('android/assets/'+file).replace("connect-src 'none'","connect-src 'self'")
+    .replace("script-src ","script-src 'sha256-"+hash+"' ")
+    .replace('</head>',()=>'<style>'+css+'</style></head>');
+  const at=doc.lastIndexOf('</body>');
+  return ['/'+file,doc.slice(0,at)+'<script>'+script+'</script>'+doc.slice(at)];
+}));
+async function test(){
+ let server,proc,browser;
+ const errors=[];
+ try{
+   const binary=path.join(tmp,'tripbook-server');
+   execFileSync('go',['build','-o',binary,'.'],{cwd:path.join(root,'server')});
+   const hold=http.createServer().listen(0,'127.0.0.1');await once(hold,'listening');
+   const port=hold.address().port;hold.close();await once(hold,'close');
+   proc=spawn(binary,[],{cwd:tmp,env:{TRIPBOOK_ADMIN:admin,TRIPBOOK_PORT:String(port)}});
+   await Promise.race([once(proc.stderr,'data'),once(proc,'exit').then(()=>{throw Error('server failed')})]);
+   server=http.createServer((req,res)=>{
+     const u=new URL(req.url,'http://127.0.0.1');
+     if(built&&!u.pathname.startsWith('/v1/'))res.setHeader('X-TripBook-Build',release);
+     if(u.pathname.startsWith('/v1/')){
+       const f=http.request({hostname:'127.0.0.1',port,path:req.url,method:req.method,headers:req.headers},
+         r=>{res.writeHead(r.statusCode,r.headers);r.pipe(res)});
+       f.on('error',()=>res.end());req.pipe(f);
+     }else if(built&&/^\/(sw\.js|manifest\.webmanifest|icon-(180|192|512)\.png)$/.test(u.pathname)){
+       const mime=u.pathname.endsWith('.js')?'text/javascript':u.pathname.endsWith('.png')?'image/png':'application/manifest+json';
+       res.writeHead(200,{'Content-Type':mime});res.end(fs.readFileSync(path.join(root,'build/pwa',u.pathname)));
+     }else if(pages.has(u.pathname)||u.pathname==='/'){
+       res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});res.end(pages.get(u.pathname==='/'?'/index.html':u.pathname));
+     }else{res.writeHead(404);res.end()}
+   }).listen(0,'127.0.0.1');
+   await once(server,'listening');
+   const url='http://127.0.0.1:'+server.address().port;
+   browser=await (process.env.BROWSER==='chromium'?chromium:webkit).launch({headless:true});
+   const open=async p=>{
+      if(built)await p.locator('.web-sync').first().click();
+      else await p.evaluate(()=>window.TripSync.open());
+      await button(p,'关闭').waitFor();
+      await p.waitForFunction(()=>!document.querySelector('#tb-sync[aria-busy]'))};
+   const click=async(p,name)=>{
+      await button(p,name).click();
+      await p.waitForFunction(()=>!document.querySelector('#tb-sync[aria-busy]'));
+   };
+   const create=async()=>{
+     const p=await browser.newPage({viewport:{width:375,height:805},isMobile:true});
+     p.on('pageerror',e=>errors.push(e.message));p.setDefaultTimeout(4000);
+     await p.goto(url+'/index.html');await p.waitForFunction(()=>!!window.TripSync);return p;
+   };
+   const owner=await create(),guest=await create();
+   const setup=async(id)=>{
+     await open(owner);await click(owner,'发起共享');
+     await owner.locator('#tb-sync select').selectOption(id);
+     await owner.locator('#tb-sync input').last().fill(admin);
+     await click(owner,'确认并共享');await click(owner,'生成邀请码');
+     const code=await owner.locator('#tb-sync .ts-ticket code').textContent();
+     assert.equal(code.length,22);
+     await click(owner,'关闭');
+     await open(guest);await click(guest,'凭码加入');
+     await guest.locator('#tb-sync input').first().fill('旅伴手机');
+     await guest.locator('#tb-sync input').last().fill(code);
+     await click(guest,'加入旅行');
+     assert.match(await guest.locator('#tb-sync').innerText(),/已加入/);
+     await click(guest,'关闭');
+     return guest.evaluate(()=>[...allTrips.keys()].at(-1));
+   };
+   const sync=async p=>{await open(p);await click(p,'立即同步');const txt=await p.locator('#tb-sync').innerText();
+      assert.doesNotMatch(txt,/服务异常|请重试|无法连接/);await click(p,'关闭');return txt};
+   const edit=(p,id,title,money)=>p.evaluate(({id,title,money})=>{
+     const copy=normalize(allTrips.get(id));copy.title=title;
+     if(money)copy.plans[0].entries.push({id:'bill-'+money,item:'',title:'餐费',category:'food',amount:money,day:0,payer:0,memo:'同行'});
+     put(normalize(copy));
+   },{id,title,money});
+   await owner.evaluate(()=>put(normalize({...sample.trip,id:'custom1'})));
+   const companion=await setup('custom1');
+   await owner.reload();await owner.waitForFunction(()=>!!window.TripSync);
+   await open(owner);await click(owner,'管理共享');await click(owner,'暂停自动同步');await click(owner,'关闭');
+   await open(guest);await click(guest,'管理共享');await click(guest,'暂停自动同步');await click(guest,'关闭');
+   await edit(owner,'custom1','同行测试',10);await edit(guest,companion,'同行测试',12);
+   assert.match(await sync(owner),/已上传/);assert.match(await sync(guest),/合并/);await sync(owner);
+   assert.deepEqual(await owner.evaluate(()=>allTrips.get('custom1').plans[0].entries.slice(-2).map(e=>e.amount).sort()),[10,12]);
+   await edit(owner,'custom1','山里');await edit(guest,companion,'海边');await sync(owner);
+   await open(guest);await click(guest,'立即同步');await click(guest,'采用同行版本');
+   assert.deepEqual(await guest.evaluate(()=>[...allTrips.values()].filter(x=>x.archived).map(x=>x.title)),['海边 · 同步前副本']);
+   await click(guest,'关闭');
+   await edit(owner,'custom1','江边');await edit(guest,companion,'树林');await sync(owner);
+   await open(guest);await click(guest,'立即同步');await click(guest,'采用本机版本');
+   assert.equal(await guest.evaluate(()=>[...allTrips.values()].some(x=>x.archived&&x.title==='江边 · 同行人副本')),true);
+   await click(guest,'关闭');await sync(owner);
+   assert.equal(await owner.evaluate(()=>allTrips.get('custom1').title),'树林');
+   await open(owner);await click(owner,'管理共享');await click(owner,'管理设备');await click(owner,'移除');await click(owner,'确认移除');await click(owner,'关闭');
+   assert.match(await sync(guest),/失效/);
+   await open(guest);await click(guest,'管理共享');await click(guest,'仅本机解绑');await click(guest,'确认解绑');await click(guest,'关闭');
+   await open(owner);await click(owner,'管理共享');await click(owner,'结束共享');await click(owner,'确认结束共享');await click(owner,'关闭');
+   assert.equal(await owner.evaluate(()=>JSON.stringify(localStorage)).then(s=>s.includes(admin)),false);
+   console.log('OK · PWA create, join, reload, manual sync, merge, both conflict paths, revoke, forget and end');
+   const island=await setup('nanao');
+   if(built)await guest.waitForFunction(()=>!!navigator.serviceWorker?.controller);
+   await guest.context().setOffline(true);
+   await guest.waitForFunction(()=>TripSync.status().offline);
+   assert.match(await sync(guest),/离线/);
+   await guest.context().setOffline(false);
+   const islandUrl='/nanao.html?id=';
+   await owner.goto(url+islandUrl+'nanao');await guest.goto(url+islandUrl+island);
+   for(const p of [owner,guest])await p.waitForFunction(()=>!!window.TripSync);
+   await owner.evaluate(()=>{const s=tripSync.snapshot('nanao'),t=JSON.parse(s);
+     t.data.A.entries.push({id:'food1',item:'extra-food',amount:456,payer:'me',day:'01-01',memo:'午餐'});
+     tripSync.apply('nanao',s,JSON.stringify(t))});
+   await sync(owner);
+   await guest.waitForFunction(id=>JSON.parse(tripSync.snapshot(id)).data.A.entries.length===1,island,{timeout:14500});
+   await guest.reload();await guest.waitForFunction(()=>!!window.TripSync);
+   assert.equal(await guest.evaluate(id=>JSON.parse(tripSync.snapshot(id)).data.A.entries[0].amount,island),456);
+   await open(guest);await click(guest,'管理共享');await click(guest,'退出共享');await click(guest,'确认退出共享');await click(guest,'关闭');
+   assert.equal(await guest.evaluate(()=>TripSync.status().count),0);
+   assert.deepEqual(errors,[]);
+   console.log('OK · PWA island auto pull, ledger persistence after reload and leave');
+ }finally{
+   await browser?.close();server?.close();
+   if(proc&&proc.exitCode===null){proc.kill();await once(proc,'exit')}
+   fs.rmSync(tmp,{recursive:true,force:true});
+ }
+}
+test().catch(e=>{console.error(e);process.exitCode=1});

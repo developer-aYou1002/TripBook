@@ -1,0 +1,76 @@
+html.ts-active,html.ts-active body{overflow:hidden}
+#tb-sync{
+  --sea:#0e6962;--deep:#153e42;--mint:#e2f1e9;--clay:#a04423;
+  position:fixed;inset:0;z-index:2147483500;display:flex;align-items:flex-end;justify-content:center;
+  background:rgba(9,37,44,.48);backdrop-filter:blur(5px);color:var(--deep);
+  font:15px/1.52 -apple-system,BlinkMacSystemFont,"PingFang SC","Noto Sans SC",sans-serif;
+  text-align:left;outline:none;overflow-wrap:anywhere;color-scheme:light;
+}
+#tb-sync *{box-sizing:border-box}
+#tb-sync .ts-sheet{
+  width:min(100%,510px);max-height:92vh;max-height:92dvh;overflow:auto;overscroll-behavior:contain;
+  border-radius:28px 28px 0 0;background:#f6f7f2;padding-bottom:env(safe-area-inset-bottom);
+  box-shadow:0 -10px 90px rgba(7,41,47,.15);
+}
+#tb-sync .ts-heading,#tb-sync .ts-strip,#tb-sync .ts-buttons{
+  display:flex;align-items:center;justify-content:space-between;gap:8px;
+}
+#tb-sync .ts-heading{
+  padding:12px 16px 8px;position:sticky;top:0;background:#f6f7f2;z-index:1;
+}
+#tb-sync .ts-heading strong{font-size:19px;margin-left:6px}
+#tb-sync .ts-main{display:grid;grid-template-columns:minmax(0,1fr);gap:13px;padding:5px 18px 24px}
+#tb-sync p{color:#536d70;font:inherit;font-size:13px;line-height:1.65;margin:0}
+#tb-sync small{font-size:13px;color:#526e6e}
+#tb-sync h2,#tb-sync h3{font:700 21px/1.45 -apple-system,BlinkMacSystemFont,sans-serif;color:inherit;margin:0}
+#tb-sync h3{font-size:18px}
+#tb-sync .ts-card,#tb-sync .ts-ticket,#tb-sync .ts-hero{
+  display:grid;grid-template-columns:minmax(0,1fr);gap:10px;padding:17px 16px;border:1px solid #e2e9e3;
+  border-radius:21px;background:white;
+}
+#tb-sync .ts-hero{
+  color:white;background:radial-gradient(ellipse at 115% 125%,#379183,transparent 65%),#104a50;
+  border:none;gap:7px;padding:19px;
+}
+#tb-sync .ts-hero small,#tb-sync .ts-hero p{color:#d5ece6}
+#tb-sync .ts-hero small{letter-spacing:.025em}
+#tb-sync .ts-strip{gap:10px}
+#tb-sync .ts-strip button{width:auto;flex:none}
+#tb-sync .ts-tag,#tb-sync .ts-attention{
+  display:inline-flex;border-radius:50px;background:#ebf6f0;color:var(--sea);font-size:12px;
+  line-height:1.4;padding:5px 10px;font-weight:640;
+}
+#tb-sync .ts-attention,#tb-sync .ts-error,#tb-sync .ts-diff{background:#fff2e2;color:var(--clay)}
+#tb-sync .ts-status,#tb-sync .ts-diff,#tb-sync p.ts-error{
+  white-space:pre-line;line-height:1.7;font-size:14px;border-radius:14px;padding:11px 14px;
+}
+#tb-sync .ts-status{margin:0 18px 10px;background:var(--mint);color:var(--sea)}
+#tb-sync .ts-status.ts-error{background:#fff2e2;color:var(--clay)}
+#tb-sync .ts-buttons{margin-top:6px}
+#tb-sync button{
+  display:inline-flex;align-items:center;justify-content:center;text-align:center;
+  border:none;font:650 15px/1.3 -apple-system,BlinkMacSystemFont,sans-serif;
+  background:var(--mint);color:var(--sea);padding:11px;min-width:0;min-height:46px;width:100%;
+  border-radius:14px;cursor:pointer;touch-action:manipulation;margin:0;
+}
+#tb-sync button:active{transform:scale(.985)}
+#tb-sync button.ts-primary{background:var(--sea);color:white}
+#tb-sync button.ts-danger{background:#fcece3;color:var(--clay)}
+#tb-sync button.ts-light{background:white;color:#14594f}
+#tb-sync button.ts-ghost{background:#ffffff1c;color:#fff;border:1px solid #ffffff52}
+#tb-sync button.ts-plain{background:none;width:auto;padding:6px;color:var(--sea)}
+#tb-sync[aria-busy=true] .ts-buttons,#tb-sync[aria-busy=true] button{pointer-events:none;opacity:.72}
+#tb-sync label{display:grid;gap:6px;color:#3f5b5b;font-size:13px;font-weight:600;margin:0}
+#tb-sync input,#tb-sync select{
+  width:100%;min-height:49px;color:var(--deep);background:#fcfdfa;border:1px solid #d8e0db;
+  border-radius:14px;padding:12px;font:400 16px/1.25 -apple-system,BlinkMacSystemFont,sans-serif;
+}
+#tb-sync input:focus,#tb-sync select:focus{outline:2px solid #409080}
+#tb-sync .ts-ticket{border:1px dashed #74a597;background:white;text-align:center;justify-items:center}
+#tb-sync code{font:600 14px/1.6 ui-monospace,monospace;color:#0f625e;-webkit-user-select:text;user-select:text;overflow-wrap:anywhere}
+#tb-sync .ts-ticket code{font-size:clamp(15px,4.5vw,21px)}
+@media(min-width:670px){#tb-sync{align-items:center}#tb-sync .ts-sheet{border-radius:26px}}
+@media(prefers-reduced-motion:no-preference){
+  #tb-sync .ts-sheet{animation:ts-rise .2s cubic-bezier(.15,.75,.2,1)}
+  @keyframes ts-rise{from{opacity:.6;transform:translateY(24px)}}
+}

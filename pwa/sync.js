@@ -1,0 +1,434 @@
+// Browser counterpart to SyncSession.java. Private credentials and acknowledged
+// snapshots are deliberately separate from StoragePort (and all file exports).
+;(()=>{
+ if (!window.tripSync || standalone || !/^https?:$/.test(location.protocol)) return;
+ const engine=window.tripSync, sea=typeof IslandHost!=='undefined';
+ const json=JSON.stringify, parse=JSON.parse, max=5*1024*1024;
+ const books=()=>sea?[IslandHost.record].filter(Boolean):[...allTrips.values()];
+ const active=()=>sea?IslandHost.record?.id:current?.id;
+ const ensure=(ok,why='服务返回的数据不符合协议，未替换行程。')=>{if(!ok)throw Error(why)};
+ const flush=()=>window.PWAStore?.flush();
+ let links=new Map(), issues=new Map(), panel=null, busy=false, lastFocus, inactive=[];
+ let generation=0, persist;
+ function sessionStore(){
+   if(!persist)persist=new Promise((resolve,reject)=>{
+     const r=indexedDB.open('tripbook-sync-v1',1);
+     r.onupgradeneeded=()=>r.result.createObjectStore('sessions',{keyPath:'id'});
+     r.onsuccess=()=>{r.result.onversionchange=()=>r.result.close();resolve(r.result)};
+     r.onerror=()=>reject(Error('无法打开同步记录，请检查浏览器存储权限。'));
+   });
+   return persist;
+ }
+ async function db(action,key){
+   const store=await sessionStore();
+   return new Promise((resolve,reject)=>{
+     const tx=store.transaction('sessions',action==='getAll'?'readonly':'readwrite');
+     const table=tx.objectStore('sessions');
+     let r,stale=false;
+     if(action==='put'){
+       // Compare-and-set inside the write transaction. Another tab may have
+       // paused, revoked, rebound or advanced the trip during an HTTP request.
+       const expected=links.get(key.id),get=table.get(key.id);
+       get.onsuccess=()=>{
+         const actual=get.result;
+         if((expected&&expected.token!==key.token)||
+            ['token','revision','auto','conflict','revoked'].some(k=>actual?.[k]!==expected?.[k])){
+           stale=true;tx.abort();return;
+         }
+         r=table.put(key);
+       };
+     }else r=table[action](...(key===undefined?[]:[key]));
+     tx.oncomplete=()=>resolve(r.result);
+     tx.onabort=()=>reject(Error(stale?'另一个窗口已更新共享，请重新打开。':'无法保存同步记录，请检查设备存储空间。'));
+   });
+ }
+ function changed(){window.dispatchEvent(new Event('tripsyncchange'))}
+ const visible=()=>[...links.values()].filter(link=>!sea||link.id===active());
+ const unsent=m=>{try{return engine.snapshot(m.id)!==m.base}catch{return true}};
+ function status(id){
+   const items=visible().filter(m=>id===undefined||m.id===id);
+   return {count:items.length,pending:items.filter(unsent).length,
+     conflicts:items.filter(m=>m.conflict).length,paused:items.filter(m=>!m.auto||m.revoked||m.conflict).length,
+     offline:!navigator.onLine,busy};
+ }
+ async function refresh(){
+   const before=generation,rows=await db('getAll');
+   if(before===generation)links=new Map(rows.map(m=>[m.id,m]));
+ }
+ // Deleting local data or replacing the library invalidates every in-flight
+ // response. A stale network operation must never recreate that association.
+ async function forget(id){
+   generation++;
+   if(id===undefined){links.clear();issues.clear();await db('clear')}
+   else{links.delete(id);issues.delete(id);await db('delete',id)}
+   changed();
+ }
+ function valid(epoch){ensure(generation===epoch,'本机资料已变化，请重新同步。')}
+ async function writeState(m,epoch){
+   valid(epoch);
+   await db('put',m);valid(epoch);links.set(m.id,m);
+ }
+ const failure=(status,path)=>{
+   const errors={
+     400:'请检查设备名和输入内容。',
+     401:path==='create'?'创建密钥不正确。':path==='join'?'邀请码已使用或已过期，请申请新码。':'设备授权已失效，本机副本仍保留。',
+     403:'仅发起人可以操作。',404:'找不到共享，请联系发起人。',
+     409:'同行人刚更新了行程，请重新同步后再选择。',
+     413:'共享内容过大，单趟上限为 5 MiB。',429:'操作频繁，请稍后再试。'
+   };
+   return Object.assign(Error(errors[status]||'暂时无法连接同步服务。请稍后重试。'),{status});
+ };
+ async function api(path,token='',body){
+   ensure(window.isSecureContext,'请使用 HTTPS 打开旅行手记后再共享。');
+   ensure(navigator.onLine,'当前离线，联网后可同步本机修改。');
+   const headers={Accept:'application/json'};
+   if(token)headers.Authorization='Bearer '+token;
+   if(body)headers['Content-Type']='application/json';
+   const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),16000);
+   try{
+     let response;
+     try{
+       response=await fetch('/v1/'+path,{method:!body?'GET':path==='trip'?'PUT':'POST',
+          cache:'no-store',mode:'same-origin',credentials:'omit',redirect:'error',
+          referrerPolicy:'no-referrer',headers,body:body?json(body):undefined,signal:abort.signal});
+     }catch{throw failure(0,path)}
+     if(!response.ok)throw failure(response.status,path);
+     if(response.status===204&&path.startsWith('trip?'))return null;
+     ensure([200,201].includes(response.status));
+     const limit=/^(trip\?|join)/.test(path)?max+1024*1024:128*1024;
+     ensure(Number(response.headers.get('Content-Length')||0)<=limit);
+     const wire=await response.arrayBuffer();ensure(wire.byteLength<=limit);
+     try{return parse(new TextDecoder('utf-8',{fatal:true}).decode(wire))}
+     catch{throw Error('同步服务响应异常，请确认已部署兼容的接口。')}
+   }finally{clearTimeout(timer)}
+ }
+ function size(raw){if(!raw||new TextEncoder().encode(raw).length>max)throw failure(413,'trip');return raw}
+ function snapshot(id){ensure(engine.safe(id),'请先完成当前编辑，再进行同步。');return size(engine.snapshot(id))}
+ function rev(number){ensure(Number.isSafeInteger(number)&&number>0);return number}
+ async function health(){const h=await api('health');ensure(h?.service==='tripbook'&&h.protocol===1,'同步服务协议不兼容。')}
+ async function connect(id,device,code){
+   const owner=!!id,epoch=generation;
+   ensure(engine.safe(id||undefined),'请先完成当前编辑，再进行共享。');
+   ensure(device.length&&device.length<=64,'请填写设备名，不超过 64 个字。');
+   ensure(owner?/^[\w-]{32,256}$/.test(code):/^[\w-]{22}$/.test(code),owner?'请输入有效的创建密钥。':'请输入 22 位一次性邀请码。');
+   ensure(!owner||!links.has(id),'这趟旅行已经共享。');
+   await flush();await health();valid(epoch);
+   const raw=owner?snapshot(id):'';
+   const reply=owner?await api('create',code,{device,trip:parse(raw)}):await api('join','',{device,invite:code});
+   ensure(/^[\w-]{32,128}$/.test(reply?.token));
+   try{
+     valid(epoch);ensure(reply.owner===owner&&typeof reply.room==='string');rev(reply.revision);
+     ensure(!visible().some(x=>x.room===reply.room),'这台设备已经加入该旅行。');
+     const item=owner?{id,snapshot:raw}:parse(engine.apply('','',size(json(reply.trip)),false));
+     await flush();
+     const state={id:item.id,device,owner,auto:true,token:reply.token,room:reply.room,
+       revision:reply.revision,time:Date.now(),base:item.snapshot,title:parse(item.snapshot).title};
+     await writeState(state,epoch);
+     return state;
+   }catch(e){
+     // Only the just-created room or just-issued membership can be rolled back.
+     try{await api('leave',reply.token,{})}catch{}
+     throw e;
+   }
+ }
+ async function push(m,version,raw){
+   const reply=await api('trip',m.token,{revision:version,trip:parse(size(raw))});
+   ensure(reply?.revision===version+1);
+   return reply.revision;
+ }
+ async function accept(m,epoch,revision,base){
+   await flush();
+   await writeState({...m,revision,base,title:parse(base).title,time:Date.now(),conflict:false},epoch);
+   issues.delete(m.id);
+ }
+ async function sync(m,interactive){
+   const epoch=generation;
+   try{
+     await flush();valid(epoch);
+     const reply=await api('trip?since='+m.revision,m.token);
+     await flush();valid(epoch);
+     if(!reply){
+       const local=snapshot(m.id);
+       if(local===m.base){
+         if(m.conflict)await accept(m,epoch,m.revision,local);
+         else m.time=Date.now();
+         issues.delete(m.id);return '双方已同步';
+       }
+       const version=await push(m,m.revision,local);
+       await accept(m,epoch,version,local);return '已上传本机修改';
+     }
+     let latest=rev(reply.revision);
+     ensure(latest>m.revision,'服务端版本回退，请核对备份。');
+     const remote=size(json(reply.trip));
+     snapshot(m.id);
+     const plan=parse(engine.plan(m.id,m.base,remote));
+     if(plan.status==='conflict'){
+       const held={...m,conflict:true};
+       await writeState(held,epoch);
+       if(interactive)conflictView(held,{...plan,latest,remote});
+       return null;
+     }
+     ensure(['merge','pull','push','same'].includes(plan.status));
+     let merged=size(plan.merged);
+     if(['merge','push'].includes(plan.status))latest=await push(m,latest,merged);
+     valid(epoch);
+     if(merged!==plan.local)merged=parse(engine.apply(m.id,plan.local,merged,false)).snapshot;
+     await accept(m,epoch,latest,merged);
+     return {same:'双方已同步',push:'已上传本机修改',pull:'已收到同行人的修改',merge:'已合并双方修改'}[plan.status];
+   }catch(e){
+     if(epoch===generation){
+       issues.set(m.id,e.message);
+       if(e.status===401)await writeState({...m,revoked:true,auto:false},epoch);
+     }
+     throw e;
+   }
+ }
+ async function resolveConflict(m,c,useLocal){
+   const epoch=generation;
+   ensure(links.get(m.id)?.token===m.token,'共享已变化，请重新同步。');
+   ensure(!await api('trip?since='+c.latest,m.token),'云端有新修改，请重新比较。');
+   valid(epoch);
+   ensure(snapshot(m.id)===c.local,'本机有新修改，请重新比较。');
+   if(useLocal){
+     engine.apply('','',c.remote,true);
+     await flush();valid(epoch);
+     ensure(snapshot(m.id)===c.local,'本机有新修改，请重新比较。');
+     await accept(m,epoch,await push(m,c.latest,c.local),c.local);
+   }else{
+     const saved=parse(engine.apply(m.id,c.local,c.remote,true));
+     await accept(m,epoch,c.latest,saved.snapshot);
+   }
+   await home('已同步所选版本，另一版已归档。');
+ }
+
+ // A separate sheet leaves the itinerary editor's own <dialog> state intact.
+ // All untrusted data, including server errors and device names, is text only.
+ const node=(tag,parent,content,cls)=>{
+   const el=document.createElement(tag);
+   if(cls)el.className='ts-'+cls;
+   if(content!==undefined)el.textContent=content;
+   parent.append(el);return el;
+ };
+ const group=parent=>node('div',parent,undefined,'buttons');
+ const hint=(parent,value)=>node('p',parent,value);
+ const button=(parent,title,fn,cls)=>{
+   const b=node('button',parent,title,cls);b.type='button';
+   b.onclick=()=>run(fn);return b;
+ };
+ function announce(value,bad=false){
+   if(!panel)return;
+   const note=panel.querySelector('[role="status"]');
+   note.textContent=value;note.hidden=!value;note.classList.toggle('ts-error',bad);
+   if(bad)panel.querySelector('.ts-sheet').scrollTop=0;
+ }
+ function layout(label,back){
+   panel.replaceChildren();
+   const sheet=node('div',panel,undefined,'sheet');
+   const heading=node('div',sheet,undefined,'heading');
+   if(back)button(heading,'‹ 返回',()=>home(),'plain');
+   node('strong',heading,label);
+   button(heading,'关闭',close,'plain');
+   node('div',sheet,'','status').setAttribute('role','status');
+   announce('');
+   panel.setAttribute('aria-label',label);
+   panel.focus({preventScroll:true});
+   return node('div',sheet,undefined,'main');
+ }
+ const stop=()=>panel?.isConnected;
+ function close(){
+   if(!panel)return;
+   panel.remove();panel=null;
+   document.documentElement.classList.remove('ts-active');
+   inactive.forEach(el=>el.inert=false);inactive=[];
+   lastFocus?.focus({preventScroll:true});
+ }
+ function open(){
+   if(stop())return;
+   lastFocus=document.activeElement;
+   inactive=[...document.body.children].filter(el=>!el.inert&&el.matches('div,main,header,section,footer,nav,button,aside'));
+   inactive.forEach(el=>el.inert=true);
+   document.documentElement.classList.add('ts-active');
+   panel=node('div',document.body,undefined,'overlay');
+   panel.id='tb-sync';panel.tabIndex=-1;panel.setAttribute('role','dialog');panel.setAttribute('aria-modal','true');
+   panel.onkeydown=e=>{if(e.key==='Escape'){e.preventDefault();if(!busy)close()}};
+   panel.onclick=e=>{if(e.target===panel&&!busy)close()};
+   layout('同行同步',false);
+   // Wait until an existing automatic request settles before reading links.
+   if(busy){announce('正在完成同步…');return}
+   run(async()=>{await refresh();await home()});
+ }
+ async function run(job){
+   if(busy)return;
+   busy=true;panel?.setAttribute('aria-busy','true');
+   try{await job()}
+   catch(e){announce(e.message||'操作未完成，请稍后重试。',true)}
+   finally{busy=false;panel?.removeAttribute('aria-busy');changed()}
+ }
+ const formatTime=value=>new Date(value).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'});
+ async function home(notice=''){
+   const empty=visible().length===0;
+   const main=layout('同行同步',false);
+   const banner=node('div',main,undefined,'hero');
+   node('small',banner,navigator.onLine?location.host:'已离线 · 本机仍可编辑');
+   node('h2',banner,empty?'和旅伴一起出发':'共享中的旅行 · '+visible().length);
+   hint(banner,empty?'共享行程、清单和账本，照片、私聊和密钥留在本机。':'关闭此面板后，前台约每 10 秒同步一次。离线编辑会在联网后重试。');
+   const row=group(banner);
+   if(!sea)button(row,'凭码加入',()=>form(false),'light');
+   if(books().some(t=>!links.has(t.id)))button(row,'发起共享',()=>form(true),'ghost');
+   else if(sea)button(row,'返回旅行库',()=>IslandHost.exit(),'ghost');
+   for(const m of visible()){
+     const card=node('section',main,undefined,'card');
+     const hold=m.revoked?'授权失效':m.conflict?'待处理冲突':!m.auto?'已暂停':unsent(m)?'待上传':'自动同步';
+     const strip=node('div',card,undefined,'strip');
+     node('small',strip,m.owner?'我发起的':'同行旅行');
+     node('span',strip,hold,m.conflict||m.revoked?'attention':'tag');
+     node('h3',card,books().find(t=>t.id===m.id)?.title||m.title);
+     hint(card,m.device+' · 上次同步 '+formatTime(m.time));
+     if(issues.get(m.id))node('p',card,issues.get(m.id),'error');
+     const row=group(card);
+     if(!m.revoked)button(row,m.conflict?'处理冲突':'立即同步',async()=>{
+       announce('正在与旅伴同步…');
+       try{
+         const done=await sync(m,true);
+         if(done)await home(done);
+       }catch(e){await home();throw e}
+     },'primary');
+     button(row,'管理共享',()=>settings(m));
+   }
+   if(sea&&empty)hint(main,'需要加入其他旅行？请返回旅行库，选择「同行同步」。');
+   button(main,'测试连接',async()=>{announce('正在连接…');await health();announce('已连接 TripBook 服务 · 协议 1')},'plain');
+   hint(main,'仅连接此站点。清除网站数据会丢失设备授权，请先备份旅行。');
+   announce(notice);
+ }
+ function form(owner){
+   const main=layout(owner?'发起共享':'凭码加入',true),card=node('div',main,undefined,'card');
+   let choice;
+   if(owner){
+     const trips=books().filter(t=>!links.has(t.id));
+     ensure(trips.length,'没有可共享的旅行。');
+     const label=node('label',card,'选择旅行');
+     choice=node('select',label);
+     for(const t of trips){
+       const option=node('option',choice,t.title+(t.archived?' · 已归档':''));
+       option.value=t.id;if(t.id===active())option.selected=true;
+     }
+   }
+   const input=(title,placeholder,type,length)=>{
+     const field=node('input',node('label',card,title));
+     field.type=type;field.placeholder=placeholder;field.maxLength=length;
+     field.autocomplete='off';field.autocapitalize='none';field.spellcheck=false;
+     return field;
+   };
+   const device=input('设备名称','例如 小林的 iPhone','text',64);
+   device.value='我的 iPhone';
+   const secret=input(owner?'创建密钥':'一次性邀请码',owner?'由服务管理员提供':'22 位字母、数字或符号',owner?'password':'text',256);
+   hint(card,owner?'确认后将这趟旅行的所有方案、清单、称呼及账单发布至当前站点。创建密钥仅本次使用。':'邀请码 15 分钟内有效。加入后可互相编辑，在本机新增一趟旅行，保留已有同名行程。');
+   button(main,owner?'确认并共享':'加入旅行',async()=>{
+     announce(owner?'正在创建共享…':'正在加入旅行…');
+     const m=await connect(choice?.value||'',device.value.trim(),secret.value.trim());
+     secret.value='';
+     if(owner)settings(m,'共享已创建，可生成邀请码。');
+     else await home('已加入「'+m.title+'」，请从旅行库打开。');
+   },'primary');
+ }
+ function confirm(title,text,job,action=title){
+   const main=layout(title,true);
+   hint(main,text);
+   button(main,action,job,'danger');
+   button(main,'取消',()=>home());
+ }
+ function settings(m,notice=''){
+   const main=layout('管理共享',true);
+   node('h2',main,m.title);
+   hint(main,m.device+' · '+(m.owner?'发起人':'同行人'));
+   if(m.owner&&!m.revoked){
+     button(main,'生成邀请码',()=>invite(m),'primary');
+     button(main,'管理设备',()=>devices(m));
+   }
+   if(!m.revoked){
+     if(!m.conflict)button(main,m.auto?'暂停自动同步':'恢复自动同步',async()=>{
+       await writeState({...m,auto:!m.auto},generation);await home();
+     });
+     const action=m.owner?'结束共享':'退出共享';
+     button(main,action,()=>confirm(action,m.owner?
+       '会永久删除服务器上的这趟旅行，同时撤销所有邀请和成员权限。各设备保留本机副本。':
+       '停止同步并撤销本机授权。本机副本保留，未上传修改不会发给旅伴。',async()=>{
+         const reply=await api('leave',m.token,{});
+         ensure(reply.ok===true);await forget(m.id);await home('已'+action+'，本机副本已保留。');
+       },'确认'+action),'danger');
+   }
+   button(main,'仅本机解绑',()=>confirm('仅本机解绑','仅删除本机的同步凭证，保留双方行程与服务器数据。'+
+     (m.owner?'你会失去管理权限，无法撤销已有成员。':'下次加入需要新邀请码。'),async()=>{
+       await forget(m.id);await home('本机已解绑。');
+     },'确认解绑'),'plain');
+   announce(notice);
+ }
+ async function devices(m){
+   const reply=await api('devices',m.token);ensure(Array.isArray(reply?.devices));
+   const main=layout('管理设备',true);
+   node('h2',main,m.title);
+   for(const d of reply.devices){
+     const row=node('div',main,undefined,'strip');node('strong',row,d.device);
+     if(d.owner)node('small',row,'发起人');
+     else button(row,'移除',()=>confirm('移除设备','将停止「'+d.device+'」的后续同步，并撤销待使用的邀请码。已下载的行程会保留。',async()=>{
+       const reply=await api('revoke',m.token,{id:d.id});ensure(reply.ok===true);
+       await devices(m);announce('已移除设备。');
+     },'确认移除'),'danger');
+   }
+ }
+ async function invite(m){
+   const result=await api('invite',m.token,{});
+   ensure(/^[\w-]{22}$/.test(result?.invite));
+   const main=layout('邀请旅伴',true);
+   node('h2',main,m.title);
+   const ticket=node('div',main,undefined,'ticket');
+   node('small',ticket,'一次性邀请码');
+   node('code',ticket,result.invite);
+   hint(ticket,'15 分钟内有效，使用或重新生成后失效。');
+   const copy=async value=>{
+     try{await navigator.clipboard.writeText(value);announce('已复制，请私下发给旅伴。')}
+     catch{throw Error('浏览器不允许复制，请长按文字手动复制。')}
+   };
+   const row=group(main);
+   button(row,'复制邀请码',()=>copy(result.invite),'primary');
+   button(row,'复制地址',()=>copy(location.origin));
+   hint(main,'旅伴在安卓端填写下方地址，或用 Safari 打开后先添加到主屏幕，再从桌面打开并选择「凭码加入」。');
+   node('code',main,location.origin);
+ }
+ function conflictView(m,c){
+   const main=layout('比较修改',true);
+   node('h2',main,m.title);node('p',main,c.summary,'diff');
+   hint(main,'请选择保留哪一整趟旅行，另一版会自动存入旅行库的「已归档」。选本机将覆盖服务器上的版本。');
+   if(sea){
+     hint(main,'请回到旅行库的「同行同步」处理，才能为南澳两套方案保留副本。');
+     button(main,'返回旅行库',()=>IslandHost.exit(),'primary');
+   }else{
+     button(main,'采用同行版本',()=>resolveConflict(m,c,false),'primary');
+     button(main,'采用本机版本',()=>resolveConflict(m,c,true));
+   }
+   button(main,'稍后处理',()=>home(),'plain');
+ }
+ async function poll(){
+   if(panel||busy||document.hidden||!navigator.onLine||!engine.safe())return;
+   busy=true;
+   try{
+     await refresh();
+     for(const m of visible()){
+       if(panel||document.hidden)break;
+       if(!m.auto||m.conflict||m.revoked||!engine.safe(m.id)||!books().some(t=>t.id===m.id))continue;
+       try{await sync(m,false)}catch{/* next foreground poll retries transient errors */}
+     }
+   }catch{/* the manual panel reports local storage failures */}
+   finally{
+     busy=false;changed();
+     if(panel)await home();
+   }
+ }
+ window.TripSync=Object.freeze({open,status,forget,reset:()=>forget()});
+ refresh().then(changed,()=>{});
+ window.addEventListener('online',()=>{changed();poll()});
+ window.addEventListener('offline',changed);
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden)poll()});
+ setInterval(poll,10000);
+ setTimeout(poll,1900);
+})();
