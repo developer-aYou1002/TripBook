@@ -126,9 +126,13 @@
    const history=tool(head,'history','历史对话',()=>panel('history'));
    const fresh=tool(head,'plus','新对话',()=>select(null));
    const settings=tool(head,'settings','AI 设置',()=>AI.settings());
-   const info=button(dialog,'',()=>panel('privacy'),'context');
+   const context=el(dialog,'div','context');
+   const info=button(context,'',()=>panel('privacy'),'info');
    el(info,'span','label',label);
    const source=el(info,'span','source');
+   const maps=button(context,'',()=>settings.click(),'maps');
+   const badge=el(maps,'span','badge');
+   const quota=el(dialog,'div','quota');quota.hidden=true;quota.setAttribute('role','status');
    const warning=el(dialog,'div','warning');warning.hidden=true;warning.setAttribute('role','alert');
    const feed=el(dialog,'div','feed');feed.setAttribute('role','log');feed.setAttribute('aria-label','对话内容');
    const footer=el(dialog,'div','footer'),composer=el(footer,'div','composer');
@@ -161,11 +165,16 @@
      const busy=!!task||!!pending||applying||switching;
      AI.paintModes(actions,busy||diskError);
      history.disabled=fresh.disabled=settings.disabled=busy;
-     info.disabled=caption.disabled=busy;
+     info.disabled=maps.disabled=caption.disabled=busy;
      const policy=AI.source(),self=policy==='personal'&&!AI.hasKey();
      const status={unknown:'待核对',shared:'管理员授权',waiting:'等待管理员配置',personal:self?'待配置':'个人密钥'};
      source.textContent=(AI.unverified()?'个人密钥待核对':status[policy])+' · '+
-       (AI.webSearch()?(AI.tools()?'联网 + 高德':'联网搜索'):AI.tools()?'高德已开':'DeepSeek');
+       (AI.webSearch()?'联网搜索':'DeepSeek');
+     badge.textContent=(AI.tools()?'✓ ':'')+'高德'+AI.mapStatus();
+     maps.classList.toggle('tc-live',AI.tools());
+     maps.setAttribute('aria-label','高德联查'+AI.mapStatus()+'，打开设置');
+     quota.textContent=AI.quotaNotice();
+     quota.hidden=!quota.textContent;
      const key=feed.querySelector('.tc-key');
      if(key)key.hidden=!self;
      caption.textContent=(AI.model().includes('pro')?'V4 Pro':'Flash')+'  ·  '+(reserve.value==='0'?'数据说明与返程保护':'预留 '+reserve.value+' 分钟')+'  ›';

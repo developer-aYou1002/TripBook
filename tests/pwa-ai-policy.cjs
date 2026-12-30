@@ -7,7 +7,7 @@ const {once}=require('node:events'),assert=require('node:assert/strict'),path=re
  const ticket=randomBytes(10).toString('hex').toUpperCase();
  const proc=spawn(process.execPath,['pwa/serve.mjs'],{env:{...process.env,PORT:0,TRIPBOOK_TEST_INVITE:ticket,TRIPBOOK_ADMIN:randomBytes(32).toString('hex')}});
  const errors=[],issued=[],users=[];
- let browser,configured=true,version=1,issue=0,afterRead;
+ let browser,configured=true,version=1,issue=0,afterRead,report;
  try{
    const [line]=await Promise.race([once(proc.stdout,'data'),once(proc,'exit').then(()=>{throw Error('Preview failed')})]);
    const url=line.toString().match(/http:\/\/127\.0\.0\.1:\d+\//)[0];
@@ -44,7 +44,7 @@ const {once}=require('node:events'),assert=require('node:assert/strict'),path=re
        const fail=status=>route.fulfill({status,json:{error:'untrusted_private_value'}});
        if(issue)return fail(issue);
        if(action==='policy'){
-         const data={mode:me.mode,ready:configured&&me.mode==='shared',revision:String(version)};
+         const data={mode:me.mode,ready:configured&&me.mode==='shared',revision:String(version),...report};
          const hold=afterRead;afterRead=undefined;
          if(hold)await hold();
          return route.fulfill({json:data});
@@ -128,6 +128,16 @@ const {once}=require('node:events'),assert=require('node:assert/strict'),path=re
    await b.evaluate(()=>window.dispatchEvent(new Event('online')));await wait(b,'管理员提供');
    release();await b.waitForTimeout(180);
    assert.equal(await sheet(b).locator('.ts-ai-state').innerText(),'管理员提供','old response cannot roll back access');
+   // A new server can return a personal report without a directory lookup.
+   report={mapMode:'personal',mapReady:false,limits:{deepseek:20,amap:100,threshold:80},
+     usage:{day:'2026-12-30',month:'2026-12',todayDeepseek:17,todayAmap:0,deepseek:31,amap:0,weather:0,places:0,lbs:0,tokens:792},
+     warnings:['DeepSeek 今日接近上限 · 17/20']};
+   await press(b,'刷新');await wait(b,'我的用量');
+   assert.match(await sheet(b).innerText(),/17 \/ 20/);
+   assert.equal(await sheet(b).locator('.ts-ai-members').count(),0);
+   await sheet(b).locator('.ts-api-more summary').click();
+   await b.evaluate(()=>window.triggerPolicyTimer());await fits(b);
+   assert.ok(await sheet(b).locator('.ts-api-more[open]').isVisible());
    await press(b,'关闭');await go(b,'home');
    const n=issued.length;
    await b.evaluate(()=>window.triggerPolicyTimer());

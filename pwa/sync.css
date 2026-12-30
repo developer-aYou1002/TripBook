@@ -311,3 +311,22 @@ html.ts-active,html.ts-active body{overflow:hidden}
 #tb-sync .ts-ai-members small{display:block;font-size:12px;margin-top:3px}
 #tb-sync .ts-ai .ts-strip button{font-size:14px;gap:5px;min-width:62px;min-height:44px}
 #tb-sync .ts-ai .ts-icon{width:17px;height:17px}
+
+/* Shared service meters. The editor uses native controls, outside the live list. */
+#tb-sync .ts-api-report{display:grid;min-width:0;grid-template-columns:minmax(0,1fr);gap:9px}
+#tb-sync .ts-api-totals,#tb-sync .ts-api-controls{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+#tb-sync .ts-api-tile{display:flex;flex-direction:column;gap:6px;background:#eaf2ff;border:1px solid #d3e4fd;border-radius:18px;padding:13px}
+#tb-sync .ts-api-tile small{color:#385375;font-size:12px}
+#tb-sync .ts-api-tile strong{color:#124da9;font-size:18px;font-weight:720;line-height:1.3;font-variant-numeric:tabular-nums}
+#tb-sync .ts-api-tile progress{appearance:none;display:block;border:0;border-radius:10px;width:100%;height:5px;overflow:hidden;background:#cbdef9;accent-color:#2067d7;margin:2px 0 auto}
+#tb-sync .ts-api-tile progress::-webkit-progress-bar{background:#cbdef9}
+#tb-sync .ts-api-tile progress::-webkit-progress-value{background:#2067d7;border-radius:10px}
+#tb-sync .ts-api-tile.ts-hot progress::-webkit-progress-value{background:#da762d}
+#tb-sync .ts-api-alert{background:#fff0df;border-radius:13px;padding:8px 12px}
+#tb-sync .ts-api-alert p,#tb-sync .ts-api-notice{color:#8b3d14;font-size:12px}
+#tb-sync .ts-api-more{padding:0 13px;border-radius:14px;background:white;border:1px solid #e1e8f0}
+#tb-sync .ts-api-more summary{cursor:pointer;font-size:14px;font-weight:650;color:#165ac1;padding:11px 0}
+#tb-sync .ts-api-more .ts-strip{padding:5px 0;font-size:13px}
+#tb-sync .ts-api-more p{padding:7px 0 13px}
+#tb-sync .ts-api-controls label{margin:0;min-width:0;font-size:13px;font-weight:600}
+#tb-sync .ts-api-controls select,#tb-sync .ts-api-controls input{min-width:0;height:49px;margin-top:5px;padding:9px 5px}

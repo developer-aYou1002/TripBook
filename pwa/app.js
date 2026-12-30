@@ -188,7 +188,7 @@
    '<div class="web-steps"><p>用 Safari 打开本页，点「分享」。</p><p>选「添加到主屏幕」，如有「作为网页 App 打开」请开启，再点「添加」。</p><p>从主屏幕图标重新打开，点「扫一扫」扫描朋友的二维码，或粘贴邀请链接。</p></div>'+
    message('Safari 和桌面图标的本机资料可能分开保存。建议先添加到主屏幕，再加入旅行或开始记账。')+
    hint('首次保持联网，等「我的」显示可离线使用。回到前台会继续同步。'));
- actions.about=()=>modal('旅行手记 · 3.11.1',hint('行程与账本按账号保存在此设备。新建旅行默认联网后自动同步，也可选择仅本机。修改记录和账目回收站随旅行同步，照片、AI 聊天和个人密钥保留在设备上。管理员提供的密钥仅保存在服务器。')+
+ actions.about=()=>modal('旅行手记 · 3.12.0',hint('行程与账本按账号保存在此设备。新建旅行默认联网后自动同步，也可选择仅本机。修改记录和账目回收站随旅行同步，照片、AI 聊天和个人密钥保留在设备上。管理员提供的密钥仅保存在服务器。')+
    message('清除网站数据会移除本机记录和设备授权。换机前请在「备份与恢复」导出旅行库并核对云端备份。')+
    hint('封面摄影 · 三囱崖灯塔 Dust Chan 塵寞賢，汕头小公园 Sgnpkd，青澳湾 燕难飞。来自 Wikimedia Commons，按 CC BY-SA 4.0 或 3.0 许可裁切。详见南澳攻略。'));
  for(const key of ['profile','codes','aipolicy','security','backups','sessions','migration','switch','logout']){
@@ -236,7 +236,7 @@
      rows('同步与备份',option('webAccount','cloud','账号与云端','<small id="web-overview-state">'+text(shortStatus())+'</small>')+
        option('webSync','companions','同行同步')+option('webStorage','folder','备份与恢复'))+
      rows('AI 旅行助手',option('webAiSetup','spark','DeepSeek 设置','<small>密钥与模型</small>')+
-       option('webaipolicy','companions','AI 使用方式','<small id="web-ai-state">正在核对</small>'))+
+       option('webaipolicy','companions',p.isAdmin?'API 授权管理':'API 用量与授权','<small id="web-ai-state">正在核对</small>'))+
      rows('账号管理',
        option('websecurity','lock','账号安全')+option('websessions','phone','登录设备')+
        (p.isAdmin?option('webcodes','ticket','注册邀请码'):''));
@@ -251,7 +251,7 @@
  actions.webStorage=()=>modal('备份与恢复',storageOptions()+backupTip());
  actions.webSettings=()=>modal('设置',rows('应用',
    option('install','add','添加到主屏幕',installed?'<small>已安装</small>':'')+
-   option('example','trips','体验示例攻略')+option('about','info','关于旅行手记','<small>3.11.1</small>'))+
+   option('example','trips','体验示例攻略')+option('about','info','关于旅行手记','<small>3.12.0</small>'))+
    hint('离线编辑需要有效登录。首次使用时，请联网打开旅行。'));
  filesPage=()=>sectionTop(sync?'我的':'资料与备份','home',scan()+ib('webSettings','settings','设置','web-scan'))+
    (sync?identityCard():storageOptions()+backupTip())+

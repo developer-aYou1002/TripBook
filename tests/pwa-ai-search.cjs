@@ -93,7 +93,10 @@ const {webkit,chromium,devices}=require(process.env.PLAYWRIGHT_MODULE||'playwrig
    assert.equal(await toggle.getAttribute('aria-checked'),'false');
    await settings.locator('[data-model="deepseek-v4-pro"]').click();
    await toggle.click();await p.waitForFunction(()=>TripAI.webSearch());
-   await settings.locator('[aria-checked=true]').waitFor();await capture('settings');
+   await settings.locator('[data-opt=web][aria-checked=true]').waitFor();
+   assert.equal(await maps.getAttribute('aria-checked'),'true','preference defaults on even with no map credential');
+   assert.equal(await p.evaluate(()=>TripAI.tools()),false);
+   await capture('settings');
    await settings.locator('[data-opt=probe]').click();await settings.getByText('已连接 · V4 Pro',{exact:true}).waitFor();
    assert.equal(probe,1);assert.equal(lookups.length,0);
    await close();await p.reload();await p.waitForFunction(()=>window.TripAI?.webSearch());

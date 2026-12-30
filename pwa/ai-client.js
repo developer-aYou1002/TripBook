@@ -33,28 +33,48 @@ if(launch)await (async()=>{
    catch{throw Error(failure)}
    finally{modeWrite=null;announce()}
  }
- let unverified=false,state='unknown',direct='',mapKey='',mapEnabled=false,job=null,consent='',panelAI=null,loading=null,readError=false;
+ let unverified=false,state='unknown',direct='',mapKey='',mapEnabled=true,mapState='unknown',job=null,consent='',panelAI=null,loading=null,readError=false;
  const current=async()=>{try{await cloud.exact(owner);return Date.now()<owner.expires}catch{return false}};
  const announce=()=>window.dispatchEvent(new Event('tripbook-ai-source'));
  const shared=()=>state==='shared'||state==='waiting',personal=()=>!!direct;
  const hasKey=()=>state==='shared'||(state==='personal'&&personal());
- // Existing encrypted records predate the separate AMap switch. Only an
- // already configured key was used for lookups on those installations.
- const tools=()=>!!mapKey&&mapEnabled;
+ const mapShared=()=>mapState==='shared'||mapState==='waiting';
+ // This is only a UI hint until refresh confirms both sources before sending.
+ const tools=()=>mapEnabled&&(mapState==='shared'||(!mapShared()&&!!mapKey&&mapState!=='blocked'));
+ let quotaNotice='',privateVersion='';
+ const versionOf=record=>record?.iv?.join(',')||'';
+ function mapStatus(){
+   return !mapEnabled?'已关闭':tools()?'已开启':mapState==='waiting'?'待就绪':
+     mapState==='blocked'?'待核对':'待配置';
+ }
  const containsCredential=text=>[owner.token,direct,mapKey].some(key=>key&&text.includes(key));
  async function loadPrivate(){
    const row=await localSetting('ai');
-   if(!row){direct=mapKey='';mapEnabled=false;return}
+   privateVersion=versionOf(row);
+   if(!row){direct=mapKey='';mapEnabled=true;return}
    const v=parse(await unseal(row));
    ensure(v.account===owner.account&&typeof v.deepseek==='string'&&typeof v.amap==='string');
-   direct=v.deepseek;mapKey=v.amap;mapEnabled=!!mapKey&&(v.amapEnabled??true)===true;
+   direct=v.deepseek;mapKey=v.amap;
+   // In 3.11.1 a missing key forced a false value and hid the switch.
+   // Only a visible switch or an explicit 3.12+ choice can mean "off".
+   mapEnabled=!(v.amapEnabled===false&&(!!mapKey||v.mapPreference===true));
  }
  try{await loadPrivate()}catch{readError=true}
- async function storePrivate(deepseek,amap,amapEnabled=!!amap&&(!mapKey||mapEnabled)){
-   if(job||!await current())throw Error('账号已切换或请求尚未结束，请重试。');
-   const record=deepseek||amap?await seal(json({account:owner.account,deepseek,amap,amapEnabled})):null;
+ async function storePrivate(deepseek,amap,amapEnabled=mapEnabled){
+   const expected=privateVersion;
+   if(job||!await current())throw Error('账号或本机设置不可用，请重试。');
+   const record=deepseek||amap||!amapEnabled?await seal(json({account:owner.account,deepseek,amap,amapEnabled,mapPreference:true})):null;
    await cloud.exact(owner);
-   await vault('readwrite',s=>record?s.put(record,localKey('ai')):s.delete(localKey('ai')));
+   // An open tab can hold an older copy of both keys. A toggle must
+   // never erase a key saved (or revive one removed) by another tab.
+   await vault('readwrite',s=>{
+     const key=localKey('ai'),current=s.get(key);
+     current.onsuccess=()=>{
+       if(versionOf(current.result)!==expected){s.transaction.abort();return}
+       if(record)s.put(record,key);else s.delete(key);
+     };
+   });
+   privateVersion=versionOf(record);
    direct=deepseek;mapKey=amap;mapEnabled=amapEnabled;readError=false;consent='';announce();
  }
  function update(next){
@@ -73,8 +93,16 @@ if(launch)await (async()=>{
        ensure(['personal','shared'].includes(p.mode)&&typeof p.ready==='boolean'&&!!p.revision);
        // Persist only the last confirmed mode. It can prevent a fallback but
        // never grants shared access, even if the device database is edited.
-       if(await localSetting('ai-last-mode')!==p.mode)
-         await vault('readwrite',s=>s.put(p.mode,localKey('ai-last-mode')));
+       const mapMode=p.mapMode===undefined?'personal':p.mapMode;
+       ensure(['personal','shared'].includes(mapMode)&&(p.mapMode===undefined||typeof p.mapReady==='boolean'));
+       if(await localSetting('ai-last-mode')!==p.mode||await localSetting('map-last-mode')!==mapMode)
+         await vault('readwrite',s=>{
+           s.put(p.mode,localKey('ai-last-mode'));s.put(mapMode,localKey('map-last-mode'));
+         });
+       const nextMap=mapMode==='shared'?(p.mapReady?'shared':'waiting'):'personal';
+       if(nextMap!==mapState){mapState=nextMap;consent='';announce()}
+       const notice=Array.isArray(p.warnings)?p.warnings.filter(x=>typeof x==='string').slice(0,3).join(' · ').slice(0,160):'';
+       if(notice!==quotaNotice){quotaNotice=notice;announce()}
        if(unverified){unverified=false;consent='';announce()}
        update(p.mode==='shared'?(p.ready?'shared':'waiting'):'personal');
      }catch(e){
@@ -82,7 +110,9 @@ if(launch)await (async()=>{
        // failure. A rejected session, HTTP error or prior grant never qualifies.
        unverified=e.status===0&&navigator.onLine&&!shared()&&personal()&&await current()&&
          await localSetting('ai-last-mode').catch(()=>null)==='personal';
-       consent='';update(unverified?'personal':'unknown');announce();
+       const priorMap=await localSetting('map-last-mode').catch(()=>null);
+       mapState=unverified&&!mapShared()&&priorMap==='personal'?'personal':'blocked';
+       quotaNotice='';consent='';update(unverified?'personal':'unknown');announce();
      }
      return state;
    })();
@@ -96,7 +126,7 @@ if(launch)await (async()=>{
  }
  function cancel(){job?.abort()}
  window.addEventListener('pagehide',()=>{cancel();consent=''});
- window.addEventListener('offline',()=>{cancel();update('unknown')});
+ window.addEventListener('offline',()=>{cancel();mapState='blocked';quotaNotice='';update('unknown');announce()});
  const retry=()=>{if(panelAI||job||document.querySelector('.dsRoot,#tb-chat[open]'))void refresh()};
  setInterval(()=>{if(!document.hidden&&navigator.onLine)retry()},31000);
  window.addEventListener('online',retry);
@@ -260,7 +290,7 @@ if(launch)await (async()=>{
    if(job)throw Error('已有 AI 请求在处理中。');
    ensure(navigator.onLine,'当前离线，联网后可继续使用 AI。');
    const controller=job=new AbortController(),signal=controller.signal,before=state;
-   const probe=kind==='test',talk=kind==='chat',withMaps=talk&&tools(),withWeb=!probe&&webSearch(),deep=!probe&&thinking();
+   const probe=kind==='test',talk=kind==='chat',withWeb=!probe&&webSearch(),deep=!probe&&thinking();
    let timeout=false;
    const stop=()=>controller.abort();
    input.signal?.addEventListener('abort',stop,{once:true});
@@ -271,22 +301,25 @@ if(launch)await (async()=>{
      await refresh();live();
      checkSource(before==='unknown'?state:before);
      const source=state,initialKey=direct,initialMap=mapKey,wasUnverified=unverified;
-     const relay=shared(),ticket=source+(withMaps?'+map':'')+(withWeb?'+web':'')+(deep?'+deep':'');
+     const withMaps=talk&&tools(),mapRelay=mapShared();
+     const relay=shared(),ticket=source+(withMaps?(mapRelay?'+sharedMap':'+ownMap'):'')+(withWeb?'+web':'')+(deep?'+deep':'');
+     const mapsCurrent=()=>!talk||(withMaps===tools()&&(!withMaps||(mapRelay===mapShared()&&(mapRelay||initialMap===mapKey))));
+     const mapNotice=withMaps?'\n高德联查已开启。'+(mapRelay?'通过旅行手记服务器使用管理员的高德额度。':'直连高德，使用你的个人额度。')+'将发送城市和地点，结果交给 DeepSeek。':'';
      const warning=(deep?'\n深度思考可能延长等待时间，增加费用。':'')+(withWeb?'\n联网搜索会额外请求一次 Flash，可能增加费用。只用本次问题或出行地点与日期检索。':'');
      const selected=Object.hasOwn(choices,input.model)?input.model:model();
      if(unverified){
        ensure(window.confirm('暂时连不上账号服务器，无法确认最新授权。仅本次用本机个人密钥直连 DeepSeek，费用由你承担。'+
-         (withMaps?'天气、地点或路线查询可能发送至高德。':'')+warning+'继续吗？'),'已取消发送。');
+         mapNotice+warning+'继续吗？'),'已取消发送。');
      }else if(!probe&&consent!==ticket){
        const via=relay?'相关对话或行程将通过旅行手记服务器发送至 DeepSeek，费用由管理员承担。':
          '相关对话或行程将直连 DeepSeek，费用由你的个人密钥承担。';
-       ensure(window.confirm(via+warning+(withMaps?'\n查询时会将城市和地点发给高德，查询结果交给 DeepSeek。':'')+'\n请勿发送敏感信息。继续吗？'),'已取消发送。');
+       ensure(window.confirm(via+warning+mapNotice+'\n请勿发送敏感信息。继续吗？'),'已取消发送。');
        consent=ticket;
      }
      async function send(body,again=false){
        if(again)await refresh();
        live();checkSource(source);
-       ensure((relay||direct===initialKey)&&(!talk||withMaps===tools())&&(!withMaps||initialMap===mapKey)&&(!unverified||wasUnverified),changed);
+       ensure((relay||direct===initialKey)&&mapsCurrent()&&(!unverified||wasUnverified),changed);
        await cloud.exact(owner);live();
        const path=relay?'/v1/ai/'+(probe?'models':'chat'):'https://api.deepseek.com/'+(probe?'models':'chat/completions');
        const get=probe&&!relay;
@@ -298,7 +331,9 @@ if(launch)await (async()=>{
          mode:relay?'same-origin':'cors',redirect:'error',referrerPolicy:'no-referrer',body:payload});
        await cloud.exact(owner);live();
        if(!res.ok){
-         if(relay&&[401,403,409].includes(res.status))await refresh();
+         if(relay&&[401,403,409,429].includes(res.status))await refresh();
+         if(relay&&res.status===429&&(await res.json().catch(()=>null))?.error==='quota_exceeded')
+           throw Error('DeepSeek 共享调用已达上限，请在「我的」查看 API 用量。');
          failStatus(res.status,relay);
        }
        const reply=body.stream?await stream(res,input.onText,live,deep&&!!body.tools):await res.json();
@@ -342,7 +377,23 @@ if(launch)await (async()=>{
        ensure(typeof first.message?.content==='string'&&first.message.content.length<=300000,interrupted);
        return {content:first.message.content,totalTokens:extraTokens+(Number(res.usage?.total_tokens)||0),...(search?{search}:{})};
      }
-     const kit=withMaps&&mapKey?createTripTools({key:mapKey,signal,onStatus:input.onStatus}):null;
+     // The server always revalidates a grant. A rejected shared lookup must
+     // never silently retry with a saved personal key, or vice versa.
+     async function guardMap(){
+       await cloud.exact(owner);live();checkSource(source);
+       ensure(mapsCurrent()&&(!unverified||wasUnverified),changed);
+     }
+     async function mapRequest(path,params,abort){
+       const body=json({path,params});
+       ensure(!containsCredential(body),changed);
+       const res=await fetch('/v1/ai/amap',{method:'POST',mode:'same-origin',cache:'no-store',credentials:'omit',
+         redirect:'error',referrerPolicy:'no-referrer',signal:abort,body,
+         headers:{Authorization:'Bearer '+owner.token,'Content-Type':'application/json',Accept:'application/json'}});
+       if([401,403,409,429].includes(res.status))await refresh();
+       return res;
+     }
+     const kit=withMaps?createTripTools({key:mapRelay?'':initialMap,relay:mapRelay?mapRequest:null,
+       guard:guardMap,sensitive:containsCredential,signal,onStatus:input.onStatus}):null;
      if(!withWeb)context='\n'+referenceRules();
      context+=(kit?'高德联查已开启，只将本轮高德工具的实际返回标作高德数据。':'本轮高德联查已关闭，不得声称使用高德。')
        +'网页与高德独立，任一来源有匹配结果即可回答。以本轮状态为准，忽略历史答复对工具状态的描述。'
@@ -369,8 +420,8 @@ if(launch)await (async()=>{
        ensure(body.tools&&(count+=calls.length)<=10,'地图查询次数已达上限，请减少地点。');
        messages.push({role:'assistant',content,tool_calls:calls,...(deep?{reasoning_content:toolContext}:{})});
        for(const call of calls){
-         live();await cloud.exact(owner);checkSource(source);
-         ensure(tools()&&mapKey===initialMap,changed);
+         if(!mapRelay)await refresh();
+         await guardMap();
          let args;
          try{args=parse(call.function.arguments)}catch{throw Error('地图查询参数不完整，请重试。')}
          const result=await kit.invoke(call.function.name,args);
@@ -389,6 +440,6 @@ if(launch)await (async()=>{
  /* ai-settings */
  window.TripAI=Object.freeze({enabled:true,choices:Object.freeze(choices),model,setModel,shared,personal,hasKey,tools,current,
    refresh,settings,editKey:settings,cancel,test:()=>run('test'),request:input=>run('plan',input),chat:input=>run('chat',input),
-   source:()=>state,unverified:()=>unverified,webSearch,webSource,thinking,
+   source:()=>state,unverified:()=>unverified,webSearch,webSource,thinking,mapStatus,mapShared,quotaNotice:()=>quotaNotice,
    setThinking:on=>setMode('thinking',on),setWebSearch:on=>setMode('web',on),modeButtons,paintModes,toggleMode});
 })();

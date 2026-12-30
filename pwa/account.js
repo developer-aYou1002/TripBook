@@ -616,18 +616,18 @@ function accountClient(){
  // Do not cache credentials, permissions or the roster in the travel store.
  let aiRead=0;
  function aiAccess(notice='',error=false){
-   const main=layout('AI 使用方式',false);
+   const main=layout(activeLogin?.isAdmin?'API 授权管理':'API 用量与授权',false);
    main.classList.add('ts-ai');
    const card=node('section',main,undefined,'card');
    const strip=node('div',card,undefined,'strip'),lead=node('div',strip);
-   node('small',lead,'DeepSeek · 我的账号');
+   node('small',lead,'DeepSeek · 我的账号','ai-title');
    node('h2',lead,'正在核对…','ai-state').setAttribute('aria-live','polite');
    button(strip,'刷新',()=>{void refreshAI()}).prepend(glyph('sync'));
    node('p',card,undefined,'ai-info');
    node('div',main,undefined,'ai-list');
    explain(main,'更换后，其他设备何时生效？',
      '同一账号的设备联网后获取新设置。旧版请先升级。管理员的密钥仅保存在 Windows 服务端。',
-     '在「我的 → DeepSeek 设置」管理本机密钥。AI 助手每次发送前会核对使用方式。');
+     '在「我的 → DeepSeek 设置」管理个人密钥和高德联查。每次发送前会核对授权，个人直连不计入管理员额度。');
    void refreshAI();
    if(notice)announce(notice,error);
  }
@@ -676,17 +676,137 @@ function accountClient(){
    }
    append(Math.max(20,Number(list.dataset.shown)||0));
  }
+ // Windows 3.12+ reports counts for server-routed calls, never queries or keys.
+ const apiProviders=[
+   {id:'deepseek',mode:'mode',configured:'configured',name:'DeepSeek',counter:'todayDeepseek'},
+   {id:'amap',mode:'mapMode',configured:'mapConfigured',name:'高德',counter:'todayAmap'}
+ ];
+ const sourceName=mode=>mode==='shared'?'管理员提供':'自行配置';
+ function summaryOf(person){
+   return apiProviders.map(p=>p.name+' '+(person[p.mode]==='shared'?'共享':'自配')).join('　');
+ }
+ function apiUsage(parent,report,global=false){
+   const {usage:u,limits:l,warnings:w}=report;
+   if(!u||!l)return;
+   const n=x=>Number.isSafeInteger(x)&&x>=0?x.toLocaleString('zh-CN'):'—';
+   const pair=(x,y)=>n(x)+(y>0?' / '+n(y):'');
+   const block=node('div',parent,undefined,'api-report');
+   const totals=node('div',block,undefined,'api-totals');
+   for(const p of apiProviders){
+     const card=node('div',totals,undefined,'api-tile');
+     const current=u[p.counter],cap=l[p.id];
+     node('small',card,p.name+' · 今日');
+     node('strong',card,pair(current,cap));
+     if(cap){
+       const indicator=node('progress',card);
+       indicator.max=cap;indicator.value=current;
+       indicator.setAttribute('aria-label',p.name+' 今日用量');
+       if(current*100>=l.threshold*cap)card.classList.add('ts-hot');
+     }
+     node('small',card,'本月 '+pair(u[p.id],p.id==='deepseek'?l.monthlyDeepseek:0)+' 次');
+   }
+   if(Array.isArray(w)&&w.length){
+     const box=node('div',block,undefined,'api-alert');
+     for(const text of w.slice(0,6))if(typeof text==='string')hint(box,text.slice(0,100));
+   }
+   const more=node('details',block,undefined,'api-more');
+   node('summary',more,'本月用量明细');
+   for(const [key,label] of [['tokens','DeepSeek 已上报 Token'],['weather','天气查询'],['places','地点搜索'],['lbs','路线和基础服务']]){
+     const row=node('div',more,undefined,'strip');
+     node('small',row,label);node('strong',row,pair(u[key],l[key]));
+   }
+   hint(more,(u.month||'当月')+' · 按北京时间统计，仅含经服务器发出的共享请求。数字后的分母为上限。'+
+     (global?'预警阈值 '+n(l.threshold)+'%，可在 Windows 管理页调整。':'个人日限与全站限额同时生效。'));
+ }
+ function editAccess(user,data,item,draft){
+   ++aiRead;
+   const back=()=>aiAccess(),main=layout('调整授权',back);
+   const card=node('section',main,undefined,'card');
+   node('h3',card,item.nickname||item.username);
+   node('small',card,(item.username&&item.nickname&&item.username!==item.nickname?item.username+' · ':'')+'ID '+item.profileId);
+   const values=[];
+   for(const p of apiProviders){
+     const row=node('div',card,undefined,'api-controls');
+     const select=node('select',node('label',row,p.name+' 来源'));
+     for(const mode of ['personal','shared']){
+       const option=node('option',select,sourceName(mode));option.value=mode;
+       option.disabled=mode==='shared'&&!data[p.configured]&&item[p.mode]!==mode;
+     }
+     select.value=draft?.[p.mode]||item[p.mode];
+     const input=field(row,p.name+' 日限','text','0',7);
+     input.inputMode='numeric';input.value=draft?.limits[p.id]??item.limits[p.id];
+     values.push({p,input,select});
+   }
+   hint(card,'日限只计算共享请求，填 0 不设个人上限。全站额度仍然生效。');
+   if(!data.configured||!data.mapConfigured)hint(card,'未配置的服务需先在 Windows 管理页设置密钥。');
+   const save=()=>{
+     const changes=[],next={limits:{}};
+     for(const {p,input,select} of values){
+       const raw=input.value.trim();
+       if(!/^\d{1,7}$/.test(raw)||Number(raw)>1000000){
+         input.focus();return announce(p.name+' 日限请填写 0 至 100 万的整数。',true);
+       }
+       const limit=next.limits[p.id]=Number(raw);
+       next[p.mode]=select.value;
+       if(select.value!==item[p.mode])changes.push(p.name+' 改为'+sourceName(select.value));
+       if(limit!==item.limits[p.id])changes.push(p.name+' '+(limit?'每日上限 '+limit+' 次':'取消个人日限'));
+     }
+     if(!changes.length)return announce('尚未修改设置。');
+     const name=item.username||'ID '+item.profileId;
+     const payload={profileId:item.profileId,revision:data.revision};
+     for(const p of apiProviders)if(next[p.mode]!==item[p.mode])payload[p.mode]=next[p.mode];
+     if(values.some(({p})=>next.limits[p.id]!==item.limits[p.id]))payload.limits=next.limits;
+     prompt('确认更改','账号「'+name+'」的'+changes.join('，')+'。已授权的共享调用使用管理员额度。','确认保存',async()=>{
+       try{
+         const response=await request(user,'ai/assign',payload);
+         const applied=response?.users?.find(u=>u.profileId===item.profileId);
+         ensure(applied&&values.every(({p})=>applied[p.mode]===next[p.mode]&&applied.limits[p.id]===next.limits[p.id]));
+         aiAccess('已更新「'+name+'」的授权和日限。');
+       }catch(e){
+         if(stopping||activeLogin?.tag!==user.tag)return;
+         aiAccess(e.status===409?'授权或额度已变化，请核对后重新设置。':'未能确认保存结果，请刷新核对。',true);
+       }
+     },()=>editAccess(user,data,item,next));
+   };
+   button(card,'保存更改',save,'primary');
+   apiUsage(main,item);
+ }
+ function apiRoster(list,user,data){
+   const heading=node('div',list,undefined,'strip');
+   node('h3',heading,'账号授权');
+   node('small',heading,'共 '+data.users.length+' 人');
+   const group=node('div',list,undefined,'ai-members');
+   function add(item){
+     const row=node('div',group,undefined,'strip');
+     const info=node('div',row),name=item.nickname||item.username||'ID '+item.profileId;
+     node('strong',info,name+(item.profileId===user.profileId?'（我）':''));
+     node('small',info,summaryOf(item));
+     if(item.warnings?.length)node('small',info,'额度提醒 · '+String(item.warnings[0]).slice(0,70),'api-notice');
+     const edit=button(row,'管理',()=>editAccess(user,data,item),'api-manage');
+     edit.setAttribute('aria-label','管理 '+(item.username||name));
+   }
+   const more=button(list,'显示更多账号',()=>append(20));
+   function append(count){
+     const start=group.childElementCount;
+     data.users.slice(start,start+count).forEach(add);
+     list.dataset.shown=group.childElementCount;
+     if(group.childElementCount===data.users.length)more.remove();
+   }
+   append(Math.max(20,Number(list.dataset.shown)||0));
+ }
  async function refreshAI(){
    const badge=document.getElementById('web-ai-state'),main=panel?.querySelector('.ts-ai');
    const user=activeLogin;
    if(!user||stopping||document.hidden||(!badge&&!main))return;
    const ticket=++aiRead,admin=!!main&&user.isAdmin,list=main?.querySelector('.ts-ai-list');
+   const expanded=list?.querySelector('details.ts-api-more')?.open;
    const current=()=>ticket===aiRead&&!stopping&&activeLogin?.tag===user.tag&&(!main||main.isConnected);
    const refresh=main?.querySelector('.ts-strip button');
    if(refresh){announce('');refresh.disabled=true;refresh.setAttribute('aria-busy','true')}
    const apply=(label,detail)=>{
      if(badge)badge.textContent=label==='服务待升级'?'DeepSeek':label;
      if(!main)return;
+     main.querySelector('.ts-ai-title').textContent='DeepSeek · 我的账号';
      main.querySelector('.ts-ai-state').textContent=label;
      main.querySelector('.ts-ai-info').textContent=detail;
      list.replaceChildren();
@@ -704,7 +824,22 @@ function accountClient(){
      if(mine.mode==='personal')apply('自行配置','请在「我的 → DeepSeek 设置」填写个人密钥。');
      else if(admin?data.configured:mine.ready)apply('管理员提供','通过服务器转发 AI 请求，费用由管理员承担。');
      else apply('共享未就绪','已获授权，等待管理员配置服务器密钥。');
-     if(admin)aiUsers(list,user,data);
+     if(mine.mapMode===undefined){
+       if(main)main.querySelector('.ts-ai-info').textContent+=' 升级 Windows 服务至 3.12 后可管理高德与共享额度。';
+       if(admin)aiUsers(list,user,data);
+       return;
+     }
+     const valid=row=>['personal','shared'].includes(row?.mapMode)&&row.usage&&row.limits&&Array.isArray(row.warnings);
+     ensure(valid(mine)&&(!admin||(typeof data.mapConfigured==='boolean'&&data.users.every(valid))));
+     if(badge)badge.textContent=data.warnings?.length?'额度提醒':
+       mine.mode===mine.mapMode?(mine.mode==='shared'?'两项共享':'自行配置'):'分别配置';
+     if(!main)return;
+     main.querySelector('.ts-ai-title').textContent=admin?'全站 · 共享调用':'我的账号 · 共享调用';
+     main.querySelector('.ts-ai-state').textContent=admin?'用量概览':'我的用量';
+     main.querySelector('.ts-ai-info').textContent=(admin?'本人　':'')+summaryOf(mine);
+     apiUsage(list,data,admin);
+     if(expanded)list.querySelector('details.ts-api-more')?.setAttribute('open','');
+     if(admin)apiRoster(list,user,data);
    }catch(e){
      if(!current())return;
      if(!navigator.onLine)apply('离线待核对','联网后自动更新，不影响本机行程和记账。');
