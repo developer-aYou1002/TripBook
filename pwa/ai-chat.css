@@ -65,6 +65,12 @@ html.tc-open,html.tc-open body{overflow:hidden;overscroll-behavior:none}
 #tb-chat .tc-name svg{width:18px;height:18px}
 #tb-chat .tc-assistant{border-top-left-radius:5px;max-width:100%;overflow:hidden}
 #tb-chat .tc-note{color:#385177;background:#e8f1ff;border-radius:14px;font-size:13px;line-height:1.65;padding:11px 13px;margin-top:12px}
+#tb-chat .tc-note.tc-sources{background:white;border:1px solid #e1eaf7;padding:13px 14px 3px}
+#tb-chat .tc-sources strong{color:#425878;font-weight:620}
+#tb-chat .tc-sources a{display:flex;align-items:center;gap:10px;justify-content:space-between;min-height:50px;padding:9px 0;text-decoration:none;color:#145ac7;font-size:14px;font-weight:600;line-height:1.45}
+#tb-chat .tc-sources a+a{border-top:1px solid #e8f0fb}
+#tb-chat .tc-sources a small{display:block;color:#546989;font-size:12px;margin-top:3px;font-weight:450}
+#tb-chat .tc-sources a svg{width:18px;height:18px}
 #tb-chat .tc-heading{font-weight:690;margin:13px 0 4px}
 #tb-chat .tc-heading:first-child{margin-top:0}
 #tb-chat .tc-gap{margin-bottom:10px}

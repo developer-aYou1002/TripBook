@@ -150,7 +150,8 @@
      info.disabled=caption.disabled=busy;
      const policy=AI.source(),self=policy==='personal'&&!AI.hasKey();
      const status={unknown:'待核对',shared:'管理员授权',waiting:'等待管理员配置',personal:self?'待配置':'个人密钥'};
-     source.textContent=(AI.unverified()?'个人密钥待核对':status[policy])+' · '+(AI.tools()?'高德已开':'DeepSeek');
+     source.textContent=(AI.unverified()?'个人密钥待核对':status[policy])+' · '+
+       (AI.webSearch()?(AI.tools()?'联网 + 高德':'联网搜索'):AI.tools()?'高德已开':'DeepSeek');
      const key=feed.querySelector('.tc-key');
      if(key)key.hidden=!self;
      caption.textContent=(AI.model().includes('pro')?'V4 Pro':'Flash')+'  ·  '+(reserve.value==='0'?'数据说明与返程保护':'预留 '+reserve.value+' 分钟')+'  ›';
@@ -178,6 +179,28 @@
      thread.updated=Date.now();thread.lines.push({role,body:clean(body).slice(0,64000)});
      persist();
    }
+   // Plain-text notes preserve compatibility with backups. Only render
+   // explicitly marked, revalidated HTTPS sources as user-activated links.
+   const sourceLabel='联网搜索 · 参考来源';
+   function sources(box,body){
+     const lines=body.split('\n');
+     if(lines[0]!==sourceLabel||lines.length<3||lines.length>11||lines.length%2===0)return;
+     const rows=[];
+     for(let i=1;i<lines.length;i+=2){
+       const item=AI.webSource({title:lines[i],url:lines[i+1]});
+       if(!item)return;
+       rows.push(item);
+     }
+     box.classList.add('tc-sources');box.replaceChildren();
+     el(box,'strong','',sourceLabel);
+     for(const item of rows){
+       const a=el(box,'a');
+       a.href=item.url;a.target='_blank';a.rel='noopener noreferrer nofollow';a.referrerPolicy='no-referrer';
+       const label=el(a,'span','',item.title);
+       el(label,'small','',new URL(item.url).hostname);
+       icon(a,'arrow');
+     }
+   }
    function bubble(role,body){
      if(role==='assistant'){
        const name=el(feed,'div','name');icon(name,'spark');name.append('DeepSeek');
@@ -185,6 +208,7 @@
      const box=el(feed,'div',role);
      if(body&&role==='assistant')answer(box,body);
      else box.textContent=body||'';
+     if(role==='note'&&body?.startsWith(sourceLabel+'\n'))sources(box,body);
      return box;
    }
    function note(body){append('note',body);bubble('note',body);bottom()}
@@ -213,12 +237,13 @@
      const row=el(config,'label','row','返程到站预留');row.append(reserve);
      reserve.onchange=update;
      el(config,'div','hint','仅影响本次打开助手期间的新建议，不会缩短已有预留。');
-     button(config,'模型、密钥与高德联查  ›',()=>settings.click());
+     button(config,'模型、密钥、联网搜索与高德  ›',()=>settings.click());
      el(feed,'div','section','哪些信息会被发送？');
      const b=el(feed,'div','card');
      el(b,'div','',AI.source()==='unknown'?'发送前会核对密钥使用方式。':AI.shared()?'管理员付费，内容由账号服务器转发。':'个人密钥直连，费用由你承担。');
      el(b,'div','hint','发送时，DeepSeek 会接收问题、最近最多 8 轮完整对话'+
        (free?'。自由对话不读取你的旅行。':'，以及此方案的行程标题、时间、交通选项、预算和分类支出汇总。照片、同行人姓名字段和账目备注不发送。'));
+     el(b,'div','hint','联网搜索开启后，Flash 先根据本次问题和目的地、日期判断是否检索网页。该步骤会额外使用额度。来源链接由你点击后才打开。');
      el(b,'div','hint','开启联查时，高德会接收查询条件，结果会返回给 DeepSeek。请勿填写密钥、证件号或私人地址。AI 建议仅供参考，车次与票价请另行核实。');
      el(b,'div','hint','聊天保存在本机，不会发给同行人。整库备份可选包含聊天，文件未加密，请妥善保管。单次攻略导出不含聊天。');
      button(feed,'返回对话',show,'primary');
@@ -344,6 +369,11 @@
      const at=raw.indexOf(MARK);
      const body=(at<0?raw:raw.slice(0,at)).trim()||'请核对以下建议。';
      job.live.replaceChildren();answer(job.live,body);append('assistant',body);
+     if(result.search){
+       const {status,sources}=result.search;
+       note(status==='used'?[sourceLabel,...sources.flatMap(s=>[s.title,s.url])].join('\n'):
+         status==='failed'?'联网搜索未获得可用来源，本次回答未参考网页。':'本次未使用网页搜索。');
+     }
      if(result.facts?.length)note('高德联查\n'+clean(result.facts.join('\n')));
      if(at<0){if(job.follow)bottom();return}
      let proposal;
@@ -394,7 +424,8 @@
        const onText=text=>{
          const i=text.indexOf('@@');onStatus(i<0?text:text.slice(0,i)+'\n正在整理建议…');
        };
-       const result=await AI.chat({messages,model:AI.model(),signal:job.controller.signal,onText,onStatus});
+       const place={city:snapshot.context?.city,start:snapshot.context?.start};
+       const result=await AI.chat({messages,place,model:AI.model(),signal:job.controller.signal,onText,onStatus});
        if(active())finish(job,result);
      }catch(e){
        if(active()){
