@@ -14,7 +14,7 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
-/** One HTTPS exchange. No external URLs from JS, redirects, tools, hidden retries or raw error logs. */
+/** One cancellable user request, including optional search and map rounds. No external URLs from JS, redirects, tools, hidden retries or raw error logs. */
 final class DeepSeekTransport {
     private static final String CHAT="https://api.deepseek.com/chat/completions";
     private static final String MODELS="https://api.deepseek.com/models";
@@ -123,6 +123,49 @@ final class DeepSeekTransport {
         return new Result(true,"已收到规划结果。",answer,tokens);
     }
 
+    // A search never shares the chat SSE sink or the planner's JSON schema.
+    // Queries which could contain private data skip this exchange entirely.
+    interface Recheck {boolean allowed()throws Exception;}
+    Recheck recheck;
+    private DeepSeekSearch research;
+    JSONObject searchReport(){
+        try{return research==null?null:research.report();}
+        catch(JSONException impossible){return null;}
+    }
+    private Result lookup(String key,JSONObject query)throws JSONException{
+        research=new DeepSeekSearch();
+        if(relayed()?key!=null:key==null||key.isEmpty())return Result.fail("AI 使用方式与密钥不匹配，已停止。");
+        if(query==null||query.toString().contains(relayed()?session:key))return null;
+        Result result=exchange(key,DeepSeekSearch.request(query),false,true);
+        if(!result.ok)return Result.fail("联网搜索未完成。"+result.message+" 可关闭联网搜索后重试。");
+        if(stopped)return Result.fail("已停止");
+        try{
+            if(recheck!=null&&!recheck.allowed())return Result.fail("AI 使用方式已变化，请重新发送。");
+        }catch(Exception unavailable){return Result.fail("搜索后无法核对授权，已停止，请检查网络后重试。");}
+        return null;
+    }
+    Result plan(String key,String model,String system,String user,int limit,boolean test,boolean search){
+        if(test||!search)return run(key,model,system,user,limit,test);
+        if(!valid(model,system,user,limit))return Result.fail("规划条件或模型有误。");
+        try{
+            Result error=lookup(key,DeepSeekSearch.planningQuery(user));
+            if(error!=null)return error;
+            JSONObject payload=body(model,system,user,limit);
+            JSONArray messages=research.augment(payload.getJSONArray("messages"));
+            if(!valid(model,"planning",messages.toString(),limit))return Result.fail("加入联网资料后输入过长，请精简条件。");
+            Result reply=exchange(key,payload.put("messages",messages),false,false);
+            return new Result(reply.ok,reply.message,reply.content,(int)Math.min(Integer.MAX_VALUE,(long)reply.tokens+research.tokens));
+        }catch(JSONException|RuntimeException invalid){return Result.fail("联网搜索条件异常，未生成行程。");}
+    }
+    Result assistant(String key,String model,JSONArray messages,Sink out,Tools tools,JSONObject context,String question)throws JSONException{
+        if(question!=null){
+            Result error=lookup(key,DeepSeekSearch.chatQuery(context,question));
+            if(error!=null)return error;
+            messages=research.augment(messages);
+        }
+        return assist(key,model,messages,out,tools);
+    }
+
     interface Sink { void update(String text); }
     interface Tools {
         JSONArray schemas() throws JSONException;
@@ -217,20 +260,24 @@ final class DeepSeekTransport {
     }
 
     Result run(String key,String model,String system,String user,int limit,boolean test){
+        try{return exchange(key,test?null:streamBody==null?body(model,system,user,limit):streamBody,test,false);}
+        catch(JSONException bad){return Result.fail("规划请求格式异常。");}
+    }
+    private Result exchange(String key,JSONObject payload,boolean test,boolean search){
         HttpsURLConnection connection=null;
         try{
             check();
             if(relayed()&&key!=null||!relayed()&&(key==null||key.isEmpty()))return Result.fail("AI 使用方式与密钥不匹配，已停止。");
             if(relayed())key=session;
-            byte[] bytes=test?(relayed()?"{}".getBytes(StandardCharsets.UTF_8):null):(streamBody==null?body(model,system,user,limit):streamBody).toString().getBytes(StandardCharsets.UTF_8);
+            byte[] bytes=test?(relayed()?"{}".getBytes(StandardCharsets.UTF_8):null):payload.toString().getBytes(StandardCharsets.UTF_8);
             connection=(HttpsURLConnection)new URL(relayed()?service+(test?"/v1/ai/models":"/v1/ai/chat"):(test?MODELS:CHAT)).openConnection();
             current=connection;
             connection.setInstanceFollowRedirects(false);
             connection.setUseCaches(false);
             connection.setConnectTimeout(15000);
-            connection.setReadTimeout(test?20000:480000);
+            connection.setReadTimeout(test?20000:search?90000:480000);
             connection.setRequestMethod(test&&!relayed()?"GET":"POST");
-            connection.setRequestProperty("Accept",sink==null?"application/json":"text/event-stream");
+            connection.setRequestProperty("Accept",search||sink==null?"application/json":"text/event-stream");
             connection.setRequestProperty("Accept-Encoding","identity");
             connection.setRequestProperty("Cache-Control","no-store");
             connection.setRequestProperty("Authorization","Bearer "+key);
@@ -245,8 +292,11 @@ final class DeepSeekTransport {
             }
             check();
             int status=connection.getResponseCode();
-            if(status!=200)return failure(status);
-            if(sink!=null)try(InputStream in=connection.getInputStream()){return stream(in,key,sink);}
+            if(status!=200){
+                if(search&&status==400&&relayed())return Result.fail("请核对 Windows 服务版本是否支持联网搜索。");
+                return failure(status);
+            }
+            if(!search&&sink!=null)try(InputStream in=connection.getInputStream()){return stream(in,key,sink);}
             int max=test?256*1024:MAX_BYTES;
             ByteArrayOutputStream buffer=new ByteArrayOutputStream();
             try(InputStream in=connection.getInputStream()){
@@ -259,7 +309,12 @@ final class DeepSeekTransport {
                 }
             }
             check();
-            Result result=parse(new JSONObject(buffer.toString("UTF-8")),test);
+            JSONObject reply=new JSONObject(buffer.toString("UTF-8"));
+            if(search){
+                research.read(reply,key);
+                return new Result(true,"","",research.tokens);
+            }
+            Result result=parse(reply,test);
             if(result.content.contains(key))return Result.fail("返回内容异常，已丢弃。");
             return result;
         }catch(HttpRetryException e){

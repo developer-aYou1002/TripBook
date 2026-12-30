@@ -97,3 +97,7 @@
  .aiCover{padding:17px}.multiDs .dsOpts button{font-size:12px}
 }
 
+
+.dsRoot .ds-web-sources{padding:14px 16px;background:#eef5ff;border-radius:16px;margin:12px 0;color:#183c6b;font-size:14px;line-height:1.5}
+.dsRoot .ds-web-sources a{display:block;padding:11px 0 8px;color:#154fa4;text-decoration:underline;text-underline-offset:3px;overflow-wrap:anywhere}
+.dsRoot .ds-web-sources a+a{border-top:1px solid #d9e6f7}

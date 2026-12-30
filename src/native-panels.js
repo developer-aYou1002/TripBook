@@ -48,7 +48,7 @@
    const strong=el.matches('.primary,.na-main,.live-finish,.finish-stop,#saveHtml,#submitExpense,#applyEnd');
    const line=el.matches('.linkrow,.dsModel,.notice,#liveList button')||detail.length>0;
    return {type:'button',label:label||aria||txt,hint:note?caption(el.querySelector('span')):detail,
-     ref:register(el),active,danger,strong,line,pin:el.type==="submit"&&!!el.form,icon:iconFor(el),disabled:!!el.disabled,
+     ref:register(el),active,toggle:el.matches('button[role=switch]'),danger,strong,line,pin:el.type==="submit"&&!!el.form,icon:iconFor(el),disabled:!!el.disabled,
      liveTime:caption(el.querySelector('time')),done:el.querySelector('use')?.getAttribute('href')?.includes('check')||false};
  }
  function field(el){

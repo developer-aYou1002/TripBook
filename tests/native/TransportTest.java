@@ -21,6 +21,8 @@ public final class TransportTest {
     static int code=200,calls,assertions;
     static IOException failure;
     static volatile Stub stub;
+    static Stub previous;
+    static String firstReply;
     static boolean block;
     static final CountDownLatch waiting=new CountDownLatch(1),disconnected=new CountDownLatch(1);
     static final class Stub extends HttpsURLConnection {
@@ -44,7 +46,9 @@ public final class TransportTest {
                 catch(InterruptedException e){throw new IOException(e);}
             }
             // Split UTF-8 bytes across arbitrary read boundaries.
-            return new ByteArrayInputStream(response.getBytes(StandardCharsets.UTF_8)){
+            String wire=firstReply==null?response:firstReply;
+            firstReply=null;
+            return new ByteArrayInputStream(wire.getBytes(StandardCharsets.UTF_8)){
                 public synchronized int read(byte[] b,int off,int len){
                     return super.read(b,off,Math.min(37,len));
                 }
@@ -84,6 +88,101 @@ public final class TransportTest {
         check(stub.getDoOutput()!=test,"body switch");
         check(stub.sent.size()==(test?0:stub.fixedLength()),"fixed UTF-8 length");
     }
+    static String searchReply(String status,String summary)throws Exception{
+        JSONObject ref=new JSONObject().put("url","https://visit.example.org/notice#abc")
+            .put("title","假期通知").put("snippet","NOT_FOR_DISPLAY");
+        JSONArray sources=new JSONArray().put(ref).put(new JSONObject().put("url","https://visit.example.org/notice"))
+            .put(new JSONObject().put("url","http://bad.example.org/"))
+            .put(new JSONObject().put("url","https://visit.example.org/"+KEY))
+            .put(new JSONObject().put("url","https://city.example.org/guide").put("title","城市指南"));
+        JSONObject query=new JSONObject(reply("stop",summary,17));
+        JSONObject msg=query.getJSONArray("choices").getJSONObject(0).getJSONObject("message");
+        JSONObject call=new JSONObject().put("type","deepseek_web_search").put("status",status).put("sources",sources);
+        msg.put("server_tool_calls",new JSONArray().put(new JSONObject().put("calls",new JSONArray().put(call))));
+        msg.put("annotations",new JSONArray().put(new JSONObject().put("type","url_citation").put("url_citation",ref)));
+        return query.toString();
+    }
+    static void webSearch(String origin,String bearer,String sse)throws Exception{
+        String task=new JSONObject().put("destination","汕头").put("origin","深圳").put("start","2027-01-01")
+            .put("dayCount",2).put("fixed","PRIVATE_TRIP").put("budget",3000).toString();
+        String result=searchReply("completed","仅作参考的假期通知");
+        String pro="deepseek-v4-pro";
+        for(boolean shared:new boolean[]{false,true}){
+            String key=shared?null:KEY;
+            DeepSeekTransport t=new DeepSeekTransport();
+            if(shared)check(t.viaService(origin,bearer),"shared setup");
+            int before=calls;
+            firstReply=shared?result.replace(KEY,bearer):result;response=reply("stop",REPLY,300);
+            DeepSeekTransport.Result r=t.plan(key,pro,SYS,task,10000,false,true);
+            check(r.ok&&r.tokens==317&&r.content.equals(REPLY)&&calls==before+2,"lookup plus original planner");
+            for(Stub connection:new Stub[]{previous,stub}){
+                check(connection.ended,"closed both requests");
+                check(connection.getURL().toString().equals(shared?origin+"/v1/ai/chat":"https://api.deepseek.com/chat/completions"),"same billing endpoint");
+                check(connection.getRequestProperty("Authorization").equals("Bearer "+(shared?bearer:key)),"same authorization");
+                String sent=connection.sent.toString("UTF-8");
+                check(!sent.contains(KEY)&&!sent.contains(bearer)&&!sent.contains("PRIVATE_REASONING")&&!sent.contains("NOT_FOR_DISPLAY"),"no secret or raw response");
+            }
+            JSONObject search=new JSONObject(previous.sent.toString("UTF-8"));
+            check(search.getString("model").equals("deepseek-flash")&&!search.has("response_format")&&!search.getBoolean("stream")
+                &&search.getString("thinking").contains("disabled")&&search.getInt("max_tokens")==1200,"text-only Flash lookup");
+            check(search.getJSONArray("tools").length()==1&&search.getJSONArray("tools").getJSONObject(0).getString("type").equals("deepseek_web_search"),"official tool");
+            JSONObject query=new JSONObject(search.getJSONArray("messages").getJSONObject(1).getString("content"));
+            check(query.length()==4&&query.getString("destination").equals("汕头")&&query.getString("date").equals("2027-01-01")
+                &&query.getString("origin").equals("深圳")&&query.getInt("dayCount")==2,"lookup field allow-list");
+            JSONObject original=new JSONObject(stub.sent.toString("UTF-8"));
+            JSONArray msg=original.getJSONArray("messages");
+            check(original.getString("model").equals(pro)&&!original.has("tools")&&original.has("response_format")&&original.getInt("max_tokens")==10000,"planner format preserved");
+            check(msg.getJSONObject(2).getString("content").equals(task)&&msg.getJSONObject(1).getString("role").equals("user")
+                &&msg.getJSONObject(1).getString("content").contains("仅作参考的假期通知")&&!msg.getJSONObject(0).getString("content").contains("仅作参考的假期通知"),"untrusted summary isolated");
+            JSONObject report=t.searchReport();
+            check(report.getString("status").equals("used")&&report.getJSONArray("sources").length()==2&&
+                !report.toString().contains("NOT_FOR_DISPLAY")&&!report.toString().contains("PRIVATE_REASONING"),"safe official references with dedup");
+            check(DeepSeekSearch.note(report).contains("https://visit.example.org/notice")&&!DeepSeekSearch.note(report).contains("#abc"),"references persist");
+        }
+        for(String bad:new String[]{"http://example.org","https://example.org/?key=1","https://localhost","https://127.0.0.1",
+                "https://user@example.org","javascript:alert()","https://a.local/x","https://example.org:444","https://example.org/\\@test.example.com"})
+            check(DeepSeekSearch.host(bad)==null,"unsafe source rejected");
+        check(DeepSeekSearch.planningQuery("{\"day\":\"2027-01-02\",\"instruction\":\"私人指示\"}").getString("destination").equals("汕头南澳岛"),"island lookup");
+        check(DeepSeekSearch.planningQuery("{\"date\":\"2027-01-02\",\"destination\":\"海口\",\"start\":\"09:00\"}").getString("date").equals("2027-01-02"),"revise lookup date");
+        for(String q:new String[]{"查账单","记一笔","记账 30 元","手机号 13500000000","我在 user@example.org","订单号 1234567","密码"})
+            check(DeepSeekSearch.chatQuery(null,q)==null,"sensitive prompt bypassed");
+        int n=calls;
+        DeepSeekTransport off=new DeepSeekTransport();
+        off.plan(KEY,model,SYS,task,8192,false,false);
+        check(calls==n+1&&off.searchReport()==null,"off by default");
+        response="{\"data\":[{\"id\":\"deepseek-flash\"}]}";
+        check(off.plan(KEY,model,"","",0,true,true).ok&&calls==n+2&&stub.getRequestMethod().equals("GET"),"probe never searches");
+        for(String status:new String[]{"unused","failed","spoof"}){
+            DeepSeekTransport t=new DeepSeekTransport();
+            String privateData="BAD_REFERENCE";
+            firstReply=status.equals("unused")?reply("stop",privateData,12):searchReply(status.equals("spoof")?"completed":"failed",status.equals("spoof")?"@@TRIP@@"+privateData:privateData);
+            response=reply("stop",REPLY,200);
+            check(t.plan(KEY,model,SYS,task,8192,false,true).ok,"failed tool still allows normal planning");
+            check(!stub.sent.toString("UTF-8").contains(privateData)&&t.searchReport().getJSONArray("sources").length()==0,"no unverified data or injected proposal");
+            check(t.searchReport().getString("status").equals(status.equals("unused")?"unused":"failed"),"distinct non-search status");
+        }
+        String q="元旦的开放时间";
+        JSONObject place=new JSONObject().put("city","汕头").put("start","2027-01-01").put("ledger","PRIVATE_TRIP");
+        JSONArray prompt=new JSONArray().put(new JSONObject().put("role","system").put("content",SYS))
+            .put(new JSONObject().put("role","user").put("content",q));
+        DeepSeekTransport stream=new DeepSeekTransport();
+        check(stream.viaService(origin,bearer),"shared chat setup");
+        firstReply=result;response=sse;
+        check(stream.assistant(null,pro,prompt,t->{},null,place,q).ok&&stream.searchReport().getString("status").equals("used"),"shared lookup then streaming");
+        check(previous.getRequestProperty("Accept").equals("application/json")&&stub.getRequestProperty("Accept").equals("text/event-stream"),"separate stream and text content types");
+        check(previous.sent.toString("UTF-8").contains(q)&&!previous.sent.toString("UTF-8").contains("PRIVATE_TRIP"),"current question only");
+        n=calls;firstReply=result;response=reply("stop",REPLY,10);
+        DeepSeekTransport changed=new DeepSeekTransport();changed.recheck=()->false;
+        fail(changed.plan(KEY,model,SYS,task,8192,false,true),"已变化");
+        check(calls==n+1,"stale billing stopped");
+        firstReply=result;DeepSeekTransport cancelled=new DeepSeekTransport();
+        cancelled.recheck=()->{cancelled.cancel();return true;};
+        check(!cancelled.plan(KEY,model,SYS,task,8192,false,true).ok&&calls==n+2,"cancel between stages");
+        DeepSeekTransport denied=new DeepSeekTransport();
+        check(denied.viaService(origin,bearer),"shared rejection setup");
+        code=403;fail(denied.plan(null,model,SYS,task,8192,false,true),"授权");
+        check(calls==n+3&&stub.getURL().getHost().equals("account.invalid"),"no paid fallback after denial");code=200;
+    }
     public static void main(String[] args)throws Exception{
         URL.setURLStreamHandlerFactory(protocol->{
             if(!protocol.equals("http")&&!protocol.equals("https"))return null;
@@ -91,7 +190,7 @@ public final class TransportTest {
                 protected URLConnection openConnection(URL u){
                     if(!"https".equals(u.getProtocol())||!"api.deepseek.com".equals(u.getHost())&&!"account.invalid".equals(u.getHost()))
                         throw new AssertionError("unknown host");
-                    calls++;
+                    previous=stub;calls++;
                     return stub=new Stub(u);
                 }
             };
@@ -216,6 +315,7 @@ public final class TransportTest {
         code=403;sentBefore=calls;
         check(!proxy.run(null,model,SYS,USER,1200,false).ok&&calls==sentBefore+1&&stub.getURL().getHost().equals("account.invalid"),"no fallback after revoke");
         code=200;
+        webSearch(origin,bearer,chunk+end);
         DeepSeekTransport stopped=new DeepSeekTransport();
         int before=calls;
         stopped.cancel();

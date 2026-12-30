@@ -13,7 +13,7 @@ const server=http.createServer((req,res)=>{res.writeHead(200,{'Content-Type':'te
  await p.addInitScript(()=>{
   window.record=JSON.stringify({id:'nanao',title:'南澳岛',kind:'nanao',people:2,start:'2027-01-01',budget:1800});
   window.Native={read:()=>record,write:(k,v)=>{window.record=v;return true},aiHasKey:()=>window.has===true,aiEditKey:()=>{window.has=true;onDeepSeek({type:'key',ok:true})},
-    aiCancel:()=>window.cancelled=true,aiRequest:(id,model,system,user,limit)=>{window.last=JSON.parse(user);window.done=x=>onDeepSeek({id,ok:true,type:'reply',content:JSON.stringify(x),totalTokens:200});if(window.response)window.done(window.response)}};
+    aiCancel:()=>window.cancelled=true,aiRequest:(id,model,system,user,limit)=>{window.last=JSON.parse(user);window.done=x=>onDeepSeek({id,ok:true,type:'reply',search:window.lookup,content:JSON.stringify(x),totalTokens:200});if(window.response)window.done(window.response)}};
  });
  const snap=async n=>{await p.waitForTimeout(200);await p.screenshot({path:'build/island-ai-'+n+'.png'});assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth),await p.evaluate(()=>innerWidth))};
  const click=s=>p.locator(s).first().click();
@@ -26,7 +26,10 @@ const server=http.createServer((req,res)=>{res.writeHead(200,{'Content-Type':'te
  assert.equal(await save(),initial);
  await close();await edit();await send();await choose(3);await snap('edit');
  await p.evaluate(()=>window.response={changes:[{id:1,minutes:40}],break:{after:1,kind:'短休',minutes:10},reason:'原地休息 <img src=b>'});
+ await p.evaluate(()=>window.lookup={status:'used',sources:[{title:'南澳出行提示',url:'https://example.org/notice'}]});
  await send();await snap('preview');
+ assert.equal(await p.locator('#na-planner .ds-web-sources a').getAttribute('href'),'https://example.org/notice');
+ await p.evaluate(()=>window.lookup={status:'failed',sources:[]});
  console.log('request',await p.evaluate(()=>window.last));
  assert.equal(await save(),initial);
  await send();assert(await p.evaluate(()=>model.B.schedule.edits['day1-3'].duration===40));
@@ -46,6 +49,7 @@ const server=http.createServer((req,res)=>{res.writeHead(200,{'Content-Type':'te
  await click('#toDay1');await p.setViewportSize({width:320,height:570});await snap('small');await click('#day2 .na-tune');await choose(2);
  await p.evaluate(()=>window.response={changes:[{id:1,minutes:178}],reason:'测试误车'});
  await send();await snap('conflict');
+ assert.match(await p.locator('#na-planner .ds-web-sources').innerText(),/未获得/);
  assert(await p.locator('#na-planner .na-actions .na-main').isDisabled());
  assert.equal(await save(),saved);await close();
  await click('.dock a[href="#top"]');await click('#na-compare');await click('#na-planner .na-block button');

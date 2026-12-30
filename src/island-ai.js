@@ -27,6 +27,8 @@
  #na-planner .na-duo button,#na-planner .na-chips button{color:#1555c8;background:#e8f1ff;padding:7px 10px;font-size:13px;border-radius:12px;min-height:36px;font-weight:600}
  #na-planner .na-duo button{flex:1;min-width:0;font-size:14px}
  #na-planner .na-duo button[aria-pressed=true]{background:#134bad;color:white}
+ #na-planner .ds-web-sources{padding:12px;background:#eef5ff;border-radius:14px;margin:12px 0;font-size:14px}
+ #na-planner .ds-web-sources a{display:block;color:#154ea4;text-decoration:underline;padding:10px 0;overflow-wrap:anywhere}
  #na-planner .na-heading{display:block;font-size:15px;margin:13px 0 6px;font-weight:700}
  #na-planner .na-group{margin:8px 0 4px;border:1px solid #e3e9f0;border-radius:15px;padding:4px 12px;background:white}
  #na-planner .na-choice{display:flex;align-items:center;gap:10px;min-height:45px;color:#132e42;font-weight:580;font-size:14px;padding:6px 0;cursor:pointer}
@@ -183,7 +185,7 @@
  }
 
 
- function preview(ctx,result,tokens){
+ function preview(ctx,result,tokens,search){
    reset('确认调整 · 1 月 '+(ctx.dayIndex+1)+' 日');
    const {after,before,updated,changes,reason,warnings,estimate}=result;
    const b=before.forecast,a=after.forecast;
@@ -193,6 +195,8 @@
       line('抵达汕头站',timeDiff(b.arrival,a.arrival)),line(showTime(a.departure)+' 发车',a.margin>0?'剩余 '+a.margin+' 分钟':'预计赶不上'),
       line('两人全程预计',money(estimate)+' · 不变'));
    box.append(summary);
+   const references=WebReferences.render(search);
+   if(references)box.append(references);
    if(readOnly())box.append(note('这趟共享旅行只读。调整只保存在本机。'));
    if(reason)box.append(note(reason));
    if(warnings.length)box.append(note('暂不能应用。'+warnings.join('。')+'。请缩短停留或先处理冲突。',true));
@@ -237,7 +241,7 @@
     if(!sheet.open||generation!==id)return;
     busy=false;
     check(ctx.signature===JSON.stringify(model),'日程已变化，请重新选择。');
-    preview(ctx,proposal(response.content,selected,allowBreak,dayIndex),response.totalTokens);
+    preview(ctx,proposal(response.content,selected,allowBreak,dayIndex),response.totalTokens,response.search);
    }catch(err){
     if(!sheet.open||generation!==id)return;
     busy=false;edit(ctx,String(err?.message||'未能获取建议，请检查网络后重试。').slice(0,260));
@@ -294,7 +298,7 @@
      problem.hidden=true;
      if(event?.ok===false&&event.message){problem.textContent=event.message;problem.hidden=false;problem.scrollIntoView({block:'nearest'})}
      const missing=web?(!navigator.onLine?'当前离线，联网后可继续规划。':DS.shared()?'等待管理员配置密钥。':'请在 AI 设置中确认可用的密钥。'):'先在手机设置自己的 DeepSeek API Key。';
-     info.textContent=(configured?'DeepSeek · '+(DS.model()==='deepseek-v4-pro'?'Pro':'Flash')+(DS.shared()?'，经账号服务器转发，管理员付费。':'，使用个人密钥计费。'):missing)+'生成时仅发送日期、所选段名称和时间、可用余量及本次要求。请勿输入个人信息。';
+     info.textContent=WebReferences.notice()+(configured?'DeepSeek · '+(DS.model()==='deepseek-v4-pro'?'Pro':'Flash')+(DS.shared()?'，经账号服务器转发，管理员付费。':'，使用个人密钥计费。'):missing)+'生成时发送日期、所选段名称和时间、可用余量及本次要求。请勿输入个人信息。';
    };
    onKey=sync;sync();
    box.append(info,problem);

@@ -14,6 +14,7 @@ import java.util.function.Consumer;
 final class AiAccess {
     private final MainActivity app;
     private final AiPolicy policy;
+    private final android.content.SharedPreferences settings;
     private final DeepSeekVault vault;
     private final Handler ui=new Handler(Looper.getMainLooper());
     private final ExecutorService network=Executors.newSingleThreadExecutor();
@@ -28,8 +29,13 @@ final class AiAccess {
     AiAccess(MainActivity activity){
         app=activity;
         policy=AiPolicy.forSession(activity);
+        settings=UserSpace.of(activity).getSharedPreferences("smart.planner",0);
         vault=new DeepSeekVault(UserSpace.of(activity));
         shown=policy.cached();
+    }
+    boolean webSearch(){return settings.getBoolean("webSearch",false);}
+    boolean setWebSearch(boolean on){
+        return policy.current()&&settings.edit().putBoolean("webSearch",on).commit();
     }
     boolean personalKey(){return vault.hasKey();}
     boolean shared(){return policy.cached().shared;}
@@ -109,6 +115,13 @@ final class AiAccess {
             if(!usable(job))return;
             if(!policy.current()||shared()!=relay){fail.accept("账号或 AI 使用方式已变化，请重新发送。");return;}
             if(relay&&!job.viaService(route.origin,route.bearer)){fail.accept("无法验证共享服务地址。");return;}
+            // Revalidate between billable calls, never silently change the payer.
+            job.recheck=()->{
+                if(job.cancelled()||!policy.current()||!webSearch())return false;
+                if(route==null)return !shared(); // already consented to this one personal request
+                AiPolicy.State latest=policy.refresh();
+                return policy.current()&&latest.shared==relay&&(!relay||latest.ready);
+            };
             if(route!=null)consent=relay;
             send.run();
         };

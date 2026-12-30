@@ -27,19 +27,20 @@ const AI=(()=>{
  const part=(name,html,side='')=>`<section class="card aiBox"><div class="row"><h3>${text(name)}</h3>${side}</div>${html}</section>`;
  const cap=(l,items)=>`<div class="labelText">${text(l)}</div><div class="dsOpts">${items}</div>`;
  const fine=()=>{
-   if(!web())return hint((DS.shared()?'经账号服务器转发给 DeepSeek，管理员付费。':'用本机个人密钥直连 DeepSeek，个人付费。')+'车次、票价和路况请另行核实。');
+   if(!web())return hint(WebReferences.notice()+(DS.shared()?'经账号服务器转发给 DeepSeek，管理员付费。':'用本机个人密钥直连 DeepSeek，个人付费。')+'车次、票价和路况请另行核实。');
    const billing=DS.hasKey()?(DS.shared()?'经旅行手记服务器转发，管理员付费。':'使用个人密钥直连 DeepSeek，费用由你承担。'):
      !navigator.onLine?'当前离线，联网后可继续规划。':DS.shared()?'等待管理员配置密钥。':'请在 AI 设置中确认可用的密钥。';
-   return '<p class="hint dsBilling">'+billing+'车次、票价和路况请另行核实。</p>';
+   return '<p class="hint dsBilling">'+WebReferences.notice()+billing+'车次、票价和路况请另行核实。</p>';
  };
  function setup(tip=''){
    if(web())return web().settings();
-   const has=DS.hasKey(),shared=DS.shared(),personal=DS.personal();
+   const has=DS.hasKey(),shared=DS.shared(),personal=DS.personal(),online=WebReferences.enabled();
    const notice=shared?(has?'管理员提供 · 请求经账号服务器转发，管理员付费。':'共享已暂停，请联系管理员。'):
      (personal?'个人密钥 · 已加密保存在本机。':'请在这台手机上设置自己的 DeepSeek API Key。');
    modal('DeepSeek 设置',`<div id="aiSettings"></div>${message(tip||notice,!!tip&&!has)}
    <div class="keyBtns">${!shared?btn('aiEditKey',personal?'更换密钥':'添加 API Key','primary full','lock'):''}${has?btn('aiTest','测试连接',shared?'primary full':'outline full','spark'):''}</div>
    ${!shared?'<a class="deepLink" href="https://platform.deepseek.com/api_keys">前往 DeepSeek 开放平台获取密钥 ↗</a>':''}
+   <button type="button" data-a="aiSearch" role="switch" class="dsModel ${online?'selected':''}" aria-checked="${online}"><div><b>联网搜索 · Web Search</b><small>对话和规划前用 Flash 按需查资料，可能增加一次请求和费用。</small></div>${online?icon('check'):''}</button>
    <h3>选择模型</h3>${Object.entries(DS.choices).map(([id,name])=>`<button data-a="aiModel:${id}" class="dsModel ${DS.model()===id?'selected':''}" aria-pressed="${DS.model()===id}"><div><b>${name}</b><small>${id==='deepseek-flash'?'日常规划，默认使用':'复杂行程，通常费用较高'}</small></div>${DS.model()===id?icon('check'):''}</button>`).join('')}
    <p class="hint" style="margin:12px 0">${shared?'管理员密钥仅保存在服务器。原有个人密钥留在本机，共享期间不会使用。':'个人密钥由安卓系统保护，换机后需重新设置。'}测试连接只请求模型列表，备份和导出文件均不含密钥。</p>
    <p class="hint">规划时会联网。请不要在偏好、行程名称中填写订单号、证件号或密码。</p>
@@ -220,7 +221,7 @@ const AI=(()=>{
      <div class="dsTags">${m>1?badge(expense?'多 '+fmt(expense):'费用最低'):''}${delta!==null?badge(delta<0?'超预算 '+fmt(-delta):'余 '+fmt(delta)):''}${badge(r.issues.length?r.issues.length+' 处冲突':'无排程冲突')}</div></button>`;
    }).join('');
    return title(demo?'本地对比示例':m>1?'比较旅行方案':'行程预览')+`<div class="dsLead"><h2>${text(t.title)}</h2>${hint(showDate(t,p.days.length)+' · '+t.people+' 人'+(t.budget?' · 预算 '+fmt(dollar(t.budget)):''))}</div>`+comparisons+
-    hint('点选方案查看每日安排。到站余量已扣除预留时间。')+
+    WebReferences.html(preview.search)+hint('点选方案查看每日安排。到站余量已扣除预留时间。')+
     part(p.title,(s.issues.length?message(s.issues.map(x=>'第 '+(x.day+1)+' 天 '+x.message).join('。'),true):'')+
      (p.departure?moneyline(p.station||'末日返程',time(s.target)+' 前到达 · '+p.departure+' 发车'):'')+
      p.days.map((d,i)=>displayDay(d,i,t.start,i===0)).join('')+notices(verify)+hint(tokens()))+
@@ -265,7 +266,7 @@ const AI=(()=>{
       moneyline('结束时间',time(D.end)+' → '+time(E.end))+
       (B.spare!=null?moneyline('返程余量',A.spare+' 分 → '+B.spare+' 分'):'')+
       (bad?message('建议会增加时间冲突或挤占返程预留，不能应用。请修改要求后重试。',true):''))+
-     part('变动明细',diff(D,E)+displayDay(p.days[i],i,preview.trip.start)+notices(preview.verify)+hint(tokens()))+
+     WebReferences.html(preview.search)+part('变动明细',diff(D,E)+displayDay(p.days[i],i,preview.trip.start)+notices(preview.verify)+hint(tokens()))+
      localNotice()+btn('aiApply','确认应用到当天','primary full','check',bad?'disabled':'')+
      two(btn('aiAgain','调整要求','minibtn'),btn('aiLeave','保留原安排','minibtn'));
  }
@@ -336,6 +337,7 @@ const AI=(()=>{
      const res=await DS.request(request);
      if(id!==loading)return;
      preview=request.parse(res.content);
+     preview.search=WebReferences.clean(res.search);
      preview.tokens=Number(res.totalTokens)||0;
      planView=0;
      present(revision?'change':'result');
@@ -369,6 +371,13 @@ const AI=(()=>{
   aiBack:back,aiLeave:leave,aiSetup:()=>{if(page==='ai'&&stage==='form')capture();setup()},
   aiEditKey:()=>DS.editKey(),aiModel:id=>{DS.setModel(id);if(page==='ai')render();setup()},
   aiErase:()=>confirmAction('移除密钥？',hint('仅从本机删除。不会删除你在 DeepSeek 平台上的密钥。'),()=>DS.erase(),'确定删除',true),
+  aiSearch:()=>{
+    if(web())return setup();
+    const next=!WebReferences.enabled();
+    if(!DS.setWebSearch(next))return setup('未能保存联网搜索设置，请重试。');
+    if(page==='ai')render();
+    setup();
+  },
   aiTest:test,aiRevise:editStart,aiReviewEdit:()=>guard(requestRevision),
   aiCancel:()=>{stopWait();alertText='已停止等待。不会自动重试或修改原行程。';present('confirm')},
   aiCount:k=>setForm({planCount:+k}),aiPace:i=>setForm({pace:['轻松','适中','紧凑'][i]}),
@@ -447,7 +456,7 @@ const AI=(()=>{
  window.plannerScreens=()=>{
    nativePlanner=true;
    const titles={form:'AI 旅行规划',edit:'局部修改',confirm:'发送前核对',busy:'正在规划',result:preview?.demo?'本地对比示例':'方案预览',change:'核对修改'};
-   const data={stage,title:titles[stage],step:stage==='confirm'?3:step,model:DS.choices[DS.model()],hasKey:DS.hasKey(),alert:alertText,
+   const data={stage,title:titles[stage],step:stage==='confirm'?3:step,model:DS.choices[DS.model()],hasKey:DS.hasKey(),webSearchEnabled:WebReferences.enabled(),alert:alertText,
     revision:!!revision,key:stage+':'+(stage==='form'?step:stage==='edit'?revision.index:'')};
    switch(stage){
     case 'form':return {...data,draft,ways,interests,categories:category,
@@ -455,7 +464,7 @@ const AI=(()=>{
     case 'edit':return {...data,...editDetails()};
     case 'confirm':return {...data,...reviewDetails()};
     case 'busy':return {...data,elapsed:Math.max(0,Date.now()-seconds),count:draft.planCount};
-    case 'result':case 'change':return {...data,verify:preview.verify||[],tokens:tokens(),...(stage==='result'?comparisons():changed())};
+    case 'result':case 'change':return {...data,search:preview.search,verify:preview.verify||[],tokens:tokens(),...(stage==='result'?comparisons():changed())};
    }
  };
  function setFixed(v){

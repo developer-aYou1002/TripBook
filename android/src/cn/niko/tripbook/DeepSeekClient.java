@@ -43,11 +43,14 @@ final class DeepSeekClient {
     boolean hasKey(){return access.available();}
 
     private void emit(String type,String id,boolean ok,String message,String content,int tokens){
+        emit(type,id,ok,message,content,tokens,null);
+    }
+    private void emit(String type,String id,boolean ok,String message,String content,int tokens,JSONObject search){
         if(closed)return;
         try{
             callback.accept(new JSONObject().put("type",type).put("id",id)
                     .put("ok",ok).put("message",message).put("content",content)
-                    .put("totalTokens",tokens).toString());
+                    .put("totalTokens",tokens).put("search",search).toString());
         }catch(JSONException ignored){/* All fields above are primitives. */}
     }
     private void keyResult(boolean ok,String message){emit("key","",ok,message,"",0);}
@@ -140,7 +143,7 @@ final class DeepSeekClient {
         if(closed||active!=job)return;
         active=null;
         ui.removeCallbacks(job.deadline);
-        emit(job.type,job.id,result.ok,result.message,result.content,result.tokens);
+        emit(job.type,job.id,result.ok,result.message,result.content,result.tokens,job.connection.searchReport());
     }
     void request(String id,String model,String system,String user,int maxTokens,boolean test){
         if(closed)return;
@@ -155,6 +158,7 @@ final class DeepSeekClient {
         else if(!test&&!DeepSeekTransport.valid(model,system,user,maxTokens))
             error="请检查模型、旅行条件和输入长度后重试。";
         if(error!=null){emit(type,id,false,error,"",0);return;}
+        final boolean search=!test&&access.webSearch();
         Job job=new Job(id,type);
         active=job;
         ui.postDelayed(job.deadline,test?35000L:480000L);
@@ -166,7 +170,7 @@ final class DeepSeekClient {
                 ui.post(()->finish(job,DeepSeekTransport.Result.fail("无法读取本机密钥，请重新设置。")));
                 return;
             }
-            DeepSeekTransport.Result result=job.connection.run(key,model,system,user,maxTokens,test);
+            DeepSeekTransport.Result result=job.connection.plan(key,model,system,user,maxTokens,test,search);
             ui.post(()->finish(job,result));
         }),message->finish(job,DeepSeekTransport.Result.fail(message)));
     }

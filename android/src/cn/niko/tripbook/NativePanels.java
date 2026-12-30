@@ -225,7 +225,17 @@ final class NativePanels {
             }
             LinearLayout middle=k.col();k.add(middle,k.text(label,15,color,true));
             if(!hint.isEmpty())k.add(middle,k.text(hint,13,MUTED,false),4);
-            k.flex(wrap,middle);k.gap(wrap,8);k.add(wrap,k.icon(active||d.optBoolean("done")?"check":"next",17,active?BLUE:MUTED));
+            k.flex(wrap,middle);k.gap(wrap,8);
+            if(d.optBoolean("toggle")){
+                // Persist through the registered action before reflecting the new state.
+                android.widget.Switch toggle=new android.widget.Switch(k.ctx);
+                toggle.setChecked(active);toggle.setClickable(false);toggle.setFocusable(false);
+                toggle.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+                toggle.setThumbTintList(android.content.res.ColorStateList.valueOf(active?BLUE:0xff75839b));
+                toggle.setTrackTintList(android.content.res.ColorStateList.valueOf(active?0xffa5caff:0xffdce3eb));
+                wrap.setContentDescription(label+(active?"，已开启。":"，已关闭。")+hint);
+                k.add(wrap,toggle);
+            }else k.add(wrap,k.icon(active||d.optBoolean("done")?"check":"next",17,active?BLUE:MUTED));
             button=wrap;
         }else{
             TextView btn=k.btn(label+(hint.isEmpty()?"":"\n"+hint),null,active||primary);

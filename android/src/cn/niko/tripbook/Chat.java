@@ -159,7 +159,7 @@ final class Chat {
         display();
     }
     void sourceChanged(){
-        if(source!=null)source.setText((model.contains("pro")?"V4 Pro":"Flash")+"  ·  "+access.label()+"  /  数据说明");
+        if(source!=null)source.setText((model.contains("pro")?"V4 Pro":"Flash")+"  ·  "+access.label()+(access.webSearch()?" · 联网搜索":"")+"  /  数据说明");
         if(keyButton!=null)keyButton.setVisibility(access.available()||access.shared()?View.GONE:View.VISIBLE);
     }
     private void privacy(){
@@ -171,7 +171,7 @@ final class Chat {
         b.show();
     }
     private String disclosure(){
-        return (access.shared()?"管理员付费，内容经过账号服务器转发。":"个人密钥直连，费用由你承担。")+"发送时将问题和最近最多 16 条对话"+(general()?"":"、本方案的行程标题、时间、交通选项、预算及分类支出汇总")+"提交给 DeepSeek，可能产生 API 费用。开启联查时，高德会接收查询条件，DeepSeek 会接收查询结果。照片、账目备注及同行人姓名字段不发送。";
+        return (access.shared()?"管理员付费，内容经过账号服务器转发。":"个人密钥直连，费用由你承担。")+"发送时将问题和最近最多 16 条对话"+(general()?"":"、本方案的行程标题、时间、交通选项、预算及分类支出汇总")+"提交给 DeepSeek，可能产生 API 费用。"+(access.webSearch()?"开启联网搜索后，会额外用 Flash 查询当前问题、目的地和日期，可能增加用量。":"")+"开启联查时，高德会接收查询条件，DeepSeek 会接收查询结果。照片、账目备注及同行人姓名字段不发送。";
     }
     private void display(){
         feed.removeAllViews();editor.setText("");
@@ -274,7 +274,9 @@ final class Chat {
         boolean user="user".equals(role),note="note".equals(role);
         LinearLayout row=k.row();
         TextView v=k.text("",note?13:16,user?WHITE:note?MUTED:INK,false);
-        v.setText(user?text:styled(text));v.setLineSpacing(k.dp(3),1.07f);v.setTextIsSelectable(true);
+        if(note&&text.startsWith("联网搜索 · 参考来源"))SearchLinks.show(v,text);
+        else{v.setText(user?text:styled(text));v.setTextIsSelectable(true);}
+        v.setLineSpacing(k.dp(3),1.07f);
         k.pad(v,14,12);k.bg(v,user?BLUE:note?SKY:WHITE,17);
         if(user){row.setGravity(Gravity.END);k.gap(row,30);}
         else if(!note)k.add(feed,k.text("✦  DeepSeek",12,BLUE,true),13);
@@ -303,33 +305,34 @@ final class Chat {
             if(!scope.equals(data.getString("scope"))){fail("方案已变化，请重新打开助手。");return;}
             model=data.getString("model");
             JSONArray prompt=db.prompt(thread,data.optJSONObject("context"),q);
-            boolean enabled=connected();
+            boolean enabled=connected(),search=access.webSearch();
+            JSONObject place=data.optJSONObject("context");
             JSONObject system=prompt.getJSONObject(0);
             system.put("content",system.getString("content")+"\n"+(enabled?SmartTools.RULES:"本轮没有开启高德联查，不得声称已查询。")+(reserve==0?"":"有返程时本次到站至少预留 "+reserve+" 分钟，不能缩短已有缓冲。"));
             if(thread==0){feed.removeAllViews();heading.setText(q);}
             append("user",q);bubble("user",q);editor.setText("");
-            TextView live=bubble("assistant","正在连接…");bottom();
+            TextView live=bubble("assistant",search?"正在核对联网资料…":"正在连接…");bottom();
             DeepSeekTransport job=new DeepSeekTransport();request=job;
             access.authorize(job,()->new Thread(()->{
                 DeepSeekTransport.Result result;
                 SmartTools session=null;
                 try{
                     if(enabled)session=new SmartTools(amap.read(),job,step->ctx.runOnUiThread(()->{if(request==job){live.setText(step);bottom();}}));
-                    result=job.assist(job.relayed()?null:vault.read(),model,prompt,text->ctx.runOnUiThread(()->{
+                    result=job.assistant(job.relayed()?null:vault.read(),model,prompt,text->ctx.runOnUiThread(()->{
                         if(request!=job)return;
                         boolean follow=feed.getHeight()-scroll.getHeight()-scroll.getScrollY()<k.dp(70);
                         int end=text.indexOf("@@");live.setText(end<0?text:text.substring(0,end)+"\n正在整理建议…");if(follow)bottom();
-                    }),session);
+                    }),session,place,search?q:null);
                 }catch(Exception e){result=DeepSeekTransport.Result.fail("请检查密钥配置，或缩小查询范围后重试。");}
                 final SmartTools used=session;
                 final DeepSeekTransport.Result response=result;
-                ctx.runOnUiThread(()->{if(request==job){request=null;finish(response,live,q,used);}});
+                ctx.runOnUiThread(()->{if(request==job){request=null;finish(response,live,q,used,job.searchReport());}});
             },"trip-chat").start(),message->{
-                if(request==job){request=null;finish(DeepSeekTransport.Result.fail(message),live,q,null);}
+                if(request==job){request=null;finish(DeepSeekTransport.Result.fail(message),live,q,null,null);}
             });
         });
     }
-    private void finish(DeepSeekTransport.Result result,TextView live,String question,SmartTools tools){
+    private void finish(DeepSeekTransport.Result result,TextView live,String question,SmartTools tools,JSONObject search){
         busy(false);
         if(!result.ok){
             facts(tools);
@@ -338,7 +341,12 @@ final class Chat {
         }
         String[] parts=result.content.split(TAG,2);
         String answer=parts[0].trim();if(answer.isEmpty())answer="请核对以下建议。";
-        live.setText(styled(answer));tables(live,answer);append("assistant",answer);facts(tools);bottom();
+        live.setText(styled(answer));tables(live,answer);append("assistant",answer);
+        if(search!=null){
+            String note=DeepSeekSearch.note(search);
+            append("note",note);bubble("note",note);
+        }
+        facts(tools);bottom();
         if(parts.length==1)return;
         try{
             String raw=parts[1].trim().replaceFirst("^"+fence()+"(json)?","").replaceFirst(fence()+"$","").trim();

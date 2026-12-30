@@ -593,6 +593,8 @@ public final class MainActivity extends Activity {
             onPlannerPage(()->{if(message!=null&&!message.isEmpty())android.widget.Toast.makeText(MainActivity.this,message,android.widget.Toast.LENGTH_SHORT).show();});
         }
         @JavascriptInterface public boolean aiHasKey(){return planner.hasKey();}
+        @JavascriptInterface public boolean aiWebSearch(){return access.webSearch();}
+        @JavascriptInterface public boolean aiSetWebSearch(boolean enabled){return access.setWebSearch(enabled);}
         @JavascriptInterface public boolean aiShared(){return access.shared();}
         @JavascriptInterface public boolean aiPersonal(){return access.personalKey();}
         @JavascriptInterface public void aiEditKey(){onPlannerPage(planner::editKey);}

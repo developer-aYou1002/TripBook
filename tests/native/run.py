@@ -20,6 +20,6 @@ if sha256(jar.read_bytes()).hexdigest() != 'dfb7bae2f404cfe0b72b4d23944698cb716b
 source = base / '../../android/src/cn/niko/tripbook/DeepSeekTransport.java'
 with TemporaryDirectory(dir=base) as classes:
     run([jdk / 'bin/javac', '-encoding', 'UTF-8', '-classpath', jar, '-d', classes,
-         source, base / 'TransportTest.java'], check=True)
+         source, source.with_name('DeepSeekSearch.java'), base / 'TransportTest.java'], check=True)
     run([jdk / 'bin/java', '-cp', classes + os.pathsep + str(jar),
          'cn.niko.tripbook.TransportTest'], check=True, timeout=20)

@@ -10,6 +10,8 @@ const DS=(()=>{
  const hasKey=()=>{try{return enabled&&native.aiHasKey()===true}catch{return false}};
  const shared=()=>{try{return enabled&&native.aiShared?.()===true}catch{return false}};
  const personal=()=>{try{return enabled&&(native.aiPersonal?native.aiPersonal():hasKey())===true}catch{return false}};
+ const webSearch=()=>{try{return enabled&&native.aiWebSearch?.()===true}catch{return false}};
+ const setWebSearch=on=>{try{return enabled&&native.aiSetWebSearch?.(on===true)===true}catch{return false}};
  function cancel(){
   if(!job)return;
   const {id,stop}=job;
@@ -41,7 +43,48 @@ const DS=(()=>{
   }
  };
  window.addEventListener('pagehide',cancel);
- return Object.freeze({enabled,model,setModel,choices,hasKey,shared,personal,editKey:()=>native.aiEditKey(),erase:()=>native.aiEraseKey(),
+ return Object.freeze({enabled,model,setModel,choices,hasKey,shared,personal,webSearch,setWebSearch,editKey:()=>native.aiEditKey(),erase:()=>native.aiEraseKey(),
    request:task=>start('reply',task),test:()=>start('test'),cancel});
 })();
 
+
+// Only the transport can supply search metadata. Never interpret a model's
+// draft fields as references. Both the regular and island planner use this UI.
+const WebReferences=(()=>{
+ const enabled=()=>DS.webSearch?.()===true;
+ const notice=()=>enabled()?'已开启联网搜索。先由 Flash 查资料，再按所选模型规划，可能增加用量。':'';
+ function clean(info){
+   if(!info||!['used','failed','unused'].includes(info.status))return;
+   const sources=[],seen=new Set();
+   if(info.status==='used'&&Array.isArray(info.sources))for(const row of info.sources.slice(0,12)){
+     if(typeof row?.url!=='string'||row.url.length>2048||!/^(https:\/\/)[^\s\\]+$/i.test(row.url))continue;
+     try{
+       const u=new URL(row.url);
+       if([...u.searchParams.keys()].some(k=>/^(?:api[_-]?key|key|access[_-]?token|auth(?:orization)?|token|password|secret|signature)$/i.test(k)))continue;
+       if(u.username||u.password||u.port||u.protocol!=='https:'||!/\.[a-z]{2,63}$/i.test(u.hostname)||
+         /\.(?:local|localhost|internal|home|lan)$/i.test(u.hostname)||seen.has(u.href))continue;
+       seen.add(u.href);
+       const title=String(row.title||'').replace(/[\u0000-\u001f\u202a-\u202e\u2066-\u2069]/g,' ').trim().slice(0,96);
+       sources.push({title:title||u.hostname,url:u.href});
+       if(sources.length===5)break;
+     }catch{}
+   }
+   return {status:sources.length?'used':info.status==='unused'?'unused':'failed',sources};
+ }
+ function render(info){
+   const result=clean(info);if(!result)return null;
+   const box=document.createElement('section'),summary=document.createElement('strong');
+   box.className='ds-web-sources';
+   summary.textContent=result.status==='used'?'联网参考 · '+result.sources.length+' 条':
+     result.status==='unused'?'本次未使用网页资料':'未获得可核对的网页来源';
+   box.append(summary);
+   for(const item of result.sources){
+     const a=document.createElement('a'),host=new URL(item.url).hostname;
+     a.href=item.url;a.target='_blank';a.rel='noreferrer noopener';a.referrerPolicy='no-referrer';
+     a.textContent=(item.title===host?'':item.title+' · ')+host+' ↗';
+     box.append(a);
+   }
+   return box;
+ }
+ return Object.freeze({enabled,notice,clean,render,html:data=>render(data)?.outerHTML||''});
+})();

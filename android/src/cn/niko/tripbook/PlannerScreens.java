@@ -374,6 +374,7 @@ final class PlannerScreens {
         AiAccess access=((MainActivity)k.ctx).aiAccess();
         ready=access.available();
         note(model,"最多输出 "+s("max")+" tokens。"+(access.shared()?"由账号服务器转发，管理员付费。":"使用本机个人密钥，个人付费。"));
+        if(data.optBoolean("webSearchEnabled"))note(model,"已开启联网搜索。先由 Flash 按地点和日期检索，可能增加用量。");
         click(link(model,"查看发送数据","","list"),v->rawDialog());
         k.add(model,k.divider());
         note(model,"另附规划和格式要求。请检查内容里是否有证件号、订单号等隐私信息。");
@@ -390,6 +391,7 @@ final class PlannerScreens {
         String text=data.optBoolean("revision")?"正在调整所选行程":"正在规划 "+data.optInt("count")+" 套方案";
         k.add(box,centered(text,21,INK,true),22);
         k.add(box,centered("DeepSeek · "+s("model"),14,MUTED,false),8);
+        if(data.optBoolean("webSearchEnabled"))k.add(box,centered("联网搜索已开启 · 先核对参考资料",13,BLUE,false),6);
         Chronometer timer=new Chronometer(k.ctx);timer.setGravity(Gravity.CENTER);
         timer.setTextSize(22);timer.setTextColor(BLUE);timer.setBase(SystemClock.elapsedRealtime()-data.optLong("elapsed"));
         timer.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener(){
@@ -462,6 +464,13 @@ final class PlannerScreens {
         if(verify.length()>0){
             LinearLayout box=card();heading(box,"出行前核对","list");
             for(int i=0;i<verify.length();i++)note(box,"·  "+verify.optString(i));
+        }
+        JSONObject search=data.optJSONObject("search");
+        if(search!=null){
+            TextView refs=k.text("",14,INK,false);
+            refs.setLineSpacing(k.dp(3),1.1f);
+            SearchLinks.show(refs,DeepSeekSearch.note(search));
+            k.add(card(),refs);
         }
         note(root,s("tokens"));
     }
