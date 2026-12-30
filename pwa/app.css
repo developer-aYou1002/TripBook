@@ -66,23 +66,6 @@
    interactive controls before the signed-in library is ready. */
 html.tb-locked body>*:not(#tb-sync):not(#launch-note):not(script){display:none!important}
 html.tb-locked body{overflow:hidden;background:#eef4ff}
-.web-user{background:#134bad linear-gradient(118deg,#134bad,#134bad 74%,#4488ed);padding:20px;border-radius:24px;color:#fff;margin:4px 0 15px}
-.web-identity,.web-metrics,.web-leave{display:flex;align-items:center;gap:13px}
-.web-identity{width:100%;color:inherit;background:none;text-align:left;padding:0;border:none}
-.web-identity span{min-width:0;flex:1}
-.web-identity > svg:last-child{flex:none}
-.web-identity strong,.web-identity small,.web-metrics b{display:block}
-.web-identity strong{font:700 21px/1.4 system-ui}
-.web-identity small{margin-top:4px;overflow-wrap:anywhere;color:#dfedff;font-size:13px}
-.web-metrics{margin:18px 0 0;border-top:1px solid #ffffff2b;padding-top:14px}
-.web-metrics span{flex:1;text-align:center;color:#dfedff;font-size:12px}
-.web-metrics b{color:white;font:680 22px/1.5 system-ui}
-.web-metrics span+span{border-left:1px solid #ffffff2b}
-.web-leave{margin:18px 0 14px}
-.web-leave button{flex:1;border:none;border-radius:15px;min-height:48px;background:#e8f1ff;color:#1555c8;font-size:15px;font-weight:600}
-.web-leave button+button{background:#f8e8df;color:#a64424}
-#web-offline{text-align:center;color:#3b577b}
-
 /* One compact row with a second line only when receipts need review. */
 .web-receipts{display:grid;gap:5px;margin:8px 0 14px}
 .web-receipts>div{display:flex;align-items:center;gap:2px}

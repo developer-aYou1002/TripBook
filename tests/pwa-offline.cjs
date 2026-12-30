@@ -31,7 +31,7 @@ async function main(){
      await p.setViewportSize({width,height:780});
      assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
    }
-   await click('install');await click('close');await click('files');await click('example');await click('confirm');
+   await click('install');await click('close');await click('files');await click('webSettings');await click('example');await click('confirm');
    const id=await p.evaluate(()=>portfolio().find(t=>t.kind==='custom').id);
    await click('open:'+id);await click('ledger');await click('bill');
    await p.fill('#fields [name=title]','离线午餐');await p.fill('#fields [name=amount]','16.25');
@@ -88,7 +88,7 @@ async function main(){
    const cache=await p.evaluate(async()=>await Promise.all((await caches.keys()).map(async n=>(await (await caches.open(n)).keys()).map(r=>new URL(r.url).pathname))));
    assert.equal(cache.length,1);assert.equal(cache[0].length,6);assert.ok(cache[0].every(s=>!s.startsWith('/v1/')));
    await ctx.setOffline(false);
-   await click('files');const file=await save('webExport');
+   await click('files');await click('webStorage');const file=await save('webExport');
    const data=JSON.parse(fs.readFileSync(file,'utf8'));
    assert.equal(Object.keys(data.values).length,2);
    for(const value of Object.values(data.values))assert.ok(JSON.parse(value).journal.events.some(e=>e.type==='restore'));

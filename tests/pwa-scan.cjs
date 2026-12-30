@@ -80,7 +80,7 @@ async function main(){
    const foreign=await g.locator('#foreign').screenshot();await g.evaluate(()=>document.querySelector('#foreign').remove());
    await scan();await upload(foreign);await g.getByText(/不是本站/).waitFor();
    assert.equal(joins,0);await g.click('.scan-close');
-   await click(a,'files');await click(a,'example');await click(a,'confirm');
+   await click(a,'files');await click(a,'webSettings');await click(a,'example');await click(a,'confirm');
    const id=await a.evaluate(()=>portfolio().find(t=>t.kind==='custom').id);
    await click(a,'open:'+id);
    const {photo}=await share(true,'周末漫游 · 双人示例');

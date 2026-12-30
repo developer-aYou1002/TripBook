@@ -34,10 +34,25 @@ const {webkit,chromium,devices}=require('playwright');
    await click('bills:coast');await fits();
    assert.match(await p.locator('.card.summary').evaluate(n=>getComputedStyle(n).backgroundImage),/gradient/);
    await click('overview');await click('home');await click('files');
-   for(const key of ['webprofile','webAccount','webbackups','webSync','websecurity','websessions','webExport','webswitch','weblogout']){
+   for(const key of ['webprofile','webAccount','webStorage','webSync','websecurity','websessions','webSettings','webswitch','weblogout']){
      assert.ok(await p.locator('[data-a="'+key+'"]').first().isVisible(),key);
    }
-   await fits();await p.setViewportSize({width:430,height:932});await fits();
+   await fits();
+   const rows=p.locator('#screen .profile-row');
+   assert.ok(await rows.evaluateAll(nodes=>nodes.length>=5&&nodes.every(n=>n.offsetHeight>=44&&n.offsetHeight<=60&&n.scrollWidth===n.offsetWidth)));
+   assert.deepEqual(await p.locator('.web-metrics b').allTextContents(),['2','4','0']);
+   for(const [section,keys] of [['webStorage',['webbackups','webExport','import','webMove']],['webSettings',['install','example','about']]]){
+     await click(section);
+     for(const key of keys)assert.ok(await p.locator('#sheet [data-a="'+key+'"]').isVisible(),key);
+     assert.ok(await p.locator('#sheet').evaluate(n=>n.scrollWidth===n.clientWidth));
+     await click('close');
+   }
+   await click('webStorage');await click('webbackups');
+   assert.ok(!await p.locator('#sheet').isVisible());
+   await p.locator('#tb-sync').getByRole('button',{name:'关闭',exact:true}).click();
+   await p.setViewportSize({width:390,height:844});await fits();
+   assert.ok(await p.evaluate(()=>document.documentElement.scrollHeight<=innerHeight),'account home fits common phone');
+   await p.setViewportSize({width:430,height:932});await fits();
    await click('home');await click('active');await click('open:nanao:A');
    await p.waitForURL('**/nanao.html*');await p.waitForFunction(()=>!!window.tripSync);
    await fits();const tabs=p.locator('.plan-switch button');

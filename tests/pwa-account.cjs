@@ -163,7 +163,7 @@ async function test(){
    const registration=await sheet(a).locator('.ts-ticket code').innerText();
    privateValues.add(registration);
    await close(a);
-   await go(a,'files');await go(a,'example');await go(a,'confirm');
+   await go(a,'files');await go(a,'webSettings');await go(a,'example');await go(a,'confirm');
    const id=await a.evaluate(()=>portfolio().find(t=>t.kind==='custom').id);
    await home(a);await sync(a);await click(a,'发起共享');
    await sheet(a).locator('select').selectOption(id);
@@ -265,10 +265,11 @@ async function test(){
    await click(a,'确认并共享');
    assert.match(await status(a),/云端账号/);
    await close(a);
-   await home(a);await files(a);await click(a,'退出登录');await click(a,'确认退出');
-   await locked(a);
+   await home(a);await files(a);await click(a,'退出登录');
+   // Logout replaces the page. Measure only once the login sheet has reopened.
+   await exact(a,'确认退出').click();await locked(a);await check(a);
    await go(guest,'files');await guest.context().setOffline(true);await go(guest,'webAccount');
-   await click(guest,'退出登录');await click(guest,'仅清除本机登录');await locked(guest);
+   await click(guest,'退出登录');await exact(guest,'仅清除本机登录').click();await locked(guest);await check(guest);
    await account(a,user,'主手机');
    await account(b,user,'备用手机');
    assert.equal(await a.evaluate(()=>allTrips.size),3);

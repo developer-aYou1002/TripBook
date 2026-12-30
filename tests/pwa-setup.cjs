@@ -63,11 +63,12 @@ async function main(){
    };
    const checks=p.locator('.web-import input'),confirm=p.locator('#sheet [data-a=confirm]');
    await p.goto(old+'/');await login();
-   await go('files');await go('example');await go('confirm');
+   await go('files');await go('webSettings');await go('example');await go('confirm');
    await go('files');await go('webAccount');await press('开启云同步');
    await sheet.locator('select').selectOption(await p.evaluate(()=>portfolio().find(t=>t.kind==='custom').id));
    await press('确认开启');await press('‹ 返回');await press('关闭');
    await go('files');
+   await go('webStorage');
    const [download]=await Promise.all([p.waitForEvent('download'),go('webExport')]);
    const backup=JSON.parse(fs.readFileSync(await download.path(),'utf8'));
    const local=Object.values(backup.values).map(JSON.parse).find(t=>t.kind==='custom');
@@ -98,18 +99,18 @@ async function main(){
    await p.waitForFunction(()=>allTrips.size===3);
    assert.ok(await p.evaluate(ids=>ids.every(id=>allTrips.has(id))&&TripSync.status().count===1&&
      [...allTrips.values()].some(t=>t.archived&&t.title.includes('仅本机')&&t.id!=='local'),original));
-   await go('dismissMove');await go('files');await go('webMove');
+   await go('dismissMove');await go('files');await go('webStorage');await go('webMove');
    await openBackup({...backup,version:2});
    assert.equal(await p.locator('.web-import input:checked').count(),1);
    await p.locator('#sheet [data-a=close]').first().click();
-   await openBackup(backup,'import');
+   await go('webStorage');await openBackup(backup,'import');
    assert.equal(await p.locator('.web-import input:checked').count(),4);
    await p.locator('#sheet [data-a=close]').first().click();
    assert.ok(!requests.slice(before).some(r=>r.startsWith('POST /v1/cloud/create')||r.startsWith('PUT /v1/trip')));
    await p.goto(current+'/');await ready();
    assert.equal(await p.evaluate(()=>allTrips.size),3);
    assert.equal(await p.locator('[data-a=webMove]').count(),0);
-   await go('files');await go('about');assert.match(await p.locator('#sheet').innerText(),/3\.7\.2/);
+   await go('files');await go('webSettings');await go('about');assert.match(await p.locator('#sheet').innerText(),/3\.7\.3/);
    await p.goto(current+'/join#t='+'b'.repeat(22));
    await sheet.getByText('收到同行邀请',{exact:true}).waitFor();
    assert.ok(!requests.includes('POST /v1/join'));

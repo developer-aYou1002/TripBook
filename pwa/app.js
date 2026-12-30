@@ -59,7 +59,9 @@
    }
    showReceipts();
    const status=document.getElementById('web-offline');
-   if(status)status.textContent=window.tripOffline||'联网打开一次，等待离线缓存就绪';
+   if(status)status.textContent=offlineNotice();
+   const summary=document.getElementById('web-overview-state');
+   if(summary&&sync)summary.textContent=shortStatus();
  }
  window.addEventListener('tripsyncchange',refresh);
  window.addEventListener('tripoffline',refresh);
@@ -79,6 +81,10 @@
  // A travel card is an entry into the existing editor. Switching cards,
  // searching and browsing the archive never mutate a trip or its sync date.
  Object.assign(diagram,{
+   companions:'M13.5 8a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0M3 20v-1a7 5 0 0 1 14 0v1M17 5a3 3 0 0 1 0 6m1 3q4 1 4 5',
+   swap:'M4 8h16l-4-4M20 16H4l4 4',
+   leave:'M10 4H5q-2 0-2 2v12q0 2 2 2h5m0-8h11m-4-4 4 4-4 4',
+   settings:'M10 3h4l.7 2.1 1.8 1 2.2-.4 2 3.4-1.5 1.7v2.4l1.5 1.7-2 3.4-2.2-.4-1.8 1L14 21h-4l-.7-2.1-1.8-1-2.2.4-2-3.4 1.5-1.7v-2.4L3.3 9.1l2-3.4 2.2.4 1.8-1zM15.3 12a3.3 3.3 0 1 1-6.6 0 3.3 3.3 0 0 1 6.6 0',
    cloud:'M6 18a4.5 4.5 0 0 1-1-8.9 7 7 0 0 1 13.4-.4A4.7 4.7 0 1 1 19 18H6',
    search:'M18 10a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0M15.5 15.5 21 21',
    phone:'M7 2h10q2 0 2 2v16q0 2-2 2H7q-2 0-2-2V4q0-2 2-2M10 18h4',
@@ -173,49 +179,79 @@
    '<div class="web-steps"><p>用 Safari 打开本页，点「分享」。</p><p>选「添加到主屏幕」，如有「作为网页 App 打开」请开启，再点「添加」。</p><p>从主屏幕图标重新打开，点「扫一扫」扫描朋友的二维码，或粘贴邀请链接。</p></div>'+
    message('Safari 和桌面图标的本机资料可能分开保存。建议先添加到主屏幕，再加入旅行或开始记账。')+
    hint('首次保持联网，等「我的」显示可离线使用。回到前台会继续同步。'));
- actions.about=()=>modal('旅行手记 · 3.7.2',hint('行程与账本按账号保存在此设备。新建旅行默认联网后自动同步，也可选择仅本机。修改记录和账目回收站随旅行同步，照片、AI 聊天和 API 密钥保留在设备上。')+
-   message('清除网站数据会移除本机记录和设备授权。换机前请导出旅行库，并在「账号与云端」检查同步与备份。')+
+ actions.about=()=>modal('旅行手记 · 3.7.3',hint('行程与账本按账号保存在此设备。新建旅行默认联网后自动同步，也可选择仅本机。修改记录和账目回收站随旅行同步，照片、AI 聊天和 API 密钥保留在设备上。')+
+   message('清除网站数据会移除本机记录和设备授权。换机前请在「备份与恢复」导出旅行库并核对云端备份。')+
    hint('封面摄影 · 三囱崖灯塔 Dust Chan 塵寞賢，汕头小公园 Sgnpkd，青澳湾 燕难飞。来自 Wikimedia Commons，按 CC BY-SA 4.0 或 3.0 许可裁切。详见南澳攻略。'));
  for(const key of ['profile','codes','security','backups','sessions','migration','switch','logout']){
-   actions['web'+key]=()=>sync?.account(key);
+   actions['web'+key]=()=>{if(sheet.open)hide();sync?.account(key)};
  }
  window.addEventListener('tripprofile',()=>{if(page==='files')render()});
+ // Keep the same action handlers in the library and the condensed account menus.
+ const rows=(label,body)=>'<section class="profile-group" aria-label="'+text(label)+'">'+body+'</section>';
+ function option(action,glyph,title,detail=''){
+   return '<button type="button" data-a="'+action+'" class="profile-row">'+icon(glyph)+
+     '<span>'+text(title)+'</span>'+detail+icon('next')+'</button>';
+ }
+ function shortStatus(){
+   const s=sync.status();
+   if(s.conflicts)return '有冲突';
+   if(s.offline)return '离线中';
+   if(s.busy)return '同步中';
+   if(s.pending)return s.pending+' 趟待同步';
+   if(s.paused)return '已暂停';
+   return s.count?'已关联 '+s.count+' 趟':'';
+ }
+ function offlineNotice(){
+   const msg=window.tripOffline;
+   return msg==='行程和账本可离线使用'?'可离线使用':msg||'正在准备离线内容';
+ }
  function identityCard(){
    const p=sync?.profile();
    if(!p)return '';
-   const trips=portfolio(),archived=trips.filter(t=>t.archived).length;
+   const trips=portfolio();
+   let plans=0,bills=0;
+   for(const t of trips){
+     if(t.archived&&t.syncCopy)continue;
+     const s=stats(t);
+     plans+=s.plans;bills+=s.count;
+   }
    const name=p.nickname||p.username;
-   const info=[name!==p.username?p.username:'',p.profileId?'ID '+p.profileId:''].filter(Boolean).join(' · ');
-   return '<article class="web-user"><button class="web-identity" data-a="webprofile" aria-label="编辑个人资料">'+sync.avatar(p.avatar)+
-     '<span><strong>'+text(name)+'</strong><small>'+text(info||'编辑个人资料')+'</small></span>'+icon('edit')+'</button>'+
-     '<div class="web-metrics">'+[['全部旅行',trips.length],['未归档',trips.length-archived],['云端关联',sync.status().count]]
+   const info=p.profileId?'ID '+p.profileId:(p.username!==name?p.username:'');
+   return '<article class="web-user"><button class="web-identity" data-a="webprofile" aria-label="'+text('编辑个人资料，'+name)+'">'+sync.avatar(p.avatar)+
+     '<span><strong>'+text(name)+'</strong>'+(info?'<small>'+text(info)+'</small>':'')+'</span>'+icon('edit')+'</button>'+
+     '<div class="web-metrics">'+[['旅行',trips.length],['方案',plans],['账单',bills]]
      .map(([key,n])=>'<span><b>'+n+'</b>'+key+'</span>').join('')+'</div></article>'+
-     (p.migration?'<article class="card menu">'+menu('webmigration','archive','关联旧版本机资料','升级前的行程与账本，仅可关联一次')+'</article>':'')+
-     '<div class="web-launcher">'+actionTile('webAccount','cloud','账号与云端')+actionTile('webbackups','archive','云端备份')+actionTile('webSync','trips','同行同步')+'</div>'+
-     heading('账号管理')+'<article class="card menu">'+
-       menu('websecurity','lock','账号与安全','修改密码、更新恢复码')+menu('websessions','phone','登录设备')+
-       (p.isAdmin?menu('webcodes','ticket','注册邀请码'):'')+'</article>';
+     (p.migration?rows('旧版资料',option('webmigration','archive','关联旧版本机资料','<small>仅一次</small>')):'')+
+     rows('同步与备份',option('webAccount','cloud','账号与云端','<small id="web-overview-state">'+text(shortStatus())+'</small>')+
+       option('webSync','companions','同行同步')+option('webStorage','folder','备份与恢复'))+
+     rows('账号管理',option('websecurity','lock','账号安全')+option('websessions','phone','登录设备')+
+       (p.isAdmin?option('webcodes','ticket','注册邀请码'):''));
  }
- filesPage=()=>sectionTop(sync?'我的':'资料与备份','home',scan())+
-   (sync?identityCard():'')+heading('本机资料')+'<article class="card menu">'+
-   menu('webExport','export','导出整个旅行库','含行程、照片、账本、历史和回收站')+
-   menu('import','import','导入旅行或备份','另存为独立本机副本')+
-   (sync?menu('webMove','folder','从旧地址迁移','先恢复云端旅行，再补回本机资料'):'')+'</article>'+
-   heading('使用帮助')+'<article class="card menu">'+
-   menu('install','add','添加到主屏幕',installed?'已在独立窗口打开':'先安装，再输入邀请码')+
-   menu('example','trips','体验普通旅行')+
-   menu('about','info','关于旅行手记','版本 3.7.2 · 本机存储与共享范围')+'</article>'+
-   '<div id="web-offline">'+text(window.tripOffline||'联网打开一次，等待离线缓存就绪')+'</div>'+
-   (sync?'<div class="web-leave">'+btn('webswitch','切换账号')+btn('weblogout','退出登录')+'</div>':'')+
-   hint('清理网站数据或换机前，先导出备份，存入「文件」。备份含私人资料，请妥善保管。');
+ function storageOptions(){
+   return rows('备份与恢复',(sync?option('webbackups','cloud','云端备份','<small>历史版本</small>'):'')+
+     option('webExport','export','导出整个旅行库','<small>JSON</small>')+
+     option('import','import','导入旅行或备份','<small>另存副本</small>')+
+     (sync?option('webMove','folder','从旧地址迁移'):''));
+ }
+ const backupTip=()=>hint('导出包含照片、账本和修改历史。换机或清理网站数据前，请保存并妥善保管文件。');
+ actions.webStorage=()=>modal('备份与恢复',storageOptions()+backupTip());
+ actions.webSettings=()=>modal('设置',rows('应用',
+   option('install','add','添加到主屏幕',installed?'<small>已安装</small>':'')+
+   option('example','trips','体验示例攻略')+option('about','info','关于旅行手记','<small>3.7.3</small>'))+
+   hint('离线编辑需要有效登录。首次使用时，请联网打开旅行。'));
+ filesPage=()=>sectionTop(sync?'我的':'资料与备份','home',scan()+ib('webSettings','settings','设置','web-scan'))+
+   (sync?identityCard():storageOptions()+backupTip())+
+   (sync?'<div class="web-leave">'+btn('webswitch','切换账号','','swap')+btn('weblogout','退出登录','','leave')+'</div>':'')+
+   '<div id="web-offline" role="status">'+text(offlineNotice())+'</div>';
  actions.webExport=()=>{
    check(allTrips.size,'还没有可导出的旅行');
+   if(sheet.open)hide();
    const values=Object.fromEntries(portfolio().map(t=>[prefix+t.id,JSON.stringify(t)]));
    StoragePort.save('旅行手记-'+T.iso(new Date())+'.json','application/json',JSON.stringify({format:'tripbook-library',version:1,values}));
  };
  actions.webMove=()=>modal('从旧地址迁移',
    hint('当前站点 '+location.host+' · '+(sync.profile()?.username||''))+
-   '<div class="web-steps"><p>保留旧图标。在旧地址的「我的」导出整个旅行库，核对未同步的行程和账本。</p>'+
+   '<div class="web-steps"><p>保留旧图标。在旧地址的「我的 → 备份与恢复」导出整个旅行库，核对未同步的行程和账本。</p>'+
    '<p>在新地址用原账号登录。到「账号与云端」逐趟恢复已同步的旅行，保留共享关系。</p>'+
    '<p>从旧备份勾选仍缺少的旅行。照片只随文件导入，导入会创建独立副本，不会覆盖或合并已有旅行。</p></div>'+
    message('更换域名或端口会分开存储。确认资料完整前，请勿清除旧站数据。')+
@@ -225,7 +261,7 @@
  let moving=false;
  const pickFile=fromOld=>{moving=fromOld;getFile()};
  actions.webMoveFile=()=>{hide();pickFile(true)};
- actions.import=()=>pickFile(false);
+ actions.import=()=>{if(sheet.open)hide();pickFile(false)};
  const remove=actions.remove;
  actions.remove=id=>{
    if(sync?.status(id).count){

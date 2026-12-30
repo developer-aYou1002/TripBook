@@ -1,4 +1,4 @@
-// Account boundary and real service worker replacement. Use --from-371, --from-370 or --from-362 for
+// Account boundary and real service worker replacement. Use --from-372, --from-371, --from-370 or --from-362 for
 // an earlier source with account-scoped data (the default old source is 3.5).
 // Run after node pwa/build.mjs. TRIPBOOK_PREVIOUS_WEB may point to the old
 // build folder containing pwa-assets.json. Uses loopback and synthetic data.
@@ -9,9 +9,9 @@ const fs=require('node:fs'),http=require('node:http'),path=require('node:path');
 const {invite}=require('./pwa-login.cjs');
 async function main(){
  const proc=spawn(process.execPath,['pwa/serve.mjs'],{env:{...process.env,PORT:0,TRIPBOOK_TEST_INVITE:invite,TRIPBOOK_ADMIN:randomBytes(32).toString('hex')}});
- const previous=process.env.TRIPBOOK_PREVIOUS_WEB,from370=!!previous&&process.argv.includes('--from-370');
- const from371=!!previous&&process.argv.includes('--from-371');
- const scopedUpgrade=from371||from370||(!!previous&&process.argv.includes('--from-362'));
+ const previous=process.env.TRIPBOOK_PREVIOUS_WEB;
+ const source=process.argv.find(x=>/^--from-(362|37[012])$/.test(x))?.slice(7);
+ const scopedUpgrade=!!(previous&&source);
  let browser,proxy,upgrading=!!previous;
  try{
    const [line]=await Promise.race([once(proc.stdout,'data'),once(proc,'exit').then(()=>{throw Error('Preview failed')})]);
@@ -75,7 +75,7 @@ async function main(){
    await p.locator('#tb-sync select').selectOption('weekend');await tap('确认开启');
    await p.locator('#tb-sync').getByText('管理共享',{exact:true}).waitFor();await tap('关闭');
    if(scopedUpgrade){
-     assert.equal(await p.evaluate(()=>typeof window.tripSync.review),(from371||from370)?'function':'undefined');
+     assert.equal(await p.evaluate(()=>typeof window.tripSync.review),source==='362'?'undefined':'function');
      await click('home');
      // Leave an unsynced legacy edit in the account's private database.
      await p.locator('.web-sync').first().click();await tap('管理共享');await tap('暂停自动同步');await tap('关闭');
@@ -90,6 +90,15 @@ async function main(){
      await p.close();p=await ctx.newPage();await p.waitForTimeout(600);await p.goto(url);
 
      await ready();
+     // An older controller can also display the trips. Verify the new offline shell.
+     await p.waitForFunction(async build=>{
+       const reg=await navigator.serviceWorker.getRegistration();
+       if(reg?.active?.state!=='activated'||reg.active!==navigator.serviceWorker.controller||reg.waiting)return false;
+       const name='tripbook-shell-'+build;
+       if(!(await caches.keys()).includes(name))return false;
+       const response=await (await caches.open(name)).match('/index.html');
+       return response?.headers.get('X-TripBook-Build')===build;
+     },JSON.parse(fs.readFileSync('build/pwa-assets.json','utf8')).build);
      assert.equal(await p.evaluate(()=>typeof window.tripSync.review),'function');
      assert.deepEqual(await p.evaluate(()=>{const t=allTrips.get('weekend'),x=t.plans[0].entries[0];return [allTrips.size,x.amount,x.memo,t.title,TripSync.status().count,TripSync.status().pending]}),[2,88.66,'旧版备注','旧版离线修改',1,1]);
      await ctx.setOffline(true);await p.reload();await ready();await click('open:weekend');await click('ledger');
@@ -102,7 +111,7 @@ async function main(){
      await p.locator('#tb-sync [role=status]').getByText(/已上传|双方已同步/).waitFor();
      await tap('关闭');assert.equal(await p.evaluate(()=>TripSync.status().pending),0);
      assert.deepEqual(failures,[]);
-     console.log('OK '+(from371?'3.7.1':from370?'3.7.0':'3.6.2')+' -> 3.7.2 worker refresh, account, paused grant, unsynced title, old receipt + memo, offline restart, restore and resync');
+     console.log('OK '+source.split('').join('.')+' -> 3.7.3 worker refresh, account, paused grant, unsynced title, old receipt + memo, offline restart, restore and resync');
      return;
    }
    if(upgrading){
