@@ -76,23 +76,82 @@
    refresh();return;
  }
  const installed=navigator.standalone||matchMedia('(display-mode: standalone)').matches;
+ // A travel card is an entry into the existing editor. Switching cards,
+ // searching and browsing the archive never mutate a trip or its sync date.
+ Object.assign(diagram,{
+   cloud:'M6 18a4.5 4.5 0 0 1-1-8.9 7 7 0 0 1 13.4-.4A4.7 4.7 0 1 1 19 18H6',
+   search:'M18 10a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0M15.5 15.5 21 21',
+   phone:'M7 2h10q2 0 2 2v16q0 2-2 2H7q-2 0-2-2V4q0-2 2-2M10 18h4',
+   person:'M16 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0M4 21v-2c0-7 16-7 16 0v2',
+   ticket:'M3 5h18v5a2 2 0 0 0 0 4v5H3v-5a2 2 0 0 0 0-4zM15 5v3m0 3v2m0 3v3',
+   note:'M4 4h16v17H4zM8 2v4m8-4v4M8 11h8M8 15h5',
+   compass:'M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0M17 7l-3 7-7 3 3-7z'
+ });
  const share=()=>sync?btn('webSync',syncLabel(),'web-sync'):'';
- const scan=()=>sync&&window.tripScanner?'<button type="button" data-a="scanInvite" class="web-scan">'+scanIcon+'扫一扫</button>':'';
+ const scan=()=>sync&&window.tripScanner?'<button type="button" data-a="scanInvite" class="web-scan" aria-label="扫一扫">'+scanIcon+'</button>':'';
  libraryHeader=()=>'<header class="top web-home">'+mark+'<div class="web-tools">'+scan()+share()+'</div></header>';
- const overview=overviewPage,library=homePage,ledger=ledgerPage;
+ const overview=overviewPage,ledger=ledgerPage,originalLine=lineCard;
  ledgerPage=()=>{
    queueMicrotask(showReceipts);
    return ledger().replace('</section>',m=>m+receipts());
  };
  overviewPage=()=>overview().replace('</header>',share()+'</header>').replace('<div class="selector planBar">',m=>tripBar()+m);
- const cover=hero,line=lineCard;
  const badgeFor=t=>'<span hidden class="web-linked" data-web-trip="'+text(t.id)+'"></span>';
- hero=t=>cover(t).replace('<small>',()=>'<small>'+badgeFor(t));
- lineCard=t=>line(t).replace('<small>',()=>'<small>'+badgeFor(t));
+ lineCard=t=>originalLine(t).replace('<small>',()=>'<small>'+badgeFor(t));
  const apple=/iPhone|iPod|iPad/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+ let spotlight='';
+ function when(t,s){
+   if(t.archived)return '已归档';
+   const now=new Date(),today=T.iso(new Date(now.getTime()-now.getTimezoneOffset()*60000));
+   const left=(Date.parse(t.start)-Date.parse(today))/86400000;
+   return left>0?(left===1?'明天出发':left+' 天后出发'):left===0?'今天出发':left> -s.days?'旅行第 '+(1-left)+' 天':'已结束';
+ }
+ function ticket(t){
+   const s=stats(t),image=t.cover||(t.kind==='nanao'?pics[2]:'');
+   const phase=when(t,s);
+   const figures=[['calendar',s.days+' 天'],['person',t.people+' 人'],['trips',s.plans+' 套方案']];
+   return '<article class="pass'+(image?'':' pass-plain')+'">'+
+     '<button type="button" class="pass-cover" data-a="open:'+t.id+'">'+
+     (image?photoImg(image,'',''):'<span class="pass-route">'+icon('compass')+'</span>')+
+     '<span class="pass-state">'+icon('time')+phase+'</span>'+
+     '<span class="pass-bottom"><span class="pass-date">'+showDate(t,s.days)+'</span>'+
+     '<strong>'+text(t.title)+'</strong>'+badgeFor(t)+'</span><i>'+icon('arrow')+'</i></button>'+
+     ib('more:'+t.id,'more','管理旅行','pass-options')+
+     '<div class="pass-facts">'+figures.map(([i,v])=>'<span>'+icon(i)+v+'</span>').join('')+'</div></article>';
+ }
+ const actionTile=(action,i,label)=>'<button type="button" data-a="'+action+'"><i>'+icon(i)+'</i>'+label+'</button>';
+ function featured(t){
+   const links=t?[['bills:'+t.id,'wallet','查看账本'],['export:'+t.id,'export','导出攻略']]:[];
+   return (t?ticket(t):empty(archive?'暂无归档':'准备去哪里？','创建旅行，或导入已有攻略。',!allTrips.has('nanao')?btn('restoreIsland','添加内置南澳攻略','secondary'):''))+
+     '<div class="web-launcher">'+[['new','add','新建旅行'],['import','import','导入攻略'],...links].map(v=>actionTile(...v)).join('')+'</div>';
+ }
+ function ideas(t){
+   if(t.kind!=='nanao')return quickCards(t);
+   return heading('两种走法','<small>选择方案出发</small>')+
+     '<div class="web-plans">'+[['A',0,'南澳两天一夜','住青澳湾 · 海边日出'],['B',3,'老城与海岛','住小公园 · 次日进岛']].map(([key,img,name,detail])=>
+       '<button type="button" data-a="open:'+t.id+':'+key+'"><span>'+photoImg(pics[img])+'<i>'+key+'</i></span><b>'+name+'</b><small>'+detail+'</small></button>').join('')+'</div>';
+ }
+ actions.webFind=()=>{
+   const list=portfolio();
+   modal('查找旅行','<label class="web-find">'+icon('search')+'<input type="search" autocapitalize="off" aria-label="搜索旅行" placeholder="旅行名称、出发地或目的地"></label><div id="web-results"></div>');
+   const input=sheet.querySelector('input'),results=$('web-results');
+   const filter=()=>{
+     const key=input.value.trim().toLocaleLowerCase();
+     const matches=list.filter(t=>[t.title,t.origin,t.destination,t.start,t.kind==='nanao'?'汕头 南澳岛':''].some(v=>String(v||'').toLocaleLowerCase().includes(key)));
+     results.innerHTML=matches.map(t=>menu('webChoose:'+t.id,t.archived?'archive':'trips',t.title,(t.archived?'已归档 · ':'')+showDate(t,stats(t).days))).join('')||empty('未找到旅行','试试其他名称或目的地。');
+   };
+   filter();input.oninput=filter;input.focus();
+ };
+ actions.webChoose=id=>{const t=allTrips.get(id);if(t){archive=t.archived;spotlight=id;actions.home()}};
  homePage=()=>{
    queueMicrotask(refresh);
-   const html=library();
+   const list=split(),t=list.find(v=>v.id===spotlight)||list[0],archivedCount=portfolio().length-portfolio().filter(x=>!x.archived).length;
+   const controls=(allTrips.size>1?ib('webFind','search','搜索旅行','library-search'):'')+
+     (archive?btn('active','返回旅行','library-tab','back'):archivedCount?btn('archived','已归档 '+archivedCount,'library-tab','archive'):'');
+   const links=heading(archive?'已归档':'我的旅行','<div class="web-filters">'+controls+'</div>');
+   const html=libraryHeader()+links+featured(t)+
+    (list.length>1?heading('其他旅行','<small>'+list.length+' 次旅行</small>')+
+      '<div class="web-other">'+list.filter(x=>x!==t).map(lineCard).join('')+'</div>':t?ideas(t):'');
    if(sync&&window.tripSetupRequested){
      const tip='<div class="web-tip"><button type="button" data-a="webMove">用新地址打开了旅行手记 <b>迁移旅行 ›</b></button>'+
        '<button type="button" data-a="dismissMove" aria-label="关闭迁移提示">×</button></div>';
@@ -100,9 +159,8 @@
    }
    if(installed||PWAStore.getItem('@tip'))return html;
    if(!apple)return html+btn('install','如何添加到主屏幕？','web-install','add');
-   const tip='<div class="web-tip"><button type="button" data-a="install">先添加到主屏幕，再接受邀请 <b>查看步骤 ›</b></button>'+
+   return html+'<div class="web-tip"><button type="button" data-a="install">先添加到主屏幕，再接受邀请 <b>查看步骤 ›</b></button>'+
      '<button type="button" data-a="dismissTip" aria-label="不再提示">×</button></div>';
-   return html.replace('</header>',()=>'</header>'+tip);
  };
  actions.dismissTip=()=>{PWAStore.setItem('@tip','1');render()};
  actions.dismissMove=()=>{window.tripSetupRequested=false;render()};
@@ -115,7 +173,7 @@
    '<div class="web-steps"><p>用 Safari 打开本页，点「分享」。</p><p>选「添加到主屏幕」，如有「作为网页 App 打开」请开启，再点「添加」。</p><p>从主屏幕图标重新打开，点「扫一扫」扫描朋友的二维码，或粘贴邀请链接。</p></div>'+
    message('Safari 和桌面图标的本机资料可能分开保存。建议先添加到主屏幕，再加入旅行或开始记账。')+
    hint('首次保持联网，等「我的」显示可离线使用。回到前台会继续同步。'));
- actions.about=()=>modal('旅行手记 · 3.7.0',hint('行程与账本按账号保存在此设备。新建旅行默认联网后自动同步，也可选择仅本机。修改记录和账目回收站随旅行同步，照片、AI 聊天和 API 密钥保留在设备上。')+
+ actions.about=()=>modal('旅行手记 · 3.7.1',hint('行程与账本按账号保存在此设备。新建旅行默认联网后自动同步，也可选择仅本机。修改记录和账目回收站随旅行同步，照片、AI 聊天和 API 密钥保留在设备上。')+
    message('清除网站数据会移除本机记录和设备授权。换机前请导出旅行库，并在「账号与云端」检查同步与备份。')+
    hint('封面摄影 · 三囱崖灯塔 Dust Chan 塵寞賢，汕头小公园 Sgnpkd，青澳湾 燕难飞。来自 Wikimedia Commons，按 CC BY-SA 4.0 或 3.0 许可裁切。详见南澳攻略。'));
  for(const key of ['profile','codes','security','backups','sessions','migration','switch','logout']){
@@ -126,26 +184,27 @@
    const p=sync?.profile();
    if(!p)return '';
    const trips=portfolio(),archived=trips.filter(t=>t.archived).length;
-   const title=text(p.nickname);
-   return '<article class="web-user"><button class="web-identity" data-a="webprofile">'+sync.avatar(p.avatar)+
-     '<span><strong>'+title+'</strong><small>'+text(p.username)+(p.profileId?' · ID '+text(p.profileId):'')+'</small></span>'+icon('edit')+'</button>'+
+   const name=p.nickname||p.username;
+   const info=[name!==p.username?p.username:'',p.profileId?'ID '+p.profileId:''].filter(Boolean).join(' · ');
+   return '<article class="web-user"><button class="web-identity" data-a="webprofile" aria-label="编辑个人资料">'+sync.avatar(p.avatar)+
+     '<span><strong>'+text(name)+'</strong><small>'+text(info||'编辑个人资料')+'</small></span>'+icon('edit')+'</button>'+
      '<div class="web-metrics">'+[['全部旅行',trips.length],['未归档',trips.length-archived],['云端关联',sync.status().count]]
      .map(([key,n])=>'<span><b>'+n+'</b>'+key+'</span>').join('')+'</div></article>'+
      (p.migration?'<article class="card menu">'+menu('webmigration','archive','关联旧版本机资料','升级前的行程与账本，仅可关联一次')+'</article>':'')+
-     '<article class="card menu">'+menu('webprofile','edit','个人资料','修改昵称与头像')+menu('websecurity','lock','账号与安全','修改密码、更新恢复码')+
-     menu('websessions','list','登录设备','查看和管理已登录的设备')+
-     (p.isAdmin?menu('webcodes','add','注册邀请码','生成和管理注册资格'):'')+'</article>'+
-     heading('我的旅行')+'<article class="card menu">'+menu('webAccount','folder','账号与云端','开启同步、换机恢复与管理旅行')+
-     menu('webbackups','archive','云端备份','手动备份与历史版本')+
-     menu('webSync','trips','同行同步','加入、邀请与管理同行人');
+     '<div class="web-launcher">'+actionTile('webAccount','cloud','账号与云端')+actionTile('webbackups','archive','云端备份')+actionTile('webSync','trips','同行同步')+'</div>'+
+     heading('账号管理')+'<article class="card menu">'+
+       menu('websecurity','lock','账号与安全','修改密码、更新恢复码')+menu('websessions','phone','登录设备')+
+       (p.isAdmin?menu('webcodes','ticket','注册邀请码'):'')+'</article>';
  }
- filesPage=()=>sectionTop(sync?'我的':'资料与备份')+
-   (sync?identityCard():'<article class="card menu">')+
-   menu('install','add','添加到主屏幕',installed?'已在独立窗口打开':'先安装，再输入邀请码')+'</article>'+
-   heading('文件备份')+'<article class="card menu">'+menu('webExport','export','导出整个旅行库','含已归档行程、照片、账本、修改历史和回收站 · JSON')+
-   (sync?menu('webMove','folder','从旧地址迁移','先恢复云端旅行，再按需补回本机资料'):'')+
-   menu('import','import','导入旅行或备份','可勾选旅行，另存为独立本机副本')+menu('example','trips','体验普通旅行','导入周末漫游示例')+
-   menu('about','info','关于旅行手记','版本 3.7.0 · 本机存储与共享范围')+'</article>'+
+ filesPage=()=>sectionTop(sync?'我的':'资料与备份','home',scan())+
+   (sync?identityCard():'')+heading('本机资料')+'<article class="card menu">'+
+   menu('webExport','export','导出整个旅行库','含行程、照片、账本、历史和回收站')+
+   menu('import','import','导入旅行或备份','另存为独立本机副本')+
+   (sync?menu('webMove','folder','从旧地址迁移','先恢复云端旅行，再补回本机资料'):'')+'</article>'+
+   heading('使用帮助')+'<article class="card menu">'+
+   menu('install','add','添加到主屏幕',installed?'已在独立窗口打开':'先安装，再输入邀请码')+
+   menu('example','trips','体验普通旅行')+
+   menu('about','info','关于旅行手记','版本 3.7.1 · 本机存储与共享范围')+'</article>'+
    '<div id="web-offline">'+text(window.tripOffline||'联网打开一次，等待离线缓存就绪')+'</div>'+
    (sync?'<div class="web-leave">'+btn('webswitch','切换账号')+btn('weblogout','退出登录')+'</div>':'')+
    hint('清理网站数据或换机前，先导出备份，存入「文件」。备份含私人资料，请妥善保管。');

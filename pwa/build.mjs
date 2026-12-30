@@ -10,7 +10,10 @@ const minimal=process.argv.includes('--local-only');
 const assets={};
 function write(name,data){fs.writeFileSync(dir+name,data);assets[name]=data}
 for(const name of ['icon-180.png','icon-192.png','icon-512.png','manifest.webmanifest'])write(name,fs.readFileSync('pwa/'+name));
-const css=read('pwa/app.css')+(minimal?'':read('pwa/sync.css'));
+// Use the same bundled photograph on both entry points, even offline.
+const bay=fs.readFileSync('art/scenic-0.jpg').toString('base64');
+const css=read('pwa/app.css')+read('pwa/pocket.css')+(minimal?'':read('pwa/sync.css'))+
+  ':root{--bay-photo:url("data:image/jpeg;base64,'+bay+'")}';
 
 const patch=(s,a,b)=>{
  if(!s.includes(a))throw Error('Missing build target '+a.slice(0,56));return s.replace(a,()=>b);
@@ -35,7 +38,8 @@ for(const name of ['index.html','nanao.html']){
  if(!sea){
    html=patch(html,"seeded=localStorage.getItem('seeded')==='yes'","seeded=!window.PWAStore&&localStorage.getItem('seeded')==='yes'");
    if(!minimal){
-     html=patch(html,"['files','folder','资料与备份']","['files','folder','我的']");
+     html=patch(html,"['files','folder','资料与备份']","['files','person','我的']");
+     html=patch(html,'ui.innerHTML=screen[page]()+dock(links);','ui.dataset.view=page;ui.innerHTML=screen[page]()+dock(links);');
      html=patch(html,"imageField(t?.cover||'','选择封面照片'),","imageField(t?.cover||'','选择封面照片')+(!id&&window.TripSync?select('syncMode','保存方式',{cloud:'本机和云端 · 联网后自动同步',local:'仅保存在本机'},'cloud'):' '),");
      html=patch(html,"else if(!id){archive=false;goTrip(next.id)}","else if(!id){archive=false;goTrip(next.id);if(f.syncMode==='cloud')window.TripSync?.schedule(next.id)}");
    }
@@ -61,6 +65,7 @@ for(const name of ['index.html','nanao.html']){
  });
  const policy="default-src 'none'; script-src "+hashes.join(' ')+"; style-src 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; connect-src 'self'; worker-src 'self'; frame-src 'none'; manifest-src 'self'";
  html=html.replace(/<meta http-equiv="Content-Security-Policy"[^>]*>/,'<meta http-equiv="Content-Security-Policy" content="'+policy+'">');
+ html=html.replace(/<meta name="theme-color" content="[^"]+">/,'<meta name="theme-color" content="#f3f6f6">');
  html=patch(html,'</head>',`<meta name="referrer" content="no-referrer"><meta name="robots" content="noindex,nofollow">
  <link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/icon-180.png">
  <meta name="apple-mobile-web-app-title" content="旅行手记"><meta name="apple-mobile-web-app-capable" content="yes">
