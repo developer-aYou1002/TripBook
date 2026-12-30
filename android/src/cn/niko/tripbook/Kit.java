@@ -93,9 +93,16 @@ final class Kit {
         TextView v=text(label,13,active?WHITE:INK,active);v.setGravity(Gravity.CENTER);pad(v,12,7);v.setMinHeight(dp(38));
         bg(v,active?BLUE:0xffe9f0ef,20);tap(v,action);return v;
     }
-    ImageView photo(String key,int heightDp){
+    ImageView photoFrame(int heightDp){
         ImageView iv=new ImageView(ctx);
-        iv.setMinimumHeight(dp(heightDp));iv.setMaxHeight(dp(heightDp));iv.setAdjustViewBounds(true);iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        iv.setMinimumHeight(dp(heightDp));iv.setMaxHeight(dp(heightDp));
+        // Android resets the scale type when adjustViewBounds is enabled.
+        iv.setAdjustViewBounds(true);
+        iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        return iv;
+    }
+    ImageView photo(String key,int heightDp){
+        ImageView iv=photoFrame(heightDp);
         iv.setLayoutParams(new LinearLayout.LayoutParams(MATCH,dp(heightDp)));bg(iv,SKY,16);iv.setClipToOutline(true);app.image(iv,key);
         return iv;
     }

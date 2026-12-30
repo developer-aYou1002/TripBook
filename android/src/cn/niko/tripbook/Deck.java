@@ -254,8 +254,7 @@ final class Deck {
     private View profile(AccountStore account,JSONObject d,boolean online){
         LinearLayout card=k.card();k.pad(card,0);card.setClipToOutline(true);
         FrameLayout cover=new FrameLayout(k.ctx);cover.setBackground(k.ocean());
-        ImageView bay=new ImageView(k.ctx);bay.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        bay.setAdjustViewBounds(true);bay.setMaxHeight(dp(100));
+        ImageView bay=k.photoFrame(100);
         bay.setImageResource(R.drawable.welcome_bay);cover.addView(bay,MATCH,MATCH);
         LinearLayout identity=k.row(),name=k.col();
         identity.setBackground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
