@@ -2,21 +2,27 @@
 
 一款本地优先的旅行规划应用，支持 Android 原生版和 iPhone 主屏幕网页版。Android 版支持多趟旅行、每日行程编排、费用记录、AA 分摊、返程时间保护和文件夹备份。内置汕头与南澳岛两套旅行方案。Android 配置自己的 DeepSeek 和高德 Web 服务密钥后，可以让助手查询天气、对比路线并提出日程调整。修改前需确认。
 
-**[下载 Android v3.7.0](https://github.com/developer-aYou1002/TripBook/releases/download/v3.7.0/TripBook-v3.7.0.apk)** · [原 Neon 网页版](https://br-spring-resonance-br6asvmx-tripbook.compute.c-6.ap-southeast-1.aws.neon.tech/) · [Windows 与 iPhone 迁移](deploy/windows-server/GUIDE.md) · [升级与账号说明](docs/V3.6账号与个人中心.md) · [扫一扫](docs/V3.3扫一扫.md) · [Linux 服务器安装包](https://github.com/developer-aYou1002/TripBook/releases/tag/v3.6.1) · [智能规划](docs/V2.5智能规划.md) · [换机与备份](docs/V2.4使用指南.md) · [构建说明](docs/构建与维护.md)
+**[下载 Android v3.7.1](https://github.com/developer-aYou1002/TripBook/releases/download/v3.7.1/TripBook-v3.7.1.apk)** · [原 Neon 网页版](https://br-spring-resonance-br6asvmx-tripbook.compute.c-6.ap-southeast-1.aws.neon.tech/) · [Windows 与 iPhone 迁移](deploy/windows-server/GUIDE.md) · [升级与账号说明](docs/V3.6账号与个人中心.md) · [扫一扫](docs/V3.3扫一扫.md) · [Linux 服务器安装包](https://github.com/developer-aYou1002/TripBook/releases/tag/v3.6.1) · [智能规划](docs/V2.5智能规划.md) · [换机与备份](docs/V2.4使用指南.md) · [构建说明](docs/构建与维护.md)
+
+## 3.7.1 · 旅行库与账号界面
+
+[查看双端截图与升级步骤](docs/V3.7.1界面更新.md) · [离线图文指南](https://github.com/developer-aYou1002/TripBook/releases/download/v3.7.1/TripBook-3.7.1-Guide.html)
 
 <p>
-<img src="docs/screenshots/v2.4.0/出行工具.png" width="30%" alt="旅行总览">
-<img src="docs/screenshots/v2.5.0/智能规划.png" width="30%" alt="智能规划">
-<img src="docs/screenshots/v2.5.0/保护设置.png" width="30%" alt="返程保护">
+<img src="docs/screenshots/v3.7.1/android-login.png" width="29%" alt="安卓登录">
+<img src="docs/screenshots/v3.7.1/android-me.png" width="29%" alt="安卓个人中心">
+<img src="docs/screenshots/v3.7.1/iphone-home.png" width="24%" alt="iPhone 旅行库">
 </p>
 
-## 3.7.0 · 离线记账与逐项同步
+安卓登录支持逐框显示密码、键盘跳转和行内提示。在「我的」里可以直接进入账号与云端、同行同步和文件夹备份。iPhone 的旅行封面下方可以直接查账、导入和导出。旅行多时可用名称或地点搜索。
 
-[两台手机如何升级和核账](docs/V3.7精细化同步.md) · [Windows x64 正式包，含 iPhone 网页版](https://github.com/developer-aYou1002/TripBook/releases/download/v3.7.0/TripBook-v3.7.0-Windows-x64.zip) · [发布与校验](https://github.com/developer-aYou1002/TripBook/releases/tag/v3.7.0)
+### 离线记账与逐项同步
+
+[两台手机如何升级和核账](docs/V3.7精细化同步.md) · [Windows x64 正式包，含 iPhone 网页版](https://github.com/developer-aYou1002/TripBook/releases/download/v3.7.1/TripBook-v3.7.1-Windows-x64.zip) · [发布与校验](https://github.com/developer-aYou1002/TripBook/releases/tag/v3.7.1)
 
 两人把出发时间改成不同值时，各自新增的账目能先合并。冲突逐项确认，重复消费仅提醒。账本展示待上传笔数、最近 120 条修改和可恢复的已删账目。自动归档的新版冲突副本不计入总账。
 
-**升级顺序**　两端各自备份，Windows 备份并停旧服务，用原账号从新目录启动，再安装安卓更新和刷新原 iPhone 主屏幕应用。双方都到 3.7.0 后再编辑。旧程序无法完整读取带修改历史的旅行。
+**升级顺序**　两端各自备份，Windows 备份并停旧服务，用原账号从新目录启动，再安装安卓更新和刷新原 iPhone 主屏幕应用。从 3.6.2 升级时，等双方都更新再编辑。3.7.0 及 3.7.1 共用同步协议。
 
 ## 技术架构与离线使用
 
@@ -33,7 +39,7 @@
 
 ## Windows 私人服务器与首次配置
 
-[Windows x64 正式包](https://github.com/developer-aYou1002/TripBook/releases/download/v3.7.0/TripBook-v3.7.0-Windows-x64.zip) · [迁移与回退指南](deploy/windows-server/GUIDE.md) · [发布文件与校验](https://github.com/developer-aYou1002/TripBook/releases/tag/v3.7.0) · [Windows 验收](https://github.com/developer-aYou1002/TripBook/actions/runs/52661100463)
+[Windows x64 正式包](https://github.com/developer-aYou1002/TripBook/releases/download/v3.7.1/TripBook-v3.7.1-Windows-x64.zip) · [迁移与回退指南](deploy/windows-server/GUIDE.md) · [发布文件与校验](https://github.com/developer-aYou1002/TripBook/releases/tag/v3.7.1) · [Windows 验收](https://github.com/developer-aYou1002/TripBook/actions/runs/52661100463)
 
 Windows 在本机运行 PostgreSQL、API 和 iPhone 网页版。公开安装包不含私人地址、数据库内容、备份解锁码或管理员注册码。首次启动需要另行准备加密的 TripBook 迁移包和解锁码。自有数据仅从本机管理页导入，只将 3000 端口映射为 HTTPS。切换期间暂停在旧站写入。原服务保留切换前的内容，两端不会自动互相复制。
 
@@ -116,6 +122,7 @@ bash tests/run.sh
 
 | 标签 | 主要内容 |
 | --- | --- |
+| [v3.7.1](https://github.com/developer-aYou1002/TripBook/tree/v3.7.1) | 安卓原生账号与个人中心改版、iPhone 登录和旅行库更新、归档搜索与账本快捷入口 |
 | [v3.7.0](https://github.com/developer-aYou1002/TripBook/tree/v3.7.0) | 独立记账、逐项冲突、重复提醒、待上传笔数、修改历史和账目回收站 |
 | [v3.6.2](https://github.com/developer-aYou1002/TripBook/tree/v3.6.2) | Windows 私人服务器、本机加密备份、扫码配置、新站资料迁移 |
 | [v3.6.1](https://github.com/developer-aYou1002/TripBook/tree/v3.6.1) | 区分注册请求受阻与邀请码校验失败，支持不提交表单的连接检查 |
