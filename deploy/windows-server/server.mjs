@@ -7,7 +7,7 @@ import {packAssets} from '../../pwa/package.mjs';
 import {load,save,openDatabase,UserError} from './postgres.mjs';
 import {openSnapshot,newKey} from './snapshot.mjs';
 
-export const VERSION='3.7.2';
+export const VERSION='3.7.3';
 const local='127.0.0.1';
 const text='text/plain; charset=utf-8';
 function send(res,code,body='',type=text){
