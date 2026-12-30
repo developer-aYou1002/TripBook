@@ -58,6 +58,30 @@ export function storageError() {
   return reply(500, { error: 'storage_error' });
 }
 
+// The shared JavaScript engine validates each bill against its trip type.
+// The API enforces the common envelope on all writes, including manual backups.
+// A journal records device-supplied activity, never the caller's authority.
+const kinds = new Set(['add', 'edit', 'delete', 'restore', 'change', 'resolve']);
+function journal(value: unknown) {
+  if (!isObject(value) || value.version !== 1 || !Array.isArray(value.events) || value.events.length > 120)
+    invalid();
+  const seen = new Set<string>();
+  for (const event of value.events) {
+    if (!isObject(event)) invalid();
+    const { id, at, who, text, plan, type, bill } = event;
+    if (
+      typeof id !== 'string' || !/^[a-f0-9]{20}$/.test(id) || seen.has(id) ||
+      typeof at !== 'number' || !Number.isSafeInteger(at) || at <= 0 ||
+      typeof who !== 'string' || !who.length || who.length > 48 ||
+      typeof text !== 'string' || !text.length || text.length > 240 ||
+      typeof plan !== 'number' || !Number.isInteger(plan) || plan < 0 || plan > 7 ||
+      typeof type !== 'string' || !kinds.has(type) ||
+      (type === 'delete' ? !isObject(bill) : bill !== undefined)
+    ) invalid();
+    seen.add(id);
+  }
+}
+
 // Check bytes while reading as Content-Length may be missing.
 export async function payload(req: Request, op: Operation) {
   const type = req.headers.get('content-type');
@@ -96,6 +120,9 @@ export async function payload(req: Request, op: Operation) {
   }
   if (fields.includes('trip')) {
     if (!isObject(body.trip)) invalid();
+    // Only set this internal flag after checking the request field allowlist.
+    body.hasJournal = Object.hasOwn(body.trip, 'journal');
+    if (body.hasJournal) journal(body.trip.journal);
     let trip: string;
     try {
       trip = JSON.stringify(body.trip);

@@ -237,3 +237,72 @@ if ('url' in pool) {
     });
   });
 }
+
+test('3.7 journals survive offline catch-up, conflicting writers, backups and device replacement', async () => {
+  const call = client();
+  const { token, room } = await call('POST cloud/create', admin, input);
+  const { invite } = await call('POST invite', token, {});
+  const guest = await call('POST join', companion, { invite, device: 'iPhone' });
+  const old = { ...initial, title: '升级前' };
+  await call('PUT trip', token, { revision: 1, trip: old });
+  const bill = { id: 'bus', title: '车票', amount: 18.5, day: 0, payer: 0, category: 'transport' };
+  const remove = {
+    id: '0123456789abcdef1234', at: Date.now(), who: '甲', text: '删除车票', type: 'delete', plan: 0, bill,
+  };
+  const next = { ...old, journal: { version: 1, events: [remove] } };
+  await call('PUT trip', guest.token, { revision: 2, trip: next });
+  assert.equal((await call('PUT trip', token, { revision: 2, trip: old }, 409)).error, 'conflict');
+  assert.equal((await call('PUT trip', token, { revision: 3, trip: old }, 409)).error, 'upgrade_required');
+  await call('PUT trip', token, { revision: 3, trip: old, hasJournal: true }, 400);
+  assert.deepEqual(await call('GET trip?since=2', token), { status: 200, revision: 3, trip: next });
+  await pool.migrate();
+  const archives = (await call('GET cloud/list', admin)).backups.filter((r: {room: string}) => r.room === room);
+  assert.equal(archives.length, 3);
+  assert.deepEqual((await call('POST cloud/read', admin, { id: archives[0].id })).trip, next);
+  assert.deepEqual((await call('POST cloud/read', admin, { id: archives[1].id })).trip, old);
+  const replacement = await call('POST cloud/restore', admin, { device: '新手机', room });
+  assert.deepEqual(replacement.trip, next);
+
+  // Same revision, two writers. The loser must fetch and merge before retry.
+  const candidates = ['甲', '乙'].map((who, i) => ({
+    ...next, plans: [{entries: [{...bill, id: 'meal-' + i, amount: [80,35][i]}]}],
+    journal: { version: 1, events: [remove, {
+      id: String(i).repeat(20), at: remove.at + i + 1, who, text: '新增餐费', type: 'add', plan: 0,
+    }] },
+  }));
+  const race = await Promise.all([replacement.token, guest.token].map((key, i) =>
+    call('PUT trip', key, { revision: 3, trip: candidates[i] }, 0),
+  ));
+  assert.deepEqual(race.map((r) => r.status).sort(), [200, 409]);
+  const winner = race.findIndex((r) => r.status === 200);
+  assert.deepEqual((await call('GET trip', replacement.token)).trip, candidates[winner]);
+  const combined = {
+    ...next, plans: [{entries: candidates.flatMap(t => t.plans[0].entries)}],
+    journal: { version: 1, events: [remove, ...candidates.map(t => t.journal.events[1])] },
+  };
+  await call('PUT trip', winner ? replacement.token : guest.token, { revision: 4, trip: combined });
+  assert.deepEqual((await call('GET trip', guest.token)).trip, combined);
+  await call('POST leave', replacement.token, {});
+});
+
+test('journal validation applies to create, backup and PUT without advancing the revision', async () => {
+  const call = client();
+  const event = { id: 'f'.repeat(20), at: Date.now(), who: '🌊'.repeat(24), text: '看海'.repeat(120),
+    type: 'resolve', plan: 7 };
+  const events = Array.from({length: 120}, (_, i) => ({...event, id: String(i).padStart(20, '0')}));
+  const full = { ...initial, journal: { version: 1, events } };
+  const { token } = await call('POST cloud/create', admin, { ...input, trip: full });
+  const bad = { ...initial, journal: null };
+  await call('POST cloud/create', admin, { ...input, trip: bad }, 400);
+  await call('POST cloud/backup', admin, { trip: bad }, 400);
+  for (const journal of [
+    null, 1, {version: 2, events: []}, {version: 1}, {version: 1, events: [...events, event]},
+    {version: 1, events: [event, event]},
+    ...[null, {...event, id: '-'}, {...event, at: 0}, {...event, at: 1.5}, {...event, who: ''},
+      {...event, who: event.who + 'A'}, {...event, text: event.text + 'B'}, {...event, plan: 8},
+      {...event, type: 'wrong'}, {...event, type: 'delete'}, {...event, type: 'delete', bill: []},
+    ].map(row => ({version: 1, events: [row]})),
+  ]) await call('PUT trip', token, { revision: 1, trip: { ...initial, journal } }, 400);
+  assert.deepEqual(await call('GET trip', token), { status: 200, revision: 1, trip: full });
+  await call('POST leave', token, {});
+});
