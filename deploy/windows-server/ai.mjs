@@ -1,47 +1,88 @@
-// Only the Windows service can hold a shared DeepSeek credential. This state
-// lives beside the protected database configuration, outside all trip data.
+// Windows is the only holder of shared keys. Policy and quota changes use the
+// same revision and atomic protected file as the pre-3.12 DeepSeek grants.
 import {random,digest,reply} from '../../neon/protocol.ts';
 import {createRelay} from './deepseek.mjs';
+import {createMapRelay} from './amap.mjs';
+import {defaults,validLimits,counters,report,reserve,addTokens} from './meter.mjs';
 
 const denied=()=>reply(403,{error:'forbidden'});
 const bad=()=>reply(400,{error:'invalid_request'});
 const stale=()=>reply(409,{error:'policy_changed'});
-const fields=(obj,keys)=>obj&&typeof obj==='object'&&!Array.isArray(obj)
-  && Object.keys(obj).length===keys.length && keys.every(k=>Object.hasOwn(obj,k));
+const object=obj=>obj&&typeof obj==='object'&&!Array.isArray(obj);
+const fields=(obj,keys)=>object(obj)&&Object.keys(obj).length===keys.length&&keys.every(k=>Object.hasOwn(obj,k));
+const assignment=body=>object(body)&&typeof body.revision==='string'&&
+  typeof body.profileId==='string'&&/^[1-9][0-9]{0,18}$/.test(body.profileId)&&
+  Object.keys(body).length>=3&&Object.keys(body).every(k=>['profileId','mode','mapMode','revision','limits'].includes(k))&&
+  ['mode','mapMode'].every(k=>!Object.hasOwn(body,k)||['shared','personal'].includes(body[k]))&&
+  (!Object.hasOwn(body,'limits')||validLimits(body.limits));
 
 export function createAi({pool,initial,save,fetchImpl}){
-  const relay=createRelay({fetchImpl});
-  let state=initial||{revision:random(),key:'',shared:[]};
-  const shared=id=>state.shared.includes(id);
+  const deepseek=createRelay({fetchImpl}),amap=createMapRelay({fetchImpl});
+  let state={revision:random(),key:'',shared:[],mapKey:'',mapShared:[],limits:defaults,perUser:{},...initial};
+  const shared=(id,map)=>state[map?'mapShared':'shared'].includes(id);
+  const mode=(id,map)=>shared(id,map)?'shared':'personal';
   const live=new Map();
   let requests=0,closed=false;
-  function abort(id){
-    for(const [controller,owner] of live)if(!id||owner===id)controller.abort();
+  function abort(id,services){
+    for(const [controller,owner] of live)
+      if((!id||owner.id===id)&&(!services||services.includes(owner.service)))controller.abort();
   }
-  const status=()=>({revision:state.revision,configured:!!state.key,count:state.shared.length});
-  // save() checks the revision again inside the single writer shared with
-  // address changes. Publish only after the protected settings were replaced.
-  async function change(expected,key,ids,id){
+  const status=()=>({revision:state.revision,configured:!!state.key,count:state.shared.length,
+    mapConfigured:!!state.mapKey,mapCount:state.mapShared.length});
+  async function summary(){
+    const usage=await counters(pool);
+    return {...status(),...report(usage,state)};
+  }
+  async function change(expected,patch,id,services){
     if(closed||expected!==state.revision)return false;
-    const next={revision:random(),key,shared:ids};
+    const next={...state,...patch,revision:random()};
     return save(next,()=>!closed&&expected===state.revision,()=>{
       state=next;
-      abort(id);
+      if(services.length)abort(id,services);
     });
   }
   async function configure(body){
-    if(!fields(body,['key','revision'])||typeof body.key!=='string'||
-       (body.key!==''&&!/^[A-Za-z0-9_~.+/=-]{12,512}$/.test(body.key)))return 400;
-    // Clearing a key also clears grants. A future key starts opt-in again.
-    return await change(body.revision,body.key,body.key?state.shared:[])?200:409;
+    if(fields(body,['limits','revision'])&&validLimits(body.limits,true))
+      return await change(body.revision,{limits:body.limits},null,[])?200:409;
+    const map=fields(body,['mapKey','revision']);
+    if(!map&&!fields(body,['key','revision']))return 400;
+    const key=map?'mapKey':'key',ids=map?'mapShared':'shared',value=body[key];
+    const pattern=map?/^[A-Za-z0-9]{32}$/:/^[A-Za-z0-9_~.+/=-]{12,512}$/;
+    if(typeof value!=='string'||(value!==''&&!pattern.test(value)))return 400;
+    return await change(body.revision,{[key]:value,[ids]:value?state[ids]:[]},null,[map?'amap':'deepseek'])?200:409;
   }
   async function list(){
-    const {rows}=await pool.query(`SELECT id,profile_id,username,nickname FROM tripbook.accounts
-      WHERE username IS NOT NULL ORDER BY profile_id`);
-    return reply(200,{...status(),users:rows.map(u=>({
+    const [{rows},usage]=await Promise.all([pool.query(`SELECT id,profile_id,username,nickname FROM tripbook.accounts
+      WHERE username IS NOT NULL ORDER BY profile_id`),counters(pool)]);
+    return reply(200,{...status(),...report(usage,state),users:rows.map(u=>({
       profileId:String(u.profile_id),username:u.username,nickname:u.nickname||'',
-      mode:shared(u.id)?'shared':'personal'
+      mode:mode(u.id,false),mapMode:mode(u.id,true),...report(usage,state,u.id)
     }))});
+  }
+  async function assign(body){
+    if(!assignment(body))return bad();
+    const {rows:[target]}=await pool.query('SELECT id FROM tripbook.accounts WHERE profile_id::text=$1 AND username IS NOT NULL',[body.profileId]);
+    if(!target||body.revision!==state.revision)return stale();
+    const patch={},services=[];
+    for(const [field,key,ids,service] of [['mode','key','shared','deepseek'],['mapMode','mapKey','mapShared','amap']]){
+      if(!body[field])continue;
+      const next=new Set(state[ids]);
+      if(body[field]==='shared'){
+        if(!state[key])return reply(409,{error:'key_required'});
+        next.add(target.id);
+      }else next.delete(target.id);
+      if(next.size!==state[ids].length){
+        patch[ids]=[...next];
+        services.push(service);
+      }
+    }
+    if(body.limits){
+      patch.perUser={...state.perUser};
+      if(body.limits.deepseek||body.limits.amap)patch.perUser[target.id]=body.limits;
+      else delete patch.perUser[target.id];
+    }
+    if(Object.keys(patch).length&&!await change(body.revision,patch,target.id,services))return stale();
+    return list();
   }
   async function handle(op,auth,body,signal){
     if(closed)return reply(503);
@@ -54,36 +95,39 @@ export function createAi({pool,initial,save,fetchImpl}){
         JOIN tripbook.accounts a ON a.id=s.account WHERE s.token=$1 AND s.expires>clock_timestamp()
         AND a.username IS NOT NULL`,[digest(bearer[1])]);
       if(!user)return reply(401,{error:'unauthorized'});
-      if(op!=='chat'&&op!=='assign'&&!fields(body,[]))return bad();
+      if(!['chat','assign','amap'].includes(op)&&!fields(body,[]))return bad();
+      const id=user.id;
       if(op==='policy'){
-        const on=shared(user.id);
-        return reply(200,{mode:on?'shared':'personal',ready:on&&!!state.key,revision:state.revision});
+        const usage=await counters(pool);
+        const own=report(usage,state,id);
+        // Only expose other accounts' contribution to a shared pool as a
+        // generic warning, never their limits, identities or statistics.
+        const alerts=new Set();
+        report(usage,state,null,service=>alerts.add(service));
+        if(shared(id,false)&&alerts.has('deepseek'))own.warnings.push('共享 DeepSeek 额度接近或已达上限');
+        if(shared(id,true)&&alerts.has('amap'))own.warnings.push('共享高德额度接近或已达上限');
+        return reply(200,{mode:mode(id,false),ready:shared(id,false)&&!!state.key,revision:state.revision,
+          mapMode:mode(id,true),mapReady:shared(id,true)&&!!state.mapKey,...own});
       }
       if(op==='users'||op==='assign'){
         if(user.is_admin!==true)return denied();
-        if(op==='users')return await list();
-        if(!fields(body,['profileId','mode','revision'])||typeof body.profileId!=='string'||
-          !/^[1-9][0-9]{0,18}$/.test(body.profileId)||!['shared','personal'].includes(body.mode))return bad();
-        const {rows:[target]}=await pool.query('SELECT id FROM tripbook.accounts WHERE profile_id::text=$1 AND username IS NOT NULL',[body.profileId]);
-        if(!target||body.revision!==state.revision)return stale();
-        const next=new Set(state.shared);
-        if(body.mode==='shared'){
-          if(!state.key)return reply(409,{error:'key_required'});
-          next.add(target.id);
-        }else next.delete(target.id);
-        if(next.size!==state.shared.length&&!await change(body.revision,state.key,[...next],target.id))return stale();
-        return await list();
+        return op==='users'?await list():await assign(body);
       }
-      if(op!=='chat'&&op!=='models')return reply(404);
-      if(!shared(user.id)||!state.key)return denied();
-      if(op==='chat'&&(!body||typeof body!=='object'||Array.isArray(body)))return bad();
-      const c=new AbortController(),current=state.key;
-      live.set(c,user.id);
+      if(!['chat','models','amap'].includes(op))return reply(404);
+      const map=op==='amap',key=map?'mapKey':'key';
+      if(!shared(id,map)||!state[key])return denied();
+      if(!object(body))return bad();
+      const c=new AbortController(),current=state[key];
+      live.set(c,{id,service:map?'amap':'deepseek'});
       signal.addEventListener('abort',()=>c.abort(),{once:true});
       if(signal.aborted)c.abort();
+      const valid=()=>!closed&&!c.signal.aborted&&shared(id,map)&&state[key]===current;
+      let day;
       try{
-        return await relay({account:user.id,key:current,body:op==='models'?null:body,
-          signal:c.signal,valid:()=>!closed&&!c.signal.aborted&&shared(user.id)&&state.key===current});
+        return await (map?amap:deepseek)({account:id,key:current,body:op==='models'?null:body,
+          signal:c.signal,valid,
+          charge:async category=>!!(day=await reserve(pool,()=>state,id,category,valid)),
+          recordTokens:n=>addTokens(pool,id,day,n)});
       }finally{
         // The caller closes the signal after piping the last byte, including
         // on downstream disconnect. Keep pending streams revocable until then.
@@ -92,5 +136,5 @@ export function createAi({pool,initial,save,fetchImpl}){
       }
     }finally{requests--}
   }
-  return {handle,status,configure,close(){closed=true;abort()}};
+  return {handle,status,summary,configure,close(){closed=true;abort()}};
 }

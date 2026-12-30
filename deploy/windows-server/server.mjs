@@ -9,7 +9,7 @@ import {packAssets} from '../../pwa/package.mjs';
 import {load,save,openDatabase,UserError} from './postgres.mjs';
 import {openSnapshot,newKey} from './snapshot.mjs';
 
-export const VERSION='3.11.1';
+export const VERSION='3.12.0';
 const local='127.0.0.1';
 const text='text/plain; charset=utf-8';
 function send(res,code,body='',type=text){
@@ -72,14 +72,14 @@ export async function start({root,bin,adminPort=3001,publicPort=3000,fetchImpl})
     if(url.origin!==origin)return send(res,400);
     if(url.pathname.startsWith('/v1/ai/')){
       const op=url.pathname.slice(7);
-      if(!['policy','users','assign','chat','models'].includes(op))return send(res,404);
+      if(!['policy','users','assign','chat','models','amap'].includes(op))return send(res,404);
       if(req.method!=='POST'||url.search||!/^application\/json(?:;|$)/i.test(req.headers['content-type']||''))return send(res,400);
       if(!req.headers.authorization)return send(res,401,{error:'unauthorized'});
       const c=new AbortController();
       res.once('close',()=>c.abort());
       try{
         let data;
-        try{data=JSON.parse((await read(req,op==='chat'?768*1024:1024)).toString('utf8'))}
+        try{data=JSON.parse((await read(req,op==='chat'?768*1024:op==='amap'?8192:1024)).toString('utf8'))}
         catch(e){return send(res,e instanceof UserError?413:400)}
         const out=await ai.handle(op,req.headers.authorization,data,c.signal);
         res.writeHead(out.status,{...Object.fromEntries(out.headers),'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','X-Accel-Buffering':'no'});
@@ -127,6 +127,10 @@ export async function start({root,bin,adminPort=3001,publicPort=3000,fetchImpl})
     return {service:'tripbook-windows',version:VERSION,running:!!active,origin:active?.origin,build:bundle.build,
       publicPort,ai:ai?.status(),backup:last,warning:failMessage,busy};
   }
+  async function overview(){
+    const summary=await ai?.summary();
+    return {...status(),ai:summary};
+  }
   const files={'/':['panel.html','text/html; charset=utf-8'],'/panel.js':['panel.js','text/javascript'],'/qr.js':['../../pwa/qr.js','text/javascript']};
   const admin=listener(async(req,res)=>{
     const host=local+':'+adminPort;
@@ -136,15 +140,15 @@ export async function start({root,bin,adminPort=3001,publicPort=3000,fetchImpl})
       return send(res,200,await readFile(new URL(file,import.meta.url)),type);
     }
     if(req.headers.authorization!=='Bearer '+key)return send(res,403);
-    if(req.method==='GET'&&req.url==='/status')return send(res,200,status());
+    if(req.method==='GET'&&req.url==='/status')return send(res,200,await overview());
     if(req.method!=='POST')return send(res,404);
     if(busy||closing)return send(res,409,{error:'正在执行操作，请稍后重试。'});
     if(req.url==='/ai-key'&&active){
       let value;
       try{value=JSON.parse((await read(req,2048)).toString('utf8'))}catch{return send(res,400,{error:'密钥格式不正确。'})}
       const code=await ai.configure(value);
-      if(code!==200)return send(res,code,{error:code===409?'配置已变化，请点共享区域的「刷新」后重试。':'请检查密钥是否完整。'});
-      return send(res,200,status());
+      if(code!==200)return send(res,code,{error:code===409?'配置已变化，请点共享区域的「刷新」后重试。':'请检查密钥格式、调用上限及预警比例。'});
+      return send(res,200,await overview());
     }
     busy=true;
     try{
@@ -165,7 +169,7 @@ export async function start({root,bin,adminPort=3001,publicPort=3000,fetchImpl})
         const next={...active,origin};
         await save(root,next);active=next;
       }else return send(res,409,{error:'操作与当前状态不匹配，禁止覆盖已有数据。'});
-      send(res,200,status());
+      send(res,200,await overview());
     }finally{busy=false}
   });
   adminPort=await bind(admin,adminPort);

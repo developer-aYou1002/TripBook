@@ -1,17 +1,44 @@
 <!doctype html><html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>旅行手记 · 本机服务</title>
 <style>
-*{box-sizing:border-box}body{margin:0;background:#f4f6f1;color:#152f32;font:16px/1.7 system-ui,"Microsoft YaHei",sans-serif}
+*{box-sizing:border-box}body{margin:0;background:#f3f6fb;color:#142e4c;font:16px/1.7 system-ui,"Microsoft YaHei",sans-serif}
 main{max-width:860px;margin:auto;padding:36px 20px 70px}header,footer,.row{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
-small,aside,p{color:#506465;font-size:.94rem}header{letter-spacing:1px;font-weight:700}header b{color:#046d68}
+small,aside,p{color:#526780;font-size:.94rem}header{letter-spacing:1px;font-weight:700}header b{color:#225ab0}
 h1{font-size:clamp(26px,5vw,38px);margin:.8em 0 .1em;line-height:1.35}h2{font-size:20px;margin:0 0 6px}
-article{background:white;border:1px solid #dce3de;border-radius:22px;margin:20px 0;padding:clamp(16px,4vw,30px);box-shadow:0 6px 26px #14342e05}
-input,button{font:inherit;border-radius:12px;padding:11px 14px;max-width:100%}button{cursor:pointer;background:#00675d;color:#fff;border:1px solid #00675d;font-weight:600}
-button.secondary{background:#fff;color:#116459;border-color:#b4c7c2}button:disabled{opacity:.56}input{background:#f8faf8;border:1px solid #afc2bb;display:block;width:100%;margin:6px 0 16px}
+article{background:white;border:1px solid #dee6f2;border-radius:22px;margin:20px 0;padding:clamp(16px,4vw,30px);box-shadow:0 6px 26px #14346e05}
+input,button{font:inherit;border-radius:12px;padding:11px 14px;max-width:100%}button{cursor:pointer;background:#1861ca;color:#fff;border:1px solid #1861ca;font-weight:600}
+button.secondary{background:#fff;color:#225ab0;border-color:#bdd1ee}button:disabled{opacity:.56}input{background:#f8fafe;border:1px solid #afc2dc;display:block;width:100%;margin:6px 0 16px}
 label{font-weight:600}#notice:not(:empty){background:#fff0dc;border-radius:14px;padding:14px;color:#793716;white-space:pre-line}
 #qr svg{max-width:100%;height:auto;display:block}#qr{width:220px;flex:none;margin:auto}#entry{flex:1;min-width:min(300px,100%)}
-code,output{display:block;background:#f2f6f4;border-radius:9px;padding:10px;white-space:pre-wrap;word-break:break-all;margin:10px 0}
-strong{color:#07635f}p{margin:5px 0 15px}summary{cursor:pointer;color:#056359}details{margin:20px 0 0}details label{display:block;margin-top:16px}#exit{font-weight:500;color:#9a4025}footer{margin-top:18px}
+code,output{display:block;background:#f2f6fb;border-radius:9px;padding:10px;white-space:pre-wrap;word-break:break-all;margin:10px 0}
+strong{color:#1a55a0}p{margin:5px 0 15px}summary{cursor:pointer;color:#245eac}details{margin:20px 0 0}details label{display:block;margin-top:16px}#exit{font-weight:500;color:#9a4025}footer{margin-top:18px}
+
+#api{font-variant-numeric:tabular-nums}#api .row{gap:8px}#api h2{margin:0}#api h3{margin:0;font-size:17px}
+#api button{font-size:14px;padding:8px 13px}#api p,#api small,#api aside{font-size:14px}
+#api p{margin:8px 0 14px}#api details{margin-top:14px}#api summary{font-size:15px;font-weight:600}
+.pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.api-service{display:flex;flex-direction:column;border:1px solid #d9e5f6;padding:16px;border-radius:16px;background:#f8fbff}
+#deepMeters,#mapMeters{flex:1}
+.badge{font-size:13px;border-radius:8px;background:#e6f0ff;padding:3px 8px;color:#1354b2}
+.badge.idle{color:#556881;background:#e9edf2}
+#api details label{margin-top:10px;font-size:14px}
+#api input{padding:9px 12px;margin:4px 0 9px;height:44px}
+#api .check{display:flex;align-items:flex-start;gap:9px;font-weight:400;margin-bottom:12px}
+#api input[type=checkbox]{flex:none;height:18px;width:18px;margin-top:3px;accent-color:#1766ca}
+.meter{margin-top:12px;font-size:14px;color:#516782}
+.meter b{font-size:15px;color:#153650;font-weight:600}
+.meter.warn b,.meter.warn{color:#955004}
+.meter.full b,.meter.full{color:#a5301e}
+progress{display:block;appearance:none;width:100%;height:7px;margin:6px 0 0;border:0;border-radius:8px;overflow:hidden;background:#deebfb;--tint:#2874e3}
+.warn progress{--tint:#e3911d}.full progress{--tint:#c54227}
+progress::-webkit-progress-bar{background:#deebfb}progress::-webkit-progress-value{background:var(--tint);border-radius:8px}
+progress::-moz-progress-bar{background:var(--tint);border-radius:8px}
+#apiWarnings:not(:empty){background:#fff3df;border:1px solid #f9ddb1;color:#794205;font-size:14px;border-radius:12px;padding:10px 14px;margin-bottom:15px;white-space:pre-line}
+#api .pair.numbers-edit{gap:0 16px}#api .numbers-edit label{color:#324964}
+#api .line{border-top:1px solid #e4edf9;padding-top:12px}
+#api .month{margin:18px 0 8px}#api #aiNote:empty{margin:0}#api #aiNote{color:#194d9f}
+#api #aiNote.error{color:#aa371c}
+@media(max-width:670px){.pair{grid-template-columns:1fr}#api .row{gap:6px}main{padding-left:12px;padding-right:12px}.api-service{padding:13px}}
 </style></head><body><main>
 <header><b>TRIPBOOK　旅行手记</b><small>Windows · <span id="version"></span>　仅限本机</small></header>
 <h1 id="title">正在连接管理服务…</h1><aside id="hint">只把 127.0.0.1:3000 映射到樱花，管理端口 3001 请留在本机。</aside>
@@ -34,13 +61,47 @@ strong{color:#07635f}p{margin:5px 0 15px}summary{cursor:pointer;color:#056359}de
 <details><summary>第一次连接这台服务器</summary><p><strong>安卓</strong>　到「账号服务器」扫码或粘贴，检测并确认切换。<br><strong>iPhone</strong>　用相机扫码，在 Safari 添加到主屏幕后，从新图标登录或注册。</p></details>
 <details><summary>修改公网地址</summary><p>更换后请重新配置手机。iPhone 的网页存储按地址和端口分开，先导出旧站本机资料。</p>
 <label>新的樱花公网地址<input id="next" type="url"></label><button id="change">保存新入口</button></details></article>
-<article><div class="row"><h2>DeepSeek 共享</h2><div class="row"><strong id="aiStatus" aria-live="polite"></strong><button class="secondary" id="aiRefresh">刷新</button></div></div>
-<p>手机管理员在「我的 → AI 使用方式」按账号授权。已授权用户的请求会经过这台电脑，由你的 DeepSeek 账户付费。</p>
-<details id="aiDetails"><summary>配置或更换共享密钥</summary>
-<label>DeepSeek API Key<input type="password" id="aiSecret" placeholder="粘贴密钥，只需设置一次" autocomplete="new-password" maxlength="512" spellcheck="false"></label>
-<p>只在此电脑用当前 Windows 账号加密保存，不随备份迁移。更换后原有授权继续生效。移除会同时撤销全部授权。</p>
+<article id="api" aria-labelledby="apiTitle">
+<div class="row"><h2 id="apiTitle">API 授权管理</h2><div class="row"><small id="usageDay"></small><button class="secondary" id="aiRefresh">刷新</button></div></div>
+<p>此处统计经本机转发的共享调用。请在手机「我的 → API 授权管理」分别分配服务并设置每人每日上限。</p>
+<div id="apiWarnings" role="alert"></div>
+<div class="pair">
+<section class="api-service">
+<div class="row"><h3>DeepSeek</h3><strong id="aiStatus" class="badge"></strong></div>
+<div id="deepMeters"></div>
+<details id="aiDetails"><summary>管理 DeepSeek 密钥</summary>
+<label>DeepSeek API Key<input type="password" id="aiSecret" placeholder="粘贴完整密钥" autocomplete="new-password" maxlength="512" spellcheck="false"></label>
+<p>共享调用由管理员的 DeepSeek 账户付费。</p>
 <div class="row"><button id="aiSave">保存密钥</button><button class="secondary" id="aiClear">移除并撤销授权</button></div></details>
-<p id="aiNote" aria-live="polite"></p></article>
+</section>
+<section class="api-service">
+<div class="row"><h3>高德地图</h3><strong id="mapStatus" class="badge"></strong></div>
+<div id="mapMeters"></div>
+<details id="mapDetails"><summary>管理高德密钥</summary>
+<label>高德 Web 服务 Key<input type="password" id="mapSecret" placeholder="粘贴 32 位密钥" autocomplete="new-password" maxlength="64" spellcheck="false"></label>
+<label class="check"><input type="checkbox" id="mapAllowed">我已确认该密钥获得高德允许，可供获授权的用户使用。</label>
+<div class="row"><button id="mapSave">保存密钥</button><button class="secondary" id="mapClear">移除并撤销授权</button></div></details>
+</section>
+</div>
+<div class="row month"><h3>高德分类用量</h3><small id="usageMonth"></small></div>
+<div id="categories"></div>
+<details id="limitsDetails" class="line"><summary id="limitTitle">设置共享上限与预警</summary>
+<p>上限按请求次数计算，填 0 表示本机不限次数。到达预警线时在本页提醒，到达上限后暂停相应共享调用。服务商另有配额和计费规则。</p>
+<div class="pair numbers-edit">
+<label>DeepSeek 每日上限<input id="limit-deepseek" type="number" min="0" max="1000000" required></label>
+<label>高德每日总上限<input id="limit-amap" type="number" min="0" max="1000000" required></label>
+<label>DeepSeek 每月上限<input id="limit-monthlyDeepseek" type="number" min="0" max="100000000" required></label>
+<label>高德天气每月上限<input id="limit-weather" type="number" min="0" max="100000000" required></label>
+<label>高德地点搜索每月上限<input id="limit-places" type="number" min="0" max="100000000" required></label>
+<label>高德基础 LBS 每月上限<input id="limit-lbs" type="number" min="0" max="100000000" required></label>
+<label>预警线（1–100%）<input id="limit-threshold" type="number" min="1" max="100" required></label>
+</div>
+<div class="row"><button id="limitsSave">保存限额</button><button class="secondary" id="limitsCancel">放弃修改</button></div></details>
+<p id="aiNote" role="status" tabindex="-1"></p>
+<details class="line"><summary>密钥和统计说明</summary>
+<p>密钥仅由本机 Windows 账号加密保存，不随旅行备份迁移。更换密钥时保留原授权。移除密钥将撤销该服务的所有共享授权，不影响另一项服务。</p>
+<p>按北京时间统计。一次问答可能触发多次请求。个人密钥直连的用量不计入本页。已发往服务商的请求即使未成功也可能计入次数。Token 数仅供参考，账单以服务商为准。</p></details>
+</article>
 <article><h2>数据库与加密备份</h2><strong id="summary"></strong>
 <p id="history"></p><p id="time"></p><output id="path"></output><p>每次启动及持续运行每 24 小时备份一次。请定期将最新文件复制到另一处，与原解锁码分开保存。</p>
 <button class="secondary" id="backup">立即备份并校验</button></article></section>

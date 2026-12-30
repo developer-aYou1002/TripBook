@@ -10,7 +10,7 @@ import {issueInvite} from '../neon/registration.ts';
 import {newKey,seal,snapshot,openSnapshot} from '../deploy/windows-server/snapshot.mjs';
 const basedir=resolve(process.env.TRIPBOOK_PACKAGE||'.');
 const {start}=await import(pathToFileURL(join(basedir,'deploy/windows-server/server.mjs')));
-// Optional local upgrade rehearsal against an extracted, verified 3.6.2 release.
+// Optional local upgrade rehearsal against an extracted, verified earlier release.
 // Both versions use the isolated test profile, never the developer's settings.
 const initial=process.env.TRIPBOOK_PREVIOUS_PACKAGE?
   (await import(pathToFileURL(resolve(process.env.TRIPBOOK_PREVIOUS_PACKAGE,'deploy/windows-server/server.mjs')))).start:start;
@@ -20,8 +20,10 @@ const bin=process.platform==='win32'?undefined:process.env.PGMB;
 const calls=[];
 const options={adminPort:0,publicPort:0,bin,fetchImpl:async(url,init)=>{
   calls.push({url:String(url),auth:new Headers(init.headers).get('authorization')});
+  if(String(url).startsWith('https://restapi.amap.com/'))
+    return Response.json({status:'1',lives:[{weather:'晴',city:'南澳县'}]});
   if(String(url).endsWith('/models'))return Response.json({data:[{id:'deepseek-flash'}]});
-  return Response.json({choices:[{message:{content:'ok'},finish_reason:'stop'}]});
+  return Response.json({usage:{total_tokens:36},choices:[{message:{content:'ok'},finish_reason:'stop'}]});
 }};
 function mobile(server,path,body,token,host=hostname,ref=origin){
   return new Promise((resolve,reject)=>{
@@ -75,14 +77,23 @@ test('Windows x64 package: install once, sign up, verify persistence and restore
     const backup=(await admin('backup'))[1].backup;
     assert.equal(backup.counts.accounts,1);assert.equal(backup.counts.rooms,1);assert.equal(backup.counts.backups,2);
     const legacyArchive=await readFile(backup.file), legacy=openSnapshot(legacyArchive,key);
+    if(server.status().ai){
+      await configure(newKey());
+      await call('ai/assign',{profileId:user.profileId,mode:'shared',revision:server.status().ai.revision},user.token);
+    }
     const config=await readFile(join(root,'settings.dpapi'));
     await server.close();
     server=await start({...options,root});
     const info=server.status();
-    assert.equal(info.version,'3.11.1');
+    assert.equal(info.version,'3.12.0');
     assert.equal(info.running,true);
     assert.equal(info.origin,origin);
     assert.deepEqual(await readFile(join(root,'settings.dpapi')),config);
+    if(info.ai.configured){
+      const oldGrant=await call('ai/policy',{},user.token);
+      assert.equal(oldGrant.mode,'shared');assert.equal(oldGrant.mapMode,'personal');
+      await configure('');
+    }
     assert.equal(openSnapshot(await readFile(info.backup.file),key).digest,legacy.digest);
     assert.deepEqual(info.backup.journal,{rooms:0,events:0});
     assert.deepEqual((await call('trip',null,token)).trip,oldTrip);
@@ -137,7 +148,10 @@ test('Windows x64 package: install once, sign up, verify persistence and restore
     assert.equal((await mobile(server,'/v1/ai/assign',edit,user.token)).code,409);
     assert.ok(!JSON.stringify(allow).includes(secret));
     assert.equal((await check(user.token)).mode,'personal');
-    assert.deepEqual(await check(b.token),{mode:'shared',ready:true,revision:allow.revision});
+    const granted=await check(b.token);
+    assert.equal(granted.mode,'shared');assert.equal(granted.ready,true);
+    assert.equal(granted.mapMode,'personal');assert.equal(granted.mapReady,false);
+    assert.equal(granted.revision,allow.revision);
     assert.deepEqual(await check(a.token),await check(b.token));
     assert.equal(calls.length,0);
     await call('ai/models',{},b.token);
@@ -163,6 +177,77 @@ test('Windows x64 package: install once, sign up, verify persistence and restore
     assert.equal((await check(a.token)).mode,'personal');
     await configure(newKey());
     assert.equal((await mobile(server,'/v1/ai/models',{},b.token)).code,403);
+    // Exercise two sessions, the real quota table and upgraded per-user
+    // authorization. No private profile, live service or credentials involved.
+    const mapKey='M'.repeat(32);
+    const setGlobal=async patch=>{
+      const [status,r]=await admin('ai-key',JSON.stringify({revision:server.status().ai.revision,...patch}));
+      assert.equal(status,200);
+      assert.ok(!JSON.stringify(r).includes(mapKey));
+      return r.ai;
+    };
+    const change=async patch=>call('ai/assign',{profileId:a.profileId,revision:server.status().ai.revision,...patch},user.token);
+    const map={path:'v3/weather/weatherInfo',params:{city:'440523',extensions:'base'}};
+    const requestMap=t=>mobile(server,'/v1/ai/amap',map,t);
+    assert.equal((await requestMap(a.token)).code,403);
+    assert.equal((await mobile(server,'/v1/ai/assign',{profileId:a.profileId,revision:server.status().ai.revision,mapMode:'shared'},user.token)).code,409);
+    const setup=await setGlobal({mapKey});
+    assert.equal(setup.mapCount,0);
+    assert.equal(setup.usage.deepseek,1);
+    assert.equal(setup.usage.tokens,36);
+    assert.equal((await mobile(server,'/v1/ai/assign',{profileId:a.profileId,revision:setup.revision,mapMode:'shared'},a.token)).code,403);
+    assert.equal((await mobile(server,'/v1/ai/assign',{profileId:a.profileId,revision:setup.revision,limits:{amap:-1,deepseek:2}},user.token)).code,400);
+    const mapOnly=await change({mapMode:'shared',limits:{amap:1,deepseek:2}});
+    assert.ok(!JSON.stringify(mapOnly).includes(mapKey));
+    assert.equal(mapOnly.mapCount,1);
+    assert.equal((await check(b.token)).mapReady,true);
+    assert.equal((await check(b.token)).mode,'personal');
+    assert.equal((await requestMap(user.token)).code,403);
+    assert.equal((await mobile(server,'/v1/ai/amap',{...map,path:'v3/unlisted'},a.token)).code,400);
+    const pair=await Promise.all([requestMap(a.token),requestMap(b.token)]);
+    assert.deepEqual(pair.map(r=>r.code).sort(),[200,429]);
+    assert.equal(JSON.parse(pair.find(r=>r.code===429).text).error,'quota_exceeded');
+    assert.equal(JSON.parse(pair.find(r=>r.code===200).text).lives[0].weather,'晴');
+    assert.ok(!JSON.stringify(pair).includes(mapKey));
+    assert.equal(calls.filter(c=>c.url.startsWith('https://restapi.amap.com/')).length,1);
+    assert.equal(new URL(calls.at(-1).url).searchParams.get('key'),mapKey);
+    assert.ok(!calls.at(-1).auth);
+    assert.equal((await check(a.token)).usage.weather,1);
+    assert.equal((await check(user.token)).usage.amap,0);
+    const both=await change({mode:'shared'});
+    assert.equal(both.users.find(u=>u.profileId===a.profileId).mapMode,'shared');
+    assert.match((await check(b.token)).warnings.join(''),/高德/);
+    const chat=t=>mobile(server,'/v1/ai/chat',msg,t);
+    const simultaneous=await Promise.all([chat(a.token),chat(b.token)]);
+    assert.deepEqual(simultaneous.map(r=>r.code).sort(),[200,429]);
+    assert.equal((await check(b.token)).usage.tokens,72);
+    assert.equal((await check(b.token)).usage.todayDeepseek,2);
+    await change({limits:{amap:0,deepseek:0}});
+    const global=await setGlobal({limits:{...setup.limits,threshold:50,weather:1,monthlyDeepseek:2}});
+    assert.equal(global.warnings.length,2);
+    assert.equal((await chat(b.token)).code,429);
+    assert.equal((await requestMap(a.token)).code,429);
+    assert.equal((await check(b.token)).warnings.length,2);
+    assert.equal((await check(user.token)).warnings.length,0);
+    const newArchive=openSnapshot(await readFile((await admin('backup'))[1].backup.file),key);
+    assert.ok(!JSON.stringify(newArchive).includes(mapKey));
+    await server.close();server=await start({...options,root});
+    assert.equal((await check(b.token)).mapReady,true);
+    assert.equal((await check(b.token)).usage.todayAmap,1);
+    assert.equal((await check(b.token)).usage.tokens,72);
+    assert.equal((await chat(a.token)).code,429);
+    const noMaps=await setGlobal({mapKey:''});
+    assert.equal(noMaps.count,1);
+    assert.equal(noMaps.mapCount,0);
+    assert.equal((await requestMap(b.token)).code,403);
+    await setGlobal({mapKey});
+    assert.equal((await requestMap(a.token)).code,403);
+    await change({mapMode:'shared'});
+    await configure('');
+    assert.equal((await check(b.token)).mapMode,'shared');
+    assert.equal((await check(b.token)).mode,'personal');
+    await change({mapMode:'personal'});
+    assert.equal((await requestMap(b.token)).code,403);
     assert.deepEqual((await call('trip',null,token)).trip,modern);
     await server.close();
 

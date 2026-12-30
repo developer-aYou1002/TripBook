@@ -1,4 +1,5 @@
 // Local PostgreSQL cluster per Windows profile. No network database mode or demo fallback.
+import {installMeter} from './meter.mjs';
 import {createRequire} from 'node:module';
 import {fileURLToPath} from 'node:url';
 import {execFileSync} from 'node:child_process';
@@ -120,6 +121,7 @@ export async function openDatabase(root,config,seed,bin=clusterBin){
       }finally{c.release()}
     }
     await app.query('SELECT a.profile_id,r.revision FROM tripbook.accounts a,tripbook.rooms r LIMIT 0');
+    await installMeter(owner);
     return {app,archive,close};
   }catch(e){await close();throw e}
 }
