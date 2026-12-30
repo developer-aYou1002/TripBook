@@ -25,8 +25,6 @@ jobs:
         run: |
           npm ci --prefix neon --include=dev --ignore-scripts --no-audit --no-fund
           if ($LASTEXITCODE -ne 0) { exit 1 }
-          node --test neon/api.test.ts
-          if ($LASTEXITCODE -ne 0) { exit 1 }
           node pwa/build.mjs
           if ($LASTEXITCODE -ne 0) { exit 1 }
           python deploy/windows-server/package.py
@@ -36,6 +34,9 @@ jobs:
         run: |
           Expand-Archive -Path build/TripBook-v3.7.0-Windows-x64.zip -DestinationPath build/win
           $env:TRIPBOOK_PACKAGE=(Resolve-Path "build/win/TripBook-Server-370").Path
+          # Exercise the shipped runtime. The runner default may predate node:crypto Argon2.
+          & "$env:TRIPBOOK_PACKAGE/runtime/node.exe" --test neon/api.test.ts
+          if ($LASTEXITCODE -ne 0) { exit 1 }
           & "$env:TRIPBOOK_PACKAGE/runtime/node.exe" --test tests/server-snapshot.test.mjs tests/server-windows-live.mjs
           if ($LASTEXITCODE -ne 0) { exit 1 }
           python tests/server-launchers.py
