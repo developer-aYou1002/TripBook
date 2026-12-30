@@ -20,11 +20,32 @@ const T=(()=>{
  const photo=v=>{if(!v)return '';check(typeof v==='string'&&v.length<=14500000&&/^data:image\/(jpeg|png|webp);base64,[0-9a-zA-Z+/]+={0,2}$/.test(v),'请使用内嵌照片或包含照片的 ZIP');return v};
  const id=v=>{if(!v)return unique();check(typeof v==='string'&&/^[A-Za-z0-9_-]{1,64}$/.test(v),'无效的记录编号');return v};
  const checkIds=xs=>check(new Set(xs.map(x=>x.id)).size===xs.length,'同一方案内存在重复编号');
+ function journal(j,island){
+  check(j&&j.version===1,'修改记录版本不受支持');
+  const events=list(j.events,120).map(e=>{
+   check(typeof e.id==='string'&&/^[a-f0-9]{20}$/.test(e.id)&&['add','edit','delete','restore','change','resolve'].includes(e.type),'修改记录无效');
+   const row={id:e.id,at:num(e.at,1,Number.MAX_SAFE_INTEGER),who:str(e.who,48,true),type:e.type,plan:num(e.plan,0,island?1:7),text:str(e.text,240,true)};
+   if(e.ref!==undefined){check(typeof e.ref==='string'&&e.ref.length<=80);row.ref=e.ref}
+   if(e.type==='delete'){
+    const b=e.bill;
+    check(b&&typeof b.id==='string'&&b.id.length>0&&b.id.length<=80&&typeof b.item==='string'&&b.item.length<=80,'回收站记录无效');
+    if(island){
+     check(['pre','01-01','01-02'].includes(b.day)&&[undefined,'me','other','both'].includes(b.payer)&&typeof b.memo==='string'&&b.memo.length<=80);
+     row.bill={id:b.id,item:b.item,amount:num(b.amount,1,999999900),...(b.payer?{payer:b.payer}:{}),day:b.day,memo:b.memo};
+    }else row.bill={id:id(b.id),item:b.item?id(b.item):'',title:str(b.title,60,true),category:kind(b.category),amount:money(num(b.amount,0.01,9999999,false)),day:num(b.day,0,59),payer:num(b.payer,-1,19),memo:str(b.memo,500)};
+    row.slot=str(e.slot,60,true);
+   }
+   return row;
+  });
+  checkIds(events);
+  return {version:1,events};
+ }
  function normalize(x){
   check(x&&typeof x==='object','旅行内容为空');
   const t={id:id(x.id),title:str(x.title,60,true),kind:x.kind??'custom',origin:str(x.origin),destination:str(x.destination),
     start:str(x.start,10,true),people:num(x.people??2,1,20),budget:money(x.budget),currency:'CNY',cover:photo(x.cover),
     archived:x.archived===true,modified:num(x.modified??Date.now(),0,Number.MAX_SAFE_INTEGER)};
+  if(x.journal!==undefined)t.journal=journal(x.journal,t.kind==='nanao');
   if(x.syncCopy===true)t.syncCopy=true;
   check(/^\d{4}-\d{2}-\d{2}$/.test(t.start)&&t.start>='1900-01-01'&&t.start<'9999-01-01'&&plus(t.start,0)===t.start,'出发日期无效');
   check(!x.currency||x.currency==='CNY','目前仅支持人民币');
@@ -113,11 +134,11 @@ const T=(()=>{
   const d=parse(text);
   return d?.format==='tripbook-library'?d:fromPackage(d);
  }
- const envelope=t=>{const {undo,...trip}=t;return {format:'tripbook-trip',version:1,trip}};
+ const envelope=t=>{const {undo,journal,syncCopy,...trip}=t;return {format:'tripbook-trip',version:1,trip}};
  // 草稿和局部建议只用于预览；确认写入由旅行库统一处理。
  const planner=Object.freeze({version:1,get available(){return typeof DS!=='undefined'&&DS.hasKey()},
   generate(request){return PlannerEngine.generate(request)},
   revise(trip,day,instruction,ids){return PlannerEngine.revise(trip,day,instruction,ids)},
-  preview(obj){const t=fromPackage(obj);check(t.kind==='custom');t.archived=false;t.id=unique();t.cover='';t.names=Array.from({length:t.people},(_,i)=>'旅客'+(i+1));t.plans.forEach(p=>{p.entries=[];p.checks.forEach(a=>a.done=false);p.days.forEach(d=>d.items.forEach(a=>{a.done=false;a.closed=false;a.photo=''}))});return {trip:t,reports:t.plans.map(analyze)}}});
+  preview(obj){const t=fromPackage(obj);check(t.kind==='custom');delete t.journal;delete t.syncCopy;t.archived=false;t.id=unique();t.cover='';t.names=Array.from({length:t.people},(_,i)=>'旅客'+(i+1));t.plans.forEach(p=>{p.entries=[];p.checks.forEach(a=>a.done=false);p.days.forEach(d=>d.items.forEach(a=>{a.done=false;a.closed=false;a.photo=''}))});return {trip:t,reports:t.plans.map(analyze)}}});
  return {category,fmt,dollar,unique,iso,plus,dayName,minutes,time,check,parse,normalize,island,emptyPlan,cost,duration,schedule,analyze,totals,stats,parseImport,envelope,planner};
 })();

@@ -4,7 +4,8 @@ const fileKey='travel_copy_'+fileId, prefix='tb_';
 const keyFor=id=>standalone?fileKey:prefix+id;
 const pristineDoc='<!doctype html>\n'+document.documentElement.outerHTML.replace(/<script id="guidePayload" type="application\/json"[^>]*>[^<]*<\/script>/,'@@GUIDE_DATA@@');
 const cleanName=title=>title.replace(/[\\/:*?"<>|\x00-\x1f]/g,'_').trim().slice(0,50)||'旅行手记';
-function put(t){
+function put(t,track=false){
+ if(track)TravelActivity.track(allTrips.get(t.id),t);
  const encoded=JSON.stringify(t);
  if(!standalone)StoragePort.write(keyFor(t.id),encoded);
  else if(!volatile){try{StoragePort.write(keyFor(t.id),encoded)}catch{volatile=true;toast('浏览器无法保存，请重新导出本次修改。')}}
@@ -16,7 +17,7 @@ function mutate(fn,notice='',record=true){
  fn(edit.plans[edit.active],edit);
  edit.modified=Date.now();
  const next=normalize(edit);
- put(next);
+ put(next,true);
  if(record){undo.push(before);if(undo.length>18)undo.shift();redo=[]}
  current=next;dayIndex=Math.min(dayIndex,plan().days.length-1);
  hide();render();if(notice)toast(notice);
@@ -24,7 +25,7 @@ function mutate(fn,notice='',record=true){
 function replayStep(src,dst){
  if(!src.length)return;
  const next={...src.at(-1),modified:Date.now()};
- put(next);dst.push(current);src.pop();current=next;dayIndex=Math.min(dayIndex,plan().days.length-1);hide();render();
+ put(next,true);dst.push(current);src.pop();current=next;dayIndex=Math.min(dayIndex,plan().days.length-1);hide();render();
 }
 function exportGuide(t,type){
  const name=cleanName(t.title)+'-'+T.iso(new Date());
@@ -57,7 +58,7 @@ function newBook(id){
   imageField(t?.cover||'','选择封面照片'),
   f=>{
    const next=normalize({...(t||{plans:[T.emptyPlan(+f.count)]}),title:f.title,cover:f.image,modified:Date.now(),...(!locked?{people:+f.people,budget:+f.budget,start:f.start,origin:f.origin,destination:f.destination}:{})});
-   put(next);hide();
+   put(next,true);hide();
    if(current&&current.id===id){undo.push(current);if(undo.length>18)undo.shift();redo=[];current=next;render()}
    else if(!id){archive=false;goTrip(next.id)}else render();
   },id?'保存修改':'创建旅行');
@@ -132,7 +133,7 @@ Object.assign(actions,{
   StoragePort.remove(prefix+id);allTrips.delete(id);archive=false;go('home');toast('已删除旅行');
  },'确认删除',true),
  cloneTrip:id=>{
-  const t=T.parse(JSON.stringify(allTrips.get(id)));t.id=unique();t.title=t.title.slice(0,54)+' · 副本';t.modified=Date.now();t.archived=false;delete t.undo;
+  const t=T.parse(JSON.stringify(allTrips.get(id)));t.id=unique();t.title=t.title.slice(0,54)+' · 副本';t.modified=Date.now();t.archived=false;delete t.undo;delete t.journal;delete t.syncCopy;
   if(t.plans)t.plans.forEach(cleanPlan);
   if(t.data)for(const name of ['A','B'])Object.assign(t.data[name],{entries:[],steps:[],closed:[],checks:[]});
   put(t);archive=false;go('home');toast('已生成副本')

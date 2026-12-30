@@ -3,6 +3,7 @@
 ;(()=>{
  const sea=typeof IslandHost!=='undefined';
  if(standalone)return;
+ if(sea)window.trackIslandChanges=TravelActivity.track;
  const {check,normalize}=T, encode=JSON.stringify;
  const object=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);
  const same=(a,b)=>{
@@ -181,6 +182,10 @@
      if(path.at(-1)==='schedule')checkLegs(b,l,r,path);
      const result={};
      for(const k of new Set([...Object.keys(b),...Object.keys(l),...Object.keys(r)])){
+       if(!path.length&&k==='journal'){
+         result.journal=TravelActivity.union(l.journal?.events||[],r.journal?.events||[]);
+         continue;
+       }
        const get=x=>Object.hasOwn(x,k)?x[k]:undefined;
        const v=merge(get(b),get(l),get(r),[...path,k]);
        if(v!==undefined)result[k]=v;
@@ -251,7 +256,7 @@
  // advance the synthetic common ancestor. An interrupted PUT can be replayed.
  function partial(base,local,remote){
    const source=[base,local,remote],out=source.map(t=>T.parse(encode(t)));
-   const [B,L,R]=out.map(plans);
+   const [B,L,R]=out.map(plans),agreed=new Set();
    // A copied/reordered plan can share bill IDs with the original. There
    // is no stable plan key in legacy trips, so do not guess its destination.
    if(B.length!==L.length||B.length!==R.length)return;
@@ -264,14 +269,17 @@
      const ids=[...maps[0].keys(),...[...new Set(maps.flatMap(m=>[...m.keys()]))].filter(id=>!maps[0].has(id)).sort()];
      for(const id of ids){
        const [b,l,r]=maps.map(m=>m.get(id));
-       if(same(b,l)&&same(b,r))continue;
+       if(same(b,l)&&same(b,r)){agreed.add(i+':'+id);continue}
        let e;
        try{e=merge(b,l,r,['entries'])}catch(error){if(error instanceof Conflict)continue;throw error}
        if(custom&&e&&slots.some((p,j)=>e.day>=p.days.length||e.payer>=out[j].people||e.item&&!linked[j].has(e.item)))continue;
+       agreed.add(i+':'+id);
        for(const map of maps)if(e===undefined)map.delete(id);else map.set(id,e);
      }
      slots.forEach((p,j)=>{p.entries=ids.filter(id=>maps[j].has(id)).map(id=>maps[j].get(id))});
    }
+   const released=[local,remote].flatMap(t=>(t.journal?.events||[]).filter(e=>e.ref&&agreed.has(e.plan+':'+e.ref)));
+   if(released.length)for(const t of out)t.journal=TravelActivity.union(t.journal?.events||[],released);
    const [next,download,upload]=out.map((t,i)=>same(t,source[i])?'':encode(decoded(encode(t))));
    if(download||upload||next)return {download,upload,base:next||encode(base)};
  }
@@ -280,6 +288,12 @@
    check(base.kind===local.kind&&remote.kind===base.kind,bad);
    const answers=T.parse(choicesText||'{}');check(object(answers),bad);
    const result={status:'conflict',local:encode(local),merged:'',summary:'',conflicts:[]};
+   if(answers.whole==='local'){
+     const chosen=T.parse(result.local);
+     chosen.journal=TravelActivity.union(local.journal?.events||[],remote.journal?.events||[]);
+     TravelActivity.record(chosen,'resolve',0,'整趟采用本机版本，保留双方修改记录');
+     return encode({...result,status:'push',merged:encode(decoded(encode(chosen))),summary:'已保留双方修改记录'});
+   }
    const ctx={rows:[],answers,used:new Set(),name:''};
    try{
      comparison=ctx;
@@ -290,6 +304,7 @@
        const first=ctx.rows[0];
        result.summary=first.label+' 有相互冲突的修改\n本机 '+first.local+'\n同行 '+first.remote;
      }else{
+       if(ctx.used.size)TravelActivity.record(candidate,'resolve',0,'逐项处理了 '+ctx.used.size+' 处冲突');
        const out=decoded(encode(candidate));
        if(!restoreLocal(normalize(out),old)&&!ctx.used.size)throw new Conflict('同行人的修改会影响本机照片，请先保留副本');
        result.status=same(local,remote)?'same':same(out,remote)?'pull':same(out,local)?'push':'merge';
@@ -356,5 +371,14 @@
    store(saved);display(saved);
    return encode({id:saved.id,snapshot:value});
  }
- window.tripSync=Object.freeze({snapshot,plan,apply,safe});
+ function review(id,baseText=''){
+   const t=project(read(id)),base=baseText?decoded(baseText):null;
+   return encode(TravelActivity.review(t,base,!!base&&!same(base,t)));
+ }
+ function recover(id,key){
+   const before=snapshot(id),draft=decoded(before);
+   TravelActivity.recover(draft,key);
+   return apply(id,before,encode(draft),false);
+ }
+ window.tripSync=Object.freeze({snapshot,plan,apply,safe,review,recover});
 })();

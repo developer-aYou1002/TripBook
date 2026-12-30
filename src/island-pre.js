@@ -15,7 +15,10 @@ const IslandHost=(()=>{
   const slot=getSlot(k);
   const copy={...record,modified:Date.now()};
   if(value===null)delete copy[slot];else copy[slot]=JSON.parse(value);
-  StoragePort.write(key,JSON.stringify(copy));record[slot]=copy[slot];record.modified=copy.modified;
+  if(slot==='data'&&copy.data)window.trackIslandChanges?.(record,copy);
+  StoragePort.write(key,JSON.stringify(copy));
+  record[slot]=copy[slot];record.modified=copy.modified;
+  if(copy.journal)record.journal=copy.journal;
  };
  const exit=()=>location.replace('index.html');
  // 原有的 HTML / JSON / CSV 下载交给系统“另存为”，保持原始导出文档不带 App 桥接代码。
