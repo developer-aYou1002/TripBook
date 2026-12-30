@@ -357,7 +357,7 @@ final class Deck {
         setting(files,"archive","恢复整库备份","","restore");
         setting(files,"book","体验示例攻略","","example");
         if(!d.optBoolean("hasIsland"))setting(files,"sunrise","恢复内置南澳攻略","","restoreIsland");
-        setting(files,"info","关于旅行手记","3.10.0","about");
+        setting(files,"info","关于旅行手记","3.11.0","about");
         LinearLayout actions=k.row();
         k.flex(actions,sessionAction("swap","切换账号","account:switch",LINK));k.gap(actions,10);
         k.flex(actions,sessionAction("logout","退出登录","account:logout",RED));

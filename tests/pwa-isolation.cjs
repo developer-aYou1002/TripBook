@@ -1,4 +1,4 @@
-// Account boundary and real service worker replacement. Use --from-390, --from-380, --from-374, --from-373, --from-372, --from-371, --from-370 or --from-362 for
+// Account boundary and real service worker replacement. Use --from-3100, --from-390, --from-380, --from-374, --from-373, --from-372, --from-371, --from-370 or --from-362 for
 // an earlier source with account-scoped data (the default old source is 3.5).
 // Run after node pwa/build.mjs. TRIPBOOK_PREVIOUS_WEB may point to the old
 // build folder containing pwa-assets.json. Uses loopback and synthetic data.
@@ -10,7 +10,7 @@ const {invite}=require('./pwa-login.cjs');
 async function main(){
  const proc=spawn(process.execPath,['pwa/serve.mjs'],{env:{...process.env,PORT:0,TRIPBOOK_TEST_INVITE:invite,TRIPBOOK_ADMIN:randomBytes(32).toString('hex')}});
  const previous=process.env.TRIPBOOK_PREVIOUS_WEB;
- const source=process.argv.find(x=>/^--from-(362|37[01234]|380|390)$/.test(x))?.slice(7);
+ const source=process.argv.find(x=>/^--from-(362|37[01234]|380|390|3100)$/.test(x))?.slice(7);
  const scopedUpgrade=!!(previous&&source);
  let browser,proxy,upgrading=!!previous;
  try{
@@ -111,7 +111,7 @@ async function main(){
      await p.locator('#tb-sync [role=status]').getByText(/已上传|双方已同步/).waitFor();
      await tap('关闭');assert.equal(await p.evaluate(()=>TripSync.status().pending),0);
      assert.deepEqual(failures,[]);
-     console.log('OK '+source.split('').join('.')+' -> 3.10.0 worker refresh, account, paused grant, unsynced title, old receipt + memo, offline restart, restore and resync');
+     console.log('OK '+(source==='3100'?'3.10.0':source.split('').join('.'))+' -> 3.11.0 worker refresh, account, paused grant, unsynced title, old receipt + memo, offline restart, restore and resync');
      return;
    }
    if(upgrading){
