@@ -184,7 +184,7 @@ final class Chat {
             ((GradientDrawable)hero.getBackground()).setCornerRadius(k.dp(22));k.pad(hero,19,19);
             k.add(hero,k.icon("spark",30,BLUE));
             k.add(hero,k.text(general()?"下一站，想去哪里？":"一起优化这趟行程",22,INK,true),14);
-            k.add(hero,k.text(general()?"聊聊目的地，或告诉我日期和人数，生成一份可编辑的旅行。":"开启高德联查，可按天气与交通调整行程。每次改动都由你确认。",14,0xff375671,false),8);
+            k.add(hero,k.text(general()?"聊聊目的地，或告诉我日期和人数，生成一份可编辑的旅行。":"联网搜索可查天气与公告，高德联查可查天气与路线。改动由你确认。",14,0xff375671,false),8);
             k.add(feed,hero);
             k.add(feed,k.text("试试这样问",13,MUTED,true),20);
             String[] prompts=general()?new String[]{"从深圳出发，周末两天去哪看海？","帮我新建一次旅行，出发日期是","两个人出发，怎么分配交通和住宿预算？"}:new String[]{"查天气和交通，优化路线并保留返程时间","我比计划晚了 30 分钟，帮我重排剩余行程","把第一天的午饭时间缩短 10 分钟","记一笔，第一天午饭 128 元，我付的","按类别分析目前的花费"};
@@ -293,7 +293,7 @@ final class Chat {
     private void submit(){
         String question=editor.getText().toString().trim();if(question.isEmpty()||!idle())return;
         if(!access.available()){privacy();return;}
-        if(amap.hasKey()&&!settings.contains("enabled")){
+        if(!access.webSearch()&&amap.hasKey()&&!settings.contains("enabled")){
             configure();toast("首次使用，请先选择是否开启高德联查，再发送问题");return;
         }
         if(question.matches("(?s).*[0-9A-Fa-f]{32}.*")||question.matches("(?s).*sk-[a-zA-Z0-9_-]{16,}.*")){toast("请勿在对话中发送密钥");return;}
@@ -307,11 +307,9 @@ final class Chat {
         port("read","{}",data->{
             if(!scope.equals(data.getString("scope"))){fail("方案已变化，请重新打开助手。");return;}
             model=data.getString("model");
-            JSONArray prompt=db.prompt(thread,data.optJSONObject("context"),q);
             boolean enabled=connected();
             JSONObject place=data.optJSONObject("context");
-            JSONObject system=prompt.getJSONObject(0);
-            system.put("content",system.getString("content")+"\n"+(enabled?SmartTools.RULES:"本轮没有开启高德联查，不得声称已查询。")+(reserve==0?"":"有返程时本次到站至少预留 "+reserve+" 分钟，不能缩短已有缓冲。"));
+            JSONArray prompt=ChatPrompt.compose(place,q,db.rows(thread,0),search,enabled,reserve);
             if(thread==0){feed.removeAllViews();heading.setText(q);}
             append("user",q);bubble("user",q);editor.setText("");
             TextView live=bubble("assistant",search?(thinking?"正在联网检索并思考…":"正在核对联网资料…"):thinking?"正在深度思考…":"正在连接…");bottom();

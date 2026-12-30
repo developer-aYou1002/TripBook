@@ -184,6 +184,72 @@ public final class TransportTest {
         code=403;fail(denied.plan(null,model,SYS,task,8192,false,true),"授权");
         check(calls==n+3&&stub.getURL().getHost().equals("account.invalid"),"no paid fallback after denial");code=200;
     }
+    // Exercise the same prompt composer as Chat, and inspect each transmitted
+    // body. A canned answer alone cannot detect contradictory source rules.
+    static void weatherSources(String origin,String bearer,String sse)throws Exception{
+        String question="广东省汕头市南澳县明天天气怎么样？",forecast="示例气象台公布的南澳县次日预报";
+        JSONObject trip=new JSONObject().put("city","深圳").put("start","2031-05-01");
+        java.util.List<String[]> history=java.util.Arrays.asList(new String[]{"user","OLD_QUESTION"},
+            new String[]{"assistant","以前没有启用联网搜索"},new String[]{"note","OLD_LOCAL_NOTE"});
+        DeepSeekTransport.Tools amap=new DeepSeekTransport.Tools(){
+            public JSONArray schemas()throws org.json.JSONException{
+                return new JSONArray().put(new JSONObject().put("type","function")
+                    .put("function",new JSONObject().put("name","amap_weather")));
+            }
+            public String invoke(String name,JSONObject args){throw new AssertionError("unexpected AMap action");}
+        };
+        for(boolean shared:new boolean[]{false,true})for(boolean deep:new boolean[]{false,true})
+        for(boolean web:new boolean[]{false,true})for(boolean maps:new boolean[]{false,true}){
+            DeepSeekTransport t=new DeepSeekTransport(deep);
+            if(shared)check(t.viaService(origin,bearer),"weather relay authorized");
+            int before=calls;
+            if(web)firstReply=searchReply("completed",forecast);
+            response=sse;
+            JSONObject context=shared?trip:null;
+            JSONArray messages=ChatPrompt.compose(context,question,history,web,maps,90);
+            String useModel=deep?"deepseek-v4-pro":model;
+            check(t.assistant(shared?null:KEY,useModel,messages,x->{},maps?amap:null,context,web?question:null).ok,"weather reply");
+            check(calls==before+(web?2:1),"no extra weather requests");
+            JSONObject answer=new JSONObject(stub.sent.toString("UTF-8"));
+            JSONArray turns=answer.getJSONArray("messages");
+            String system=turns.getJSONObject(0).getString("content");
+            check(answer.getBoolean("stream")&&useModel.equals(answer.getString("model")),"normal stream preserved");
+            check(!system.contains("仅在本轮已启用高德")&&!system.contains("不得声称已查询")&&
+                !system.contains("只用真实工具结果")&&system.contains("至少预留 90 分钟"),"independent sources with return buffer");
+            check(system.contains(maps?"高德联查已开启":"高德联查已关闭")&&answer.has("tools")==maps,"AMap independent");
+            if(maps)check(answer.getJSONArray("tools").toString().contains("amap_weather"),"weather tool supplied");
+            check(system.contains(web?"本轮联网搜索已开启":"本轮联网搜索已关闭"),"actual web mode");
+            check(!turns.toString().contains("OLD_LOCAL_NOTE")&&turns.getJSONObject(turns.length()-1).getString("content").equals(question),
+                "current question preserved, private notes excluded");
+            if(!web){
+                check(t.searchReport()==null&&!turns.toString().contains("web_reference"),"no web evidence when off");
+                continue;
+            }
+            JSONObject lookup=new JSONObject(previous.sent.toString("UTF-8"));
+            JSONArray search=lookup.getJSONArray("messages");
+            String policy=search.getJSONObject(0).getString("content");
+            check(policy.matches("(?s).*手机时间 [0-9-]{10} [0-9:]{5} [+-][0-9]{4}.*")&&policy.contains("主动调用联网搜索")
+                &&policy.contains("本次问题指定的地点和日期")&&policy.contains("实况或预报日期"),"weather search freshness and date priority");
+            check(search.length()==2&&!search.toString().contains("OLD_QUESTION")&&lookup.getJSONArray("tools").toString().contains("deepseek_web_search"),
+                "only one independent, private Flash lookup");
+            JSONObject query=new JSONObject(search.getJSONObject(1).getString("content"));
+            check(query.length()==(shared?3:1)&&query.getString("question").equals(question),"no extra user fields in weather query");
+            check(system.contains("本轮已有网页来源")&&system.contains("无需高德")&&!system.contains(forecast)
+                &&new JSONObject(turns.getJSONObject(1).getString("content")).getString("web_reference").equals(forecast)
+                &&DeepSeekSearch.note(t.searchReport()).contains("参考来源"),"use the isolated web evidence in both modes");
+        }
+        for(String status:new String[]{"failed","unused"}){
+            DeepSeekTransport t=new DeepSeekTransport();
+            firstReply=status.equals("failed")?searchReply("failed","STALE_WEATHER"):reply("stop","STALE_WEATHER",10);
+            response=sse;
+            JSONArray messages=ChatPrompt.compose(trip,question,history,true,false,0);
+            check(t.assistant(KEY,model,messages,x->{},null,trip,question).ok,"missing evidence");
+            JSONObject answer=new JSONObject(stub.sent.toString("UTF-8"));
+            String system=answer.getJSONArray("messages").getJSONObject(0).getString("content");
+            check(system.contains("本轮联网搜索已开启")&&system.contains(status.equals("failed")?"未取得可核对":"未触发网页搜索")
+                &&system.contains("不编造")&&!answer.toString().contains("STALE_WEATHER"),"unused and failed are distinct from disabled");
+        }
+    }
     static String privateDelta(String fragment)throws Exception{
         JSONObject delta=new JSONObject().put("reasoning_content",fragment).put("content","");
         return "data: "+new JSONObject().put("choices",new JSONArray().put(new JSONObject().put("delta",delta)))+"\n\n";
@@ -385,6 +451,7 @@ public final class TransportTest {
         check(!proxy.run(null,model,SYS,USER,1200,false).ok&&calls==sentBefore+1&&stub.getURL().getHost().equals("account.invalid"),"no fallback after revoke");
         code=200;
         webSearch(origin,bearer,chunk+end);
+        weatherSources(origin,bearer,chunk+end);
         thinking(origin,bearer,wire.toString()+end.replace("stop","tool_calls"),chunk+end,tools);
         DeepSeekTransport stopped=new DeepSeekTransport();
         int before=calls;
