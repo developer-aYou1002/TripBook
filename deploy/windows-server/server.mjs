@@ -143,7 +143,7 @@ export async function start({root,bin,adminPort=3001,publicPort=3000,fetchImpl})
       let value;
       try{value=JSON.parse((await read(req,2048)).toString('utf8'))}catch{return send(res,400,{error:'密钥格式不正确。'})}
       const code=await ai.configure(value);
-      if(code!==200)return send(res,code,{error:code===409?'配置已变化，请刷新管理页再试。':'请检查密钥是否完整。'});
+      if(code!==200)return send(res,code,{error:code===409?'配置已变化，请点共享区域的「刷新」后重试。':'请检查密钥是否完整。'});
       return send(res,200,status());
     }
     busy=true;

@@ -3,6 +3,25 @@ const el=id=>document.getElementById(id);
 const token=new URLSearchParams(location.hash.slice(1)).get('control');
 history.replaceState(null,'','/');
 let inProgress=false,aiRevision='';
+function showAi(ai){
+  if(aiRevision!==ai.revision)el('aiNote').textContent='';
+  aiRevision=ai.revision;
+  el('aiStatus').textContent=ai.configured?'已配置 · 已授权 '+ai.count+' 人':'未配置';
+  el('aiClear').hidden=!ai.configured;
+}
+async function refreshAi(manual){
+  if(inProgress||document.hidden||el('live').hidden||!token||(!manual&&el('aiDetails').open))return;
+  const before=aiRevision;
+  try{
+    const res=await fetch('/status',{headers:{Authorization:'Bearer '+token},redirect:'error',credentials:'omit',cache:'no-store'});
+    if(!res.ok)throw Error();
+    const data=await res.json();
+    if(!inProgress&&before===aiRevision&&(manual||!el('aiDetails').open))showAi(data.ai);
+  }catch{if(manual)el('aiNote').textContent='刷新失败，请重新打开管理页。'}
+}
+el('aiRefresh').onclick=()=>refreshAi(true);
+document.addEventListener('visibilitychange',()=>refreshAi(false));
+setInterval(()=>refreshAi(false),30000);
 function display(data){
   el('version').textContent=data.version;
   el('title').textContent=data.running?'本机服务已启动':'开始迁移到这台电脑';
@@ -10,9 +29,7 @@ function display(data){
   el('exit').hidden=false;
   el('notice').textContent=data.warning||'';
   if(!data.running)return;
-  aiRevision=data.ai.revision;
-  el('aiStatus').textContent=data.ai.configured?'已配置 · 已授权 '+data.ai.count+' 人':'未配置';
-  el('aiClear').hidden=!data.ai.configured;
+  showAi(data.ai);
   const url=data.origin+'/#tripbook-setup';
   el('url').textContent=url;
   el('qr').replaceChildren(window.tripInviteQr(url));
@@ -39,6 +56,7 @@ async function run(op,origin='',file,unlock=''){
     const data=await res.json();
     if(!res.ok)throw Error(data.error||'操作未完成');
     if(op==='ai-key'){
+      showAi(data.ai);
       el('aiDetails').open=false;
       el('aiNote').textContent=data.ai.configured?'已保存。请在安卓端测试连接，确认密钥有效。':'已移除，所有账号均使用自己的密钥。';
     }
@@ -50,7 +68,7 @@ async function run(op,origin='',file,unlock=''){
     }
     display(data);
     el('file').value=el('unlock').value=el('next').value='';
-  }catch(e){el('notice').textContent=e instanceof TypeError?'管理服务暂时不可用，请重新打开管理页。':e.message}
+  }catch(e){el(op==='ai-key'?'aiNote':'notice').textContent=e instanceof TypeError?'管理服务暂时不可用，请重新打开管理页。':e.message}
   finally{inProgress=false;document.querySelectorAll('button').forEach(b=>b.disabled=false)}
 }
 el('go').onclick=()=>run('install',el('origin').value.trim(),el('file').files[0],el('unlock').value.trim());

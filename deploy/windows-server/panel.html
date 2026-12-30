@@ -34,7 +34,7 @@ strong{color:#07635f}p{margin:5px 0 15px}summary{cursor:pointer;color:#056359}de
 <details><summary>第一次连接这台服务器</summary><p><strong>安卓</strong>　到「账号服务器」扫码或粘贴，检测并确认切换。<br><strong>iPhone</strong>　用相机扫码，在 Safari 添加到主屏幕后，从新图标登录或注册。</p></details>
 <details><summary>修改公网地址</summary><p>更换后请重新配置手机。iPhone 的网页存储按地址和端口分开，先导出旧站本机资料。</p>
 <label>新的樱花公网地址<input id="next" type="url"></label><button id="change">保存新入口</button></details></article>
-<article><div class="row"><h2>DeepSeek 共享</h2><strong id="aiStatus" aria-live="polite"></strong></div>
+<article><div class="row"><h2>DeepSeek 共享</h2><div class="row"><strong id="aiStatus" aria-live="polite"></strong><button class="secondary" id="aiRefresh">刷新</button></div></div>
 <p>手机管理员在「我的 → AI 使用方式」按账号授权。已授权用户的请求会经过这台电脑，由你的 DeepSeek 账户付费。</p>
 <details id="aiDetails"><summary>配置或更换共享密钥</summary>
 <label>DeepSeek API Key<input type="password" id="aiSecret" placeholder="粘贴密钥，只需设置一次" autocomplete="new-password" maxlength="512" spellcheck="false"></label>
