@@ -332,7 +332,7 @@ final class Deck {
         LinearLayout info=group(root,"了解旅行手记");
         entry(info,"book","体验示例攻略","两天一夜 · 晴雨两种走法","example");
         if(!d.optBoolean("hasIsland"))entry(info,"sunrise","恢复内置南澳攻略","","restoreIsland");
-        entry(info,"info","关于旅行手记","3.7.1 · 使用说明与图片来源","about");
+        entry(info,"info","关于旅行手记","3.7.2 · 使用说明与图片来源","about");
         LinearLayout actions=k.row();
         k.flex(actions,sessionAction("swap","切换账号","account:switch",LINK));k.gap(actions,10);
         k.flex(actions,sessionAction("logout","退出登录","account:logout",RED));

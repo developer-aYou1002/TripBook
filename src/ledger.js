@@ -4,13 +4,13 @@ function checkPage(){return travelLedger.checks()}
 
 const travelLedger=(()=>{
  const modes={entries:'实付明细',budget:'预算对照',aa:'AA 分摊'};
- const colors={rail:'#247e7c',room:'#50718e',food:'#c17043',bus:'#87a474',spot:'#aa7794',other:'#819193'};
+ const colors={rail:'#1764ef',room:'#50718e',food:'#c17043',bus:'#87a474',spot:'#aa7794',other:'#819193'};
  const payerName=i=>i<0?'共同支付':current.names[i];
  const labelDay=i=>'第 '+(i+1)+' 天 · '+dayName(current.start,i);
  const listed=p=>p.days.flatMap((d,i)=>d.items.map(a=>({a,day:i})));
  const findItem=(p,id)=>listed(p).find(x=>x.a.id===id)?.a;
  const roundShare=(total,n,i)=>Math.floor(total/n)+(i<total%n?1:0);
- const bar=(n,d,color)=>`<div style="height:6px;background:#e9efeb;border-radius:6px;overflow:hidden;margin-top:7px"><div style="background:${color};height:100%;width:${d?Math.min(100,100*n/d):0}%"></div></div>`;
+ const bar=(n,d,color)=>`<div style="height:6px;background:#e3e9f0;border-radius:6px;overflow:hidden;margin-top:7px"><div style="background:${color};height:100%;width:${d?Math.min(100,100*n/d):0}%"></div></div>`;
  let scope='',view='entries',filter='',limit=40,expanded=null;
  function page(){
   const p=plan(),s=T.totals(p),budget=dollar(current.budget),rows=listed(p),delta=budget-s.forecast;
@@ -22,8 +22,8 @@ const travelLedger=(()=>{
    `<section class="card summary"><div class="row"><small class="grow">${text(p.title)} · 实付 ${p.entries.length} 笔</small>${btn('billBudget','改预算','minibtn','edit')}</div>
     <div class="amount">${fmt(s.actual)}</div><small>${current.people} 人 · 人均约 ${fmt(Math.round(s.actual/current.people))}</small>
     <div class="divider"></div><div class="row"><span>预计 ${fmt(s.forecast)}</span><span>预算 ${budget?fmt(budget):'—'}</span></div>
-    ${budget?bar(s.forecast,budget,delta<0?'#f4a579':'#7cd7c8'):''}
-    <div class="row" style="margin-top:8px"><small>预计还需 ${fmt(s.forecast-s.actual)}</small><b style="font-size:14px;color:${budget&&delta<0?'#ffca9f':'#cff6e4'}">${balance}</b></div></section>`+
+    ${budget?bar(s.forecast,budget,delta<0?'#f4a579':'#87caff'):''}
+    <div class="row" style="margin-top:8px"><small>预计还需 ${fmt(s.forecast-s.actual)}</small><b style="font-size:14px;color:${budget&&delta<0?'#ffca9f':'#dfedff'}">${balance}</b></div></section>`+
     btn('bill','记一笔','primary full','add')+`<div class="selector" style="margin-top:12px">${tabs}</div>`+
     (view==='aa'?aaPage(p,s):view==='budget'?budgetPage(p,s,rows):entryPage(p,s,rows));
  }
@@ -177,7 +177,7 @@ const travelLedger=(()=>{
  function checks(){
   const p=plan(),n=p.checks.length,done=p.checks.filter(c=>c.done).length;
   const head=sectionTop('旅行清单','overview',btn('ckAdd','新增','pill','add'))+
-   `<section class="card summary"><small>${text(p.title)} · 准备进度</small><div class="amount">${done} / ${n}</div>${bar(done,n,'#7bddbd')}<div style="margin-top:12px">${n===0?'从第一件要做的事开始。':done===n?'准备好了，祝旅途愉快！':'还有 '+(n-done)+' 项待办'}</div></section>`;
+   `<section class="card summary"><small>${text(p.title)} · 准备进度</small><div class="amount">${done} / ${n}</div>${bar(done,n,'#87caff')}<div style="margin-top:12px">${n===0?'从第一件要做的事开始。':done===n?'准备好了，祝旅途愉快！':'还有 '+(n-done)+' 项待办'}</div></section>`;
   if(!n)return head+empty('添加出行提醒','例如订票、带证件或给相机充电。',btn('ckAdd','添加清单项','primary','add'));
   return head+'<section class="card checklist">'+p.checks.map((c,i)=>
    `<div class="row"><label class="check grow" style="min-height:54px"><input type="checkbox" data-a="ckToggle:${i}" ${c.done?'checked':''}><span>${text(c.title)}</span></label>${ib('ckEdit:'+i,'edit','编辑 '+c.title,'minibtn')}${ib('ckRemove:'+i,'trash','删除 '+c.title,'minibtn plain')}</div>`

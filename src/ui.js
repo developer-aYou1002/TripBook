@@ -24,7 +24,7 @@ const diagram={
   camera:'M3 7h4l2-3h6l2 3h4v13H3zM16 13a4 4 0 1 1-8 0 4 4 0 1 1 8 0'
 };
 const icon=n=>n?`<svg height="20" width="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${['drag','more'].includes(n)?3.5:1.8}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${diagram[n]||''}"/></svg>`:'';
-const mark=`<span class="mark"><svg viewBox="0 0 32 30" fill="none"><path d="M8 13a8 8 0 0 1 16 0" stroke="#e27b44" stroke-width="3"/><path d="M2 17q5-4 10 0t9 0 9 0M2 24q5-4 10 0t9 0 9 0" stroke="#086a65" stroke-width="2.8" stroke-linecap="round"/></svg>旅行手记</span>`;
+const mark=`<span class="mark"><svg viewBox="0 0 32 30" fill="none"><path d="M8 13a8 8 0 0 1 16 0" stroke="#e27b44" stroke-width="3"/><path d="M2 17q5-4 10 0t9 0 9 0M2 24q5-4 10 0t9 0 9 0" stroke="#1764ef" stroke-width="2.8" stroke-linecap="round"/></svg>旅行手记</span>`;
 const btn=(a,s,c='',i='',attr='')=>`<button type="button" class="${c}" data-a="${a}" ${attr}>${icon(i)}${text(s)}</button>`;
 const ib=(a,i,label,c='icon')=>btn(a,'',c,i,`aria-label="${text(label)}"`);
 const menu=(a,i,s,tip='',cls='')=>`<button type="button" class="linkrow ${cls}" data-a="${a}">${icon(i)}<span>${text(s)}${tip?'<small>'+text(tip)+'</small>':''}</span>${icon('next')}</button>`;

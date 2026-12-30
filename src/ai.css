@@ -2,37 +2,37 @@
 /* Trips and planning share the same typographic scale and touch targets. */
 .homeQuick{display:grid;grid-template-columns:1.32fr 1fr 1fr;gap:8px}
 .homeQuick button{white-space:nowrap;padding-inline:5px;min-height:48px;font-size:14px}
-.homeQuick .primary{background:linear-gradient(110deg,#0e5b5b,#11786f);box-shadow:0 4px 10px #144c4513}
+.homeQuick .primary{background:linear-gradient(110deg,#1555c8,#1764ef);box-shadow:0 4px 10px #163d7513}
 .homeQuick .primary svg,.aiCover small svg{color:#fbdb9d}
-.bottom button[data-a=ai] span{color:#117e72}
+.bottom button[data-a=ai] span{color:#1764ef}
 .revisionRow,.keyBtns{display:flex;gap:10px;margin:12px 0}
 .revisionRow button,.keyBtns button{flex:1;padding:9px 5px;font-size:14px;min-height:43px}
-.aiBar{display:flex;align-items:center;justify-content:space-between;gap:4px;padding:4px 12px;border-radius:12px;background:#e0efea;color:#145953;margin:6px 0}
+.aiBar{display:flex;align-items:center;justify-content:space-between;gap:4px;padding:4px 12px;border-radius:12px;background:#e0efea;color:#1555c8;margin:6px 0}
 .aiBar small{font-size:12px}
 .dsRoot{margin-bottom:-56px;padding-bottom:18px}
 .dsRoot .top h2{font-size:17px}
-.aiCover{position:relative;isolation:isolate;overflow:hidden;background:linear-gradient(115deg,#0e4549,#0b6663 75%,#158071);border-radius:23px 23px 9px;color:white;padding:19px 18px;min-height:126px;display:flex;align-items:center}
+.aiCover{position:relative;isolation:isolate;overflow:hidden;background:linear-gradient(115deg,#1555c8,#1764ef 75%,#4488ed);border-radius:23px 23px 9px;color:white;padding:19px 18px;min-height:126px;display:flex;align-items:center}
 .aiCover h1{font:700 clamp(23px,6.7vw,29px)/1.4 var(--serif);margin:9px 0 2px}
 .aiCover p{color:#ddf3e7;font-size:13px}
 .aiCover small{color:#fae8c9;font-size:13px;display:flex;gap:7px;align-items:center}
 .aiCover small svg{width:16px;height:16px}
 .aiCover .flight{position:absolute;right:-4px;bottom:0;width:min(140px,39%);z-index:-1}
-.dsRoot .card{padding:16px;border:1px solid #dce7e1;box-shadow:0 4px 14px #27483e03}
+.dsRoot .card{padding:16px;border:1px solid #e3e9f0;box-shadow:0 4px 14px #27483e03}
 .dsRoot .aiBox>.row:first-child{margin-bottom:10px;min-height:30px}
 .aiBox h3{font-size:17px;line-height:1.48}
 .aiBox .minibtn{font-size:13px;flex-shrink:0}
 .aiBox .minibtn svg{width:16px}
-.aiForm label:not(.dsItem),.aiForm .labelText{display:block;font-weight:540;color:#3a5758;font-size:13px;margin-top:11px;min-width:0}
+.aiForm label:not(.dsItem),.aiForm .labelText{display:block;font-weight:540;color:#3b577b;font-size:13px;margin-top:11px;min-width:0}
 .aiForm input:not([type=checkbox]),.aiForm textarea,.aiForm select{
- display:block;appearance:none;font-size:16px;font-weight:510;color:var(--ink);padding:10px;width:100%;min-height:46px;margin:5px 0 0;background:#f5f8f4;border:1px solid #dfe9e1;border-radius:11px;text-overflow:ellipsis;min-width:0}
+ display:block;appearance:none;font-size:16px;font-weight:510;color:var(--ink);padding:10px;width:100%;min-height:46px;margin:5px 0 0;background:#f5f7f9;border:1px solid #e3e9f0;border-radius:11px;text-overflow:ellipsis;min-width:0}
 .aiForm select{appearance:auto}
 .aiForm textarea{line-height:1.65;resize:vertical}
-.aiForm input:focus,.aiForm textarea:focus,.aiForm select:focus{outline:2px solid #217d76;outline-offset:1px}
+.aiForm input:focus,.aiForm textarea:focus,.aiForm select:focus{outline:2px solid #4488ed;outline-offset:1px}
 .aiForm .aiDate{grid-template-columns:minmax(0,1.6fr) minmax(0,1fr)}
 .aiForm .hint{margin-top:10px;font-size:12px}
 .dsOpts{display:flex;gap:6px;flex-wrap:wrap;margin:7px 0}
-.dsOpts button{flex:1;color:#3b6360;background:white;border:1px solid #d4e3dd;font-size:14px;font-weight:530;border-radius:10px;min-height:41px;padding:7px 8px}
-.dsOpts button.selected{background:#e0f1ec;color:#005e54;border-color:#38897f;font-weight:680}
+.dsOpts button{flex:1;color:#3b577b;background:white;border:1px solid #d4e2f8;font-size:14px;font-weight:530;border-radius:10px;min-height:41px;padding:7px 8px}
+.dsOpts button.selected{background:#e8f1ff;color:#1555c8;border-color:#4488ed;font-weight:680}
 .multiDs .dsOpts,.dsFree{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
 .multiDs .dsOpts button,.dsFree button{font-size:13px;min-height:38px;padding:7px 2px}
 .dsFree{grid-template-columns:1fr 1fr}
@@ -43,31 +43,31 @@
 .fixRow small,.dsModel small,.dsItem small,.dsDay small{display:block;font-size:12px;font-weight:500;line-height:1.55}
 .fixRow button:last-child{width:28px;color:var(--muted)}
 .formWarn{margin:12px 0;color:var(--red);font-size:14px}
-.dsItem{display:flex;min-height:58px;gap:12px;align-items:center;margin:0;padding:10px 0;border-top:1px solid #e7eee9}
+.dsItem{display:flex;min-height:58px;gap:12px;align-items:center;margin:0;padding:10px 0;border-top:1px solid #e3e9f0}
 .dsItem input{accent-color:var(--teal);margin:0;width:21px;height:21px;flex-shrink:0}
 .dsItem span:first-of-type{flex:1;min-width:0;font-weight:640}
-.dsLocked{color:#667979}
-.dsItem .tag{font-size:11px;background:#eef2ee;color:#627371;flex-shrink:0}
+.dsLocked{color:#536881}
+.dsItem .tag{font-size:11px;background:#eef4ff;color:#536881;flex-shrink:0}
 .deepLink{font-size:13px;margin-bottom:14px}
 .dsModel{width:100%;border:1px solid var(--line);border-radius:13px;justify-content:space-between;padding:13px;margin:9px 0;text-align:left}
-.dsModel.selected{border-color:var(--teal);background:#e4f2ed}
+.dsModel.selected{border-color:var(--teal);background:#e8f1ff}
 .dsModel small{margin-top:5px}
 .dsTeam{padding:8px 0;border-block:1px solid var(--line);margin:10px 0;font-size:15px}
 .dsDetail,.dsDay{font-size:14px;border-top:1px solid var(--line);margin-top:12px;padding-top:6px}
 .dsDetail summary,.dsDay summary{min-height:40px;padding:10px 0;font-weight:650;color:var(--teal)}
-.dsDetail pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:40vh;overflow:auto;background:#f2f6f2;padding:12px;border-radius:13px;font-size:13px}
-.dsDetail ul{padding-left:17px;font-size:13px;color:#566765;line-height:1.7}
+.dsDetail pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:40vh;overflow:auto;background:#eef4ff;padding:12px;border-radius:13px;font-size:13px}
+.dsDetail ul{padding-left:17px;font-size:13px;color:#536881;line-height:1.7}
 .dsWait{text-align:center;margin-top:14vh!important}
 .dsWait p{margin:16px 0;line-height:1.85}
 .dsWait h2{font-size:18px}
 .dsOrbit{position:relative;display:grid;place-items:center;margin:16px auto 24px;width:72px;height:72px;color:var(--teal)}
-.dsOrbit:before{content:"";position:absolute;inset:0;border:3px solid #e4f3ee;border-right-color:#ecac64;border-top-color:var(--teal);border-radius:50%;animation:dsTurn 2s infinite linear}
+.dsOrbit:before{content:"";position:absolute;inset:0;border:3px solid #e8f1ff;border-right-color:#ecac64;border-top-color:var(--teal);border-radius:50%;animation:dsTurn 2s infinite linear}
 .dsOrbit svg{width:32px;height:32px}
 @keyframes dsTurn{to{transform:rotate(360deg)}}
 @media(prefers-reduced-motion:reduce){.dsOrbit:before{animation:none}}
 .dsLead{margin:12px 0 16px}.dsLead h2{font-size:23px;line-height:1.4;margin-bottom:5px}
-.dsPlan{width:100%;display:block;text-align:left;padding:15px;border:1px solid #d9e5df;border-radius:18px;color:var(--ink);margin:10px 0;background:#fff}
-.dsPlan.chosen{border-color:var(--teal);box-shadow:inset 0 0 0 1px var(--teal);background:linear-gradient(150deg,#e1f2ec,white 70%)}
+.dsPlan{width:100%;display:block;text-align:left;padding:15px;border:1px solid #d4e2f8;border-radius:18px;color:var(--ink);margin:10px 0;background:#fff}
+.dsPlan.chosen{border-color:var(--teal);box-shadow:inset 0 0 0 1px var(--teal);background:linear-gradient(150deg,#e8f1ff,white 70%)}
 .dsPlan h3{flex:1;line-height:1.42;font-size:16px}
 .dsPlan .hint{margin-top:7px;font-weight:450}
 .dsLetter{font:italic bold 18px Georgia,serif;color:#c36535}
@@ -85,8 +85,8 @@
 .dsStop b svg{width:14px;height:14px;margin-right:4px}
 .dsStop p{margin-top:4px}
 .dsDiff{padding:12px 0;border-top:1px solid var(--line);font-size:14px;line-height:1.65}
-.dsDiff .was{color:#697677;margin:6px 0;border-left:3px solid #c1ccc5;padding-left:9px}
-.dsDiff .now{color:#06564f;margin-top:6px;border-left:3px solid #3a998d;padding-left:9px;font-weight:650}
+.dsDiff .was{color:#536881;margin:6px 0;border-left:3px solid #d4e2f8;padding-left:9px}
+.dsDiff .now{color:#1555c8;margin-top:6px;border-left:3px solid #4488ed;padding-left:9px;font-weight:650}
 .dsSave{display:grid;gap:10px}
 @media(max-width:365px){
  .dsRoot .card,.dsPlan{padding:13px}.aiForm input:not([type=checkbox]){padding-inline:7px}

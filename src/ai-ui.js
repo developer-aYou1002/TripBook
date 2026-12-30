@@ -10,7 +10,7 @@ const AI=(()=>{
  let checkVersion=0;
  let nativePlanner=false,step=0;
  const pick=(items,value,action)=>items.map((s,i)=>btn(action+':'+i,s,value===s?'selected':'','', 'aria-pressed="'+(s===value)+'"')).join('');
- const cover=`<svg viewBox="0 0 136 110" aria-hidden="true" class="flight"><circle cx="109" cy="36" r="30" fill="#e8b775"/><path d="M-4 115Q18 93 23 77T60 70Q73 80 60 90T42 75Q42 59 84 31" stroke="#feffed" stroke-width="1.6" stroke-dasharray="4 5" fill="none"/><path fill="#fcf8e9" d="M72 27l43-14-20 40-6-16z"/><path fill="#92c8bd" d="M89 37l26-24-30 20-3 11z"/><circle cx="24" cy="77" r="5" stroke="#e9fffa" stroke-width="2" fill="#1c6e6d"/></svg>`;
+ const cover=`<svg viewBox="0 0 136 110" aria-hidden="true" class="flight"><circle cx="109" cy="36" r="30" fill="#e8b775"/><path d="M-4 115Q18 93 23 77T60 70Q73 80 60 90T42 75Q42 59 84 31" stroke="#feffed" stroke-width="1.6" stroke-dasharray="4 5" fill="none"/><path fill="#fcf8e9" d="M72 27l43-14-20 40-6-16z"/><path fill="#87caff" d="M89 37l26-24-30 20-3 11z"/><circle cx="24" cy="77" r="5" stroke="#dfedff" stroke-width="2" fill="#1764ef"/></svg>`;
  function keyButton(){return btn('aiSetup',DS.hasKey()?'已配置 · '+DS.choices[DS.model()]:'设置密钥','pill','setup')}
  const title=label=>sectionTop(label,'aiBack',stage==='busy'?'':keyButton());
  const header=(name,lead)=>`<div class="aiCover">${cover}<div><small>${icon('spark')} DeepSeek · ${DS.choices[DS.model()]}</small><h1>${text(name)}</h1><p>${text(lead)}</p></div></div>`;

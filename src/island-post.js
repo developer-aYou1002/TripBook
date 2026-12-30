@@ -32,8 +32,8 @@
 
  const info=make('button','','tips-note');
  info.type='button';info.innerHTML='<b>返程试算</b><span></span><strong>›</strong>';
- info.style.cssText='display:flex;align-items:center;gap:10px;width:100%;font-size:13px;padding:13px 0;text-align:left;color:#18686d';
- info.querySelector('span').style.cssText='flex:1;color:#52676c';
+ info.style.cssText='display:flex;align-items:center;gap:10px;width:100%;font-size:13px;padding:13px 0;text-align:left;color:#1764ef';
+ info.querySelector('span').style.cssText='flex:1;color:#536881';
  byId('homeRide').after(info);
  function notice(){
   const f=returnForecast();
@@ -42,7 +42,7 @@
  const refresh=refreshPlanner;
  refreshPlanner=function(){refresh();notice()};notice();
  const trial=make('dialog');trial.id='testReturn';trial.setAttribute('aria-label','返程延误试算');
- trial.innerHTML='<div style="display:flex;align-items:center;justify-content:space-between"><b style="font-size:19px">返程延误试算</b><button type="button" aria-label="关闭" style="font-size:24px;width:40px">×</button></div><p class="trialRoute" style="font-size:14px;line-height:1.7"></p><div style="background:#12464d;color:white;padding:16px;border-radius:16px;margin-block:15px"><small>预计到达汕头站</small><div class="trialTime" style="font-size:30px;font-weight:bold"></div><p class="trialResult" style="font-size:14px;margin:0;color:white"></p></div><label style="display:block;font-size:15px;color:#12464d">额外延误　<b id="lateValue"></b><input type="range" min="0" max="150" step="5" value="30" style="width:100%;padding:0;min-height:42px;accent-color:#087574"></label><p style="font-size:13px;line-height:1.7;color:#51696a" id="lateHelp"></p><div style="display:flex;gap:8px"><button type="button" style="flex:1;background:#e4f0ea;border-radius:12px;padding:12px;color:#12464d">出行清单</button><button type="button" style="flex:1;background:#126760;color:white;border-radius:12px;padding:12px">调整返程</button></div>';
+ trial.innerHTML='<div style="display:flex;align-items:center;justify-content:space-between"><b style="font-size:19px">返程延误试算</b><button type="button" aria-label="关闭" style="font-size:24px;width:40px">×</button></div><p class="trialRoute" style="font-size:14px;line-height:1.7"></p><div style="background:#12366f;color:white;padding:16px;border-radius:16px;margin-block:15px"><small>预计到达汕头站</small><div class="trialTime" style="font-size:30px;font-weight:bold"></div><p class="trialResult" style="font-size:14px;margin:0;color:white"></p></div><label style="display:block;font-size:15px;color:#12366f">额外延误　<b id="lateValue"></b><input type="range" min="0" max="150" step="5" value="30" style="width:100%;padding:0;min-height:42px;accent-color:#1764ef"></label><p style="font-size:13px;line-height:1.7;color:#536881" id="lateHelp"></p><div style="display:flex;gap:8px"><button type="button" style="flex:1;background:#e8f1ff;border-radius:12px;padding:12px;color:#12366f">出行清单</button><button type="button" style="flex:1;background:#1764ef;color:white;border-radius:12px;padding:12px">调整返程</button></div>';
  document.body.append(trial);
  const buttons=trial.querySelectorAll('button'),slider=trial.querySelector('input');
  buttons[0].onclick=()=>trial.close();
