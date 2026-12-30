@@ -38,7 +38,7 @@ final class Deck {
         LinearLayout row=k.row();row.setMinimumHeight(dp(56));k.pad(row,0,11);
         k.add(row,symbol(icon));k.gap(row,12);
         LinearLayout names=k.col();k.add(names,k.text(title,15,icon.equals("trash")?RED:INK,true));
-        if(!note.isEmpty())k.add(names,k.text(note,12,icon.equals("folder-error")?RED:MUTED,false),4);
+        if(!note.isEmpty())k.add(names,k.text(note,12,MUTED,false),4);
         k.flex(row,names);k.gap(row,6);k.add(row,k.icon("next",16,MUTED));
         if(action!=null)link(row,action);
         return row;
@@ -48,12 +48,13 @@ final class Deck {
         LinearLayout card=k.card();k.pad(card,14,2);k.add(root,card,title.isEmpty()?14:9);
         return card;
     }
-    private LinearLayout entry(LinearLayout group,String icon,String title,String note,String action){
-        if(group.getChildCount()>0){
-            LinearLayout.LayoutParams inset=new LinearLayout.LayoutParams(MATCH,1);
-            inset.leftMargin=dp(48);group.addView(k.divider(),inset);
-        }
-        LinearLayout row=line(icon,title,note,action);k.add(group,row);return row;
+    private void separate(LinearLayout group,int margin){
+        if(group.getChildCount()==0)return;
+        LinearLayout.LayoutParams inset=new LinearLayout.LayoutParams(MATCH,1);
+        inset.leftMargin=dp(margin);group.addView(k.divider(),inset);
+    }
+    private void entry(LinearLayout group,String icon,String title,String note,String action){
+        separate(group,48);k.add(group,line(icon,title,note,action));
     }
     private LinearLayout panel(String name){
         dialog=new Dialog(k.ctx,android.R.style.Theme_Material_Light_Dialog_NoActionBar);
@@ -254,48 +255,73 @@ final class Deck {
     private View profile(AccountStore account,JSONObject d,boolean online){
         LinearLayout card=k.card();k.pad(card,0);card.setClipToOutline(true);
         FrameLayout cover=new FrameLayout(k.ctx);cover.setBackground(k.ocean());
-        ImageView bay=k.photoFrame(100);
+        ImageView bay=k.photoFrame(88);
         bay.setImageResource(R.drawable.welcome_bay);cover.addView(bay,MATCH,MATCH);
         LinearLayout identity=k.row(),name=k.col();
         identity.setBackground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
                 new int[]{0xf0092249,0xd011407f,0x700d3766}));
-        identity.setMinimumHeight(dp(100));k.pad(identity,compact()?13:18,22);
-        TextView icon=k.text(AccountPanel.avatar(account),27,INK,false);
-        icon.setGravity(Gravity.CENTER);k.bg(icon,0xfff4f8ff,28);
-        identity.addView(icon,dp(56),dp(56));k.gap(identity,compact()?10:14);
-        k.add(name,k.one(account.nickname(),21,WHITE,true));
-        String id=account.profileId().isEmpty()?account.name():"ID "+account.profileId();
-        LinearLayout caption=k.row();
-        k.add(caption,k.one(online?"已登录":"离线使用",12,0xffe1eeff,true));k.gap(caption,6);
-        k.flex(caption,k.one(id,12,0xfff0f6ff,false));k.add(name,caption,5);
+        identity.setMinimumHeight(dp(88));k.pad(identity,compact()?13:18,17);
+        TextView icon=k.text(AccountPanel.avatar(account),26,INK,false);
+        icon.setGravity(Gravity.CENTER);k.bg(icon,0xfff4f8ff,27);
+        identity.addView(icon,dp(54),dp(54));k.gap(identity,compact()?10:14);
+        String nick=account.nickname(),id=account.profileId();
+        String subtitle=!id.isEmpty()?"ID "+id:nick.equals(account.name())?"":account.name();
+        k.add(name,k.one(nick,21,WHITE,true));
+        if(!online||!subtitle.isEmpty()){
+            LinearLayout caption=k.row();
+            if(!online){
+                TextView offline=k.one("离线",12,WHITE,true);k.bg(offline,0x33ffffff,6);k.pad(offline,6,2);
+                k.add(caption,offline);k.gap(caption,7);
+            }
+            if(!subtitle.isEmpty())k.flex(caption,k.one(subtitle,13,0xfff0f6ff,false));
+            k.add(name,caption,5);
+        }
         k.flex(identity,name);k.gap(identity,5);
         ImageView edit=k.icon("edit",17,WHITE);
         k.bg(edit,0x83092349,19);k.pad(edit,9);identity.addView(edit,dp(36),dp(36));
-        identity.setContentDescription("编辑个人资料，"+account.nickname()+"，"+id);
+        identity.setContentDescription("编辑个人资料，"+nick+(subtitle.isEmpty()?"":"，"+subtitle)+(online?"":"，离线"));
         link(identity,"account:profile");cover.addView(identity,MATCH,WRAP);k.add(card,cover);
-        LinearLayout numbers=k.row();k.pad(numbers,4,14);
-        String[] labels={"本机旅行","行程方案","账本记录"};
+        LinearLayout numbers=k.row();k.pad(numbers,4,10);
+        String[] labels={"旅行","方案","账单"};
         int[] counts={d.optJSONArray("rows").length(),d.optInt("plans"),d.optInt("records")};
         for(int i=0;i<labels.length;i++){
             if(i>0){View rule=new View(k.ctx);rule.setBackgroundColor(LINE);numbers.addView(rule,1,dp(30));}
             LinearLayout metric=k.col();
-            TextView value=k.one(""+counts[i],21,INK,true),label=k.one(labels[i],12,MUTED,false);
+            TextView value=k.one(""+counts[i],20,INK,true),label=k.one(labels[i],12,MUTED,false);
             value.setGravity(Gravity.CENTER);label.setGravity(Gravity.CENTER);
             k.add(metric,value);k.add(metric,label,3);k.flex(numbers,metric);
         }
         k.add(card,numbers);return card;
     }
+    private LinearLayout setting(LinearLayout group,String icon,String title,String status,String action){
+        separate(group,44);
+        LinearLayout row=k.row();row.setMinimumHeight(dp(50));k.pad(row,0,8);
+        row.addView(symbol(icon),dp(32),dp(32));k.gap(row,12);
+        k.flex(row,k.text(title,15,INK,true));
+        if(!status.isEmpty()){
+            k.gap(row,6);
+            boolean error="folder-error".equals(icon);
+            k.add(row,k.one(status,13,error?RED:MUTED,error));
+        }
+        k.gap(row,6);k.add(row,k.icon("next",16,MUTED));k.add(group,row);
+        if(action!=null)link(row,action);
+        return row;
+    }
     private void backupOptions(JSONObject d){
-        String folder=d.optString("folder"),backup=d.optString("backup");boolean failed=d.optBoolean("failed");
+        String folder=d.optString("folder"),backup=d.optString("backup");
+        boolean ready=!folder.isEmpty(),failed=ready&&d.optBoolean("failed");
         LinearLayout storage=panel("文件夹备份");
-        k.add(storage,k.text("整库备份包含本账号当前旅行库的行程、账本和 AI 聊天。文件未加密，不含 API Key。",13,MUTED,false),7);
-        k.add(storage,k.text(folder.isEmpty()?"尚未选择备份文件夹":folder,15,INK,true),17);
-        k.add(storage,k.text(folder.isEmpty()?"建议在「文档」里新建独立文件夹。":failed?"备份未完成，请检查授权与剩余空间。":backup.isEmpty()?"正在准备首次备份":"上次备份  "+backup,13,failed?RED:MUTED,false),6);
-        TextView choose=k.btn(folder.isEmpty()?"选择备份文件夹":"更换文件夹",null,folder.isEmpty());link(choose,"folder");
-        if(folder.isEmpty())k.add(storage,choose,16);
+        if(ready)k.add(storage,k.text(folder,15,INK,true),8);
+        String message=!ready?"建议在「文档」中新建独立文件夹。":failed?"备份未完成，请检查授权和剩余空间。":
+                backup.isEmpty()?"正在准备首次备份":"上次备份  "+backup;
+        k.add(storage,k.text(message,13,failed?RED:MUTED,failed),6);
+        TextView privacy=k.text("备份含本账号的行程、账本和 AI 聊天，不含 API 密钥。文件未加密，请妥善保管。",13,INK,false);
+        k.bg(privacy,BG,12);k.pad(privacy,12,10);k.add(storage,privacy,12);
+        TextView choose=k.btn(ready?"更换文件夹":"选择备份文件夹",null,!ready);link(choose,"folder");
+        if(!ready)k.add(storage,choose,14);
         else{
             TextView save=k.btn("立即备份",null,true);link(save,"backup");
-            LinearLayout buttons=k.row();k.flex(buttons,save);k.gap(buttons,8);k.flex(buttons,choose);k.add(storage,buttons,16);
+            LinearLayout buttons=k.row();k.flex(buttons,save);k.gap(buttons,8);k.flex(buttons,choose);k.add(storage,buttons,14);
             k.add(storage,line("lock","解除备份授权","","unlink"),8);
         }
         k.add(storage,line("archive","恢复整库备份","核对旅行和聊天数量后再替换","restore"),5);
@@ -303,36 +329,33 @@ final class Deck {
     private View settings(JSONObject d){
         LinearLayout root=k.col();MainActivity activity=(MainActivity)k.ctx;
         AccountStore account=activity.sharing().account;
-        boolean online=activity.online();
-        k.add(root,profile(account,d,online));
+        k.add(root,profile(account,d,activity.online()));
+
         LinearLayout sharing=group(root,"");
-        entry(sharing,"cloud","账号与云端",online?"旅行同步、云端备份与换机恢复":"离线使用中，联网后可同步","account");
-        entry(sharing,"companions","同行同步","邀请旅伴、管理共享权限","sync");
-        boolean failed=d.optBoolean("failed");
-        String backup=d.optString("backup");
-        String status=d.optString("folder").isEmpty()?"选择文件夹，备份到本机":failed?"备份未完成，请检查授权和空间":
-                backup.isEmpty()?"正在准备首次备份":"上次备份  "+backup;
-        boolean warn=failed&&!d.optString("folder").isEmpty();
-        LinearLayout folder=entry(sharing,warn?"folder-error":"folder","文件夹备份",status,null);
+        setting(sharing,"cloud","账号与云端","","account");
+        setting(sharing,"companions","同行同步","","sync");
+        boolean ready=!d.optString("folder").isEmpty(),failed=ready&&d.optBoolean("failed");
+        String status=!ready?"未设置":failed?"备份失败":d.optString("backup").isEmpty()?"准备中":"已备份";
+        LinearLayout folder=setting(sharing,failed?"folder-error":"folder","文件夹备份",status,null);
         k.touch(folder);folder.setOnClickListener(v->backupOptions(d));
 
-        LinearLayout security=group(root,"账号管理");
-        entry(security,"lock","账号安全","修改密码、更新恢复码","account:security");
-        entry(security,"devices","登录设备","查看设备、撤销登录","account:devices");
-        entry(security,"server","账号服务器",account.builtIn()?"默认服务 · 扫码或粘贴地址":"已配置私人服务","account:server");
-        if(account.admin())entry(security,"ticket","注册邀请码","生成或撤销注册码","account:register");
+        LinearLayout security=group(root,"");
+        setting(security,"lock","账号安全","","account:security");
+        setting(security,"devices","登录设备","","account:devices");
+        if(account.admin())setting(security,"ticket","注册邀请码","","account:register");
+        setting(security,"server","账号服务器",account.builtIn()?"默认":"自定义","account:server");
 
-        LinearLayout tools=group(root,"旅行工具");
-        entry(tools,"spark","DeepSeek 设置",d.optBoolean("hasKey")?d.optString("model")+" · 密钥已保存":"密钥、模型与连接测试","aiSetup");
-        LinearLayout maps=entry(tools,"weather","高德地图与天气","接口设置",null);
+        LinearLayout tools=group(root,"");
+        setting(tools,"spark","DeepSeek 设置",d.optBoolean("hasKey")?d.optString("model","已配置"):"未配置","aiSetup");
+        LinearLayout maps=setting(tools,"weather","高德地图与天气","",null);
         k.touch(maps);maps.setOnClickListener(v->TravelTools.settings(k));
-        entry(tools,"import","导入旅行","JSON、ZIP、离线 HTML 或旧版南澳备份","import");
-        entry(tools,"archive","恢复整库备份","先核对旅行和聊天数量，再确认替换","restore");
 
-        LinearLayout info=group(root,"了解旅行手记");
-        entry(info,"book","体验示例攻略","两天一夜 · 晴雨两种走法","example");
-        if(!d.optBoolean("hasIsland"))entry(info,"sunrise","恢复内置南澳攻略","","restoreIsland");
-        entry(info,"info","关于旅行手记","3.7.2 · 使用说明与图片来源","about");
+        LinearLayout files=group(root,"");
+        setting(files,"import","导入旅行","","import");
+        setting(files,"archive","恢复整库备份","","restore");
+        setting(files,"book","体验示例攻略","","example");
+        if(!d.optBoolean("hasIsland"))setting(files,"sunrise","恢复内置南澳攻略","","restoreIsland");
+        setting(files,"info","关于旅行手记","3.7.3","about");
         LinearLayout actions=k.row();
         k.flex(actions,sessionAction("swap","切换账号","account:switch",LINK));k.gap(actions,10);
         k.flex(actions,sessionAction("logout","退出登录","account:logout",RED));
