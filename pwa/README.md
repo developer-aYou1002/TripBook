@@ -6,11 +6,11 @@
 
 ## iPhone AI 入口与验证
 
-「联网搜索」可单独查询天气和景点公告。已有高德密钥时，可在「我的 → DeepSeek 设置」独立停用联查，保留本机密钥。
+「联网搜索」可单独查询天气和景点公告。高德联查默认开启，明确关闭过的设备保留原选择。管理员在「我的 → API 授权管理」给每名用户分别设置 DeepSeek 和高德的来源与每日上限。普通用户可在「API 用量与授权」查看本人的共享用量。可在「我的 → DeepSeek 设置」独立停用联查，保留本机密钥。
 
-Windows 3.11.1 包提供完整入口。账号打开后才加载 AI，单份 HTML 导出和本地预览模式不启用。服务端提供授权、共享转发和撤销能力。个人密钥仅在本机加密保存。普通旅行和内置双方案复用规划和修改逻辑。行程同步排除聊天，PWA 显式导出整库时可选择包含聊天，导入时要单独勾选。详见[使用指南](../docs/V3.11.1界面更新.md)。
+Windows 3.12.0 包提供完整入口。账号打开后才加载 AI，单份 HTML 导出和本地预览模式不启用。服务端提供授权、共享转发和撤销能力。个人密钥仅在本机加密保存。普通旅行和内置双方案复用规划和修改逻辑。行程同步排除聊天，PWA 显式导出整库时可选择包含聊天，导入时要单独勾选。详见[使用指南](../docs/V3.12.0界面更新.md)。
 
-执行 `node pwa/build.mjs` 后用 `node tests/pwa-ai-tools.cjs` 验证高德工具。依次运行 `node tests/pwa-ai-client.cjs`、`node tests/pwa-ai-policy.cjs`、`node tests/pwa-ai-modes.cjs`、`node tests/pwa-ai-search.cjs`、`node tests/pwa-ai-chat.cjs`、`node tests/pwa-ai-planner.cjs`、`node tests/pwa-ai-backup.cjs`，再加 `--chromium` 重跑浏览器测试。测试使用临时账号和替代上游，不需要真实密钥。共享的对话与规划请求经过实际 Windows 转发模块校验。构建后请等待离线资源测试结束再重新构建，避免同一次安装读取到不同的资源版本。
+执行 `node pwa/build.mjs` 后用 `node tests/pwa-ai-tools.cjs` 验证高德工具。依次运行 `node tests/pwa-ai-client.cjs`、`node tests/pwa-ai-policy.cjs`、`node tests/pwa-ai-management.cjs`、`node tests/pwa-ai-modes.cjs`、`node tests/pwa-ai-search.cjs`、`node tests/pwa-ai-chat.cjs`、`node tests/pwa-ai-planner.cjs`、`node tests/pwa-ai-backup.cjs`，再加 `--chromium` 重跑浏览器测试。测试使用临时账号和替代上游，不需要真实密钥。共享的对话与规划请求经过实际 Windows 转发模块校验。构建后请等待离线资源测试结束再重新构建，避免同一次安装读取到不同的资源版本。
 
 ## 本机预览
 
