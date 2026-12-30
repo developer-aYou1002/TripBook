@@ -6,6 +6,7 @@
     id:o.value,label:o.text,day:itemFor(o.value)?.[3]||''
   }));
 
+  window.findBills=v=>{BillLookup.update(v);limit=40};
   window.nativeLedger=()=>{
     if(active!==model.active){active=model.active;limit=40;tab='entries'}
     const {entries,closed}=state(),bounds=totalRange(),ranges=rangesNow();
@@ -24,11 +25,13 @@
       paidStatus:entries.length?'实付'+position(paid,bounds):'尚无实付记录',
       progress:expected/Math.max(1,c(bounds[1])),over:expected>c(bounds[1])};
     if(tab==='entries'){
-      data.rows=entries.slice(-limit).reverse().map(e=>({
+      const {found,lookup}=BillLookup.island(entries);
+      data.lookup=lookup;
+      data.rows=found.slice(-limit).reverse().map(e=>({
         ...e,title:labelFor(e.item),value:money(e.amount),payer:e.payer||'both',
         detail:dateName[e.day]+' · '+splitPayer(e)
       }));
-      data.more=Math.min(40,Math.max(0,entries.length-limit));
+      data.more=Math.min(40,Math.max(0,found.length-limit));
     }else if(tab==='budget'){
       data.groups=groups;
       data.rows=availableItems().map(item=>{
@@ -46,6 +49,24 @@
     }
     return data;
   };
+
+  // The standalone island export remains independent of the app bridge.
+  if(!window.Native){
+    const list=byId('expenseList'),head=byId('exportCsv').parentElement;
+    head.classList.add('tb-lookup-head');
+    head.insertAdjacentHTML('beforeend',BillLookup.controls);
+    const controls=head.querySelector('.tb-lookup');
+    function showResults(redrawn=false){
+      const entries=state().entries;
+      controls.hidden=!entries.length;
+      const {lookup,found}=BillLookup.island(entries);
+      BillLookup.bind(head,lookup,v=>{BillLookup.update(v);showResults()});
+      if(entries.length&&(!redrawn||lookup.active))list.replaceChildren(...found.reverse().map(expenseRow));
+    }
+    const draw=drawLedger;
+    drawLedger=()=>{draw();showResults(true)};
+    showResults(true);
+  }
 
   window.islandLedgerAction=(action,v={})=>{
     const [,op,key]=action.split(':');

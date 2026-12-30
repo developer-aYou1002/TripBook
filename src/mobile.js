@@ -71,6 +71,7 @@
  };
  window.mobileAction=(action,v={})=>{
    try{
+     if(action==='findBills')return window.findBills(v);
      if(action.startsWith('nx:'))return window.panelAction(action,v);
      if(action==='sysBack')return document.querySelector('dialog[open]')?window.panelAction('nx:close'):window.tripBack();
      if(action.startsWith('tf:')&&!sea)return window.travelFormAction(action,v);

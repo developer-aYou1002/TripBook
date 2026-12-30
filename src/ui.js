@@ -107,6 +107,7 @@ function render(){
  const links=base?[['home','trips','旅行库'],['totals','wallet','总账'],['files','folder','资料与备份']]:[['overview','home','总览'],['day','calendar','日程'],['ledger','wallet','账本'],['checks','list','清单']];
  if(base&&AI.enabled())links.splice(1,0,['ai','spark','AI 规划']);
  ui.innerHTML=screen[page]()+dock(links);
+ if(page==='ledger')travelLedger.mount();
  for(const selected of ui.querySelectorAll('.tabs .on,.step .selector .on')){const parent=selected.parentElement;parent.scrollLeft=Math.max(0,selected.getBoundingClientRect().left-parent.getBoundingClientRect().left-8)}
 }
 function goTrip(id,idx){
@@ -114,7 +115,7 @@ function goTrip(id,idx){
  if(t.kind==='nanao'){
    location.replace('nanao.html?id='+t.id+(idx===undefined?'':'&plan='+idx));return;
  }
- current=t;undo=[];redo=[];
+ current=t;undo=[];redo=[];BillLookup.scope('');
  if(idx!==undefined&&t.active!==+idx){current={...t,active:+idx};put(current)}
  dayIndex=T.todayIndex(current);
  go('overview');

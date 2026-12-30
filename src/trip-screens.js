@@ -19,6 +19,12 @@
     tripBudgetDay:i=>{if(openDays.has(+i))openDays.delete(+i);else openDays.add(+i);refresh()}
   });
 
+  window.findBills=v=>{
+    if(page!=='ledger'||owner!==current.id+':'+current.active)return;
+    BillLookup.update(v);if(v.clear)filter='';
+    limit=40;
+  };
+
   function returnInfo(p,s){
     if(!p.departure)return null;
     const last=s.days.at(-1), final=last.rows.at(-1);
@@ -82,10 +88,10 @@
     }));
     // Group without sorting or serializing every expense of a large trip.
     const groups=p.days.map((_,i)=>({label:dateLabel(i),total:0,entries:[]}));
+    const {found,lookup}=BillLookup.custom(t,p,items,filter);
     let count=0;
-    for(let i=p.entries.length-1;i>=0;i--){
-      const e=p.entries[i];
-      if(filter&&filter!==e.category)continue;
+    for(let i=found.length-1;i>=0;i--){
+      const e=found[i];
       const g=groups[e.day];
       g.total+=dollar(e.amount);count++;
       if(g.entries.length<limit)g.entries.push(e);
@@ -102,7 +108,7 @@
       });
       days.push({label:g.label,total:fmt(g.total),rows});remaining-=rows.length;
     }
-    return {filter,cats,days,more:Math.min(40,Math.max(0,count-limit))};
+    return {filter,cats,days,lookup,more:Math.min(40,Math.max(0,count-limit))};
   }
 
   function budget(p,s){

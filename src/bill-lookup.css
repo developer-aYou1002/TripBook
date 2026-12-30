@@ -1,0 +1,22 @@
+.tb-lookup{display:contents}
+body .tb-lookup button,body dialog.tb-find button{background:#eaf2ff;color:#1559cc;border:none;display:inline-flex;align-items:center;justify-content:center;gap:5px;font-size:14px;font-weight:650;border-radius:12px;min-height:42px;padding:7px 12px;margin:0;white-space:nowrap;flex:none;cursor:pointer}
+.tb-lookup svg{height:17px;width:17px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
+.tb-lookup-head{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.tb-lookup-head h3{flex:1;margin:0}
+body .tb-lookup-result:not([hidden]){display:flex;align-items:center;justify-content:space-between;gap:6px;flex:0 0 100%;min-width:0;padding:10px 7px 10px 13px;border-radius:13px;background:#eff6ff;line-height:1.5}
+.tb-lookup-result[hidden]{display:none!important}
+.tb-lookup-result>div{min-width:0;text-align:left;overflow-wrap:anywhere}
+.tb-lookup-result strong{font-size:15px;color:#123667}
+.tb-lookup-result small{display:block;color:#516a86;font-size:13px;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+body .tb-lookup-result button{background:transparent;padding:6px}
+body dialog.tb-find{box-sizing:border-box;padding:0;border:0;background:white;color:#132d4c;width:min(440px,94vw);margin:auto auto 10px;max-height:90vh;max-height:92dvh;border-radius:22px;overflow:auto;box-shadow:0 16px 64px #09255330}
+dialog.tb-find::backdrop{background:#10254166}
+body dialog.tb-find form{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;padding:12px 18px max(18px,env(safe-area-inset-bottom));margin:0}
+body dialog.tb-find label{display:grid;text-align:left;gap:6px;color:#284869;margin:0;font-size:14px;font-weight:620}
+body dialog.tb-find input,body dialog.tb-find select{box-sizing:border-box;border:1px solid #d4e0ef;border-radius:12px;padding:9px 11px;background:#f6f9fd;color:#112e53;min-width:0;width:100%;font-size:16px;min-height:48px;margin:0;appearance:auto}
+body dialog.tb-find select{-webkit-appearance:none;appearance:none;height:48px;padding-right:34px;background-image:linear-gradient(45deg,transparent 50%,#1559cc 50%),linear-gradient(135deg,#1559cc 50%,transparent 50%);background-position:calc(100% - 18px) 50%,calc(100% - 13px) 50%;background-size:5px 5px;background-repeat:no-repeat}
+.tb-find-head,.tb-find-foot{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.tb-find-head strong{font-size:19px}
+body dialog.tb-find [data-cancel]{background:transparent}
+body dialog.tb-find .tb-find-foot button{flex:1;min-height:47px;font-size:16px}
+body dialog.tb-find button[type=submit]{flex:2;color:white;background:#1764ef}

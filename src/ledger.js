@@ -11,7 +11,7 @@ const travelLedger=(()=>{
  const findItem=(p,id)=>listed(p).find(x=>x.a.id===id)?.a;
  const roundShare=(total,n,i)=>Math.floor(total/n)+(i<total%n?1:0);
  const bar=(n,d,color)=>`<div style="height:6px;background:#e3e9f0;border-radius:6px;overflow:hidden;margin-top:7px"><div style="background:${color};height:100%;width:${d?Math.min(100,100*n/d):0}%"></div></div>`;
- let scope='',view='entries',filter='',limit=40,expanded=null;
+ let lookup,scope='',view='entries',filter='',limit=40,expanded=null;
  function page(){
   const p=plan(),s=T.totals(p),budget=dollar(current.budget),rows=listed(p),delta=budget-s.forecast;
   const key=current.id+':'+current.active;
@@ -28,17 +28,21 @@ const travelLedger=(()=>{
     (view==='aa'?aaPage(p,s):view==='budget'?budgetPage(p,s,rows):entryPage(p,s,rows));
  }
  function entryPage(p,s,rows){
-  if(!p.entries.length)return empty('还没有实付记录','记账时可以关联行程，途中临时买的东西选「额外支出」。');
+  BillLookup.scope(scope);
+  if(!p.entries.length){BillLookup.update();return empty('还没有实付记录','记账时可以关联行程，途中临时买的东西选「额外支出」。')}
   const items=new Map(rows.map(({a})=>[a.id,a])),byCat=new Map();
   for(const e of p.entries)byCat.set(e.category,(byCat.get(e.category)||0)+dollar(e.amount));
   const cats=[...byCat].sort((a,b)=>b[1]-a[1]);
   if(!byCat.has(filter))filter='';
   const costs=cats.map(([c,n])=>`<div style="width:${100*n/s.actual}%;background:${colors[c]}"></div>`).join('');
   const pills=cats.map(([c,n])=>`<button type="button" class="chip ${c===filter?'on':''}" data-a="billCat:${c}" aria-pressed="${c===filter}"><i style="width:9px;height:9px;border-radius:50%;background:${colors[c]}"></i>${category[c]} ${fmt(n)}</button>`).join('');
-  const entries=p.entries.filter(e=>!filter||e.category===filter).reverse().sort((a,b)=>b.day-a.day);
+  const results=BillLookup.custom(current,p,items,filter);
+  lookup=results.lookup;
+  const entries=results.found.reverse().sort((a,b)=>b.day-a.day);
   const sums=p.days.map(()=>0);for(const e of entries)sums[e.day]+=dollar(e.amount);
-  let out=`<section class="card"><div class="row"><h3>分类实付</h3>${filter?btn('billCat','查看全部','minibtn','close'):'<small>点分类筛选</small>'}</div>
+  let out=`<section class="card"><div class="tb-lookup-head"><h3>分类实付</h3>${BillLookup.controls}</div>
    <div style="display:flex;border-radius:8px;overflow:hidden;height:9px;gap:2px;margin:12px 0">${costs}</div><div class="inline wrap">${pills}</div></section>`;
+  if(!entries.length)return out;
   let prev=-1;
   for(const e of entries.slice(0,limit)){
    if(prev!==e.day){
@@ -219,5 +223,11 @@ const travelLedger=(()=>{
   ckToggle:i=>mutate(p=>{p.checks[i].done=!p.checks[i].done}),
   ckRemove:i=>confirmAction('删除清单项？',message(plan().checks[i].title),()=>mutate(p=>{p.checks.splice(+i,1)},'已删除清单项'),'删除',true)
  });
- return {page,checks};
+ function mount(){
+   if(!N&&ui.querySelector('[data-bill-find]'))BillLookup.bind(ui,lookup,v=>{
+     BillLookup.update(v);if(v.clear)filter='';
+     limit=40;render();
+   });
+ }
+ return {page,checks,mount};
 })();

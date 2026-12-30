@@ -486,7 +486,8 @@ final class TripScreens {
             return;
         }
         LinearLayout catbox=k.card(),line=k.row(),tabs=k.row();
-        k.add(catbox,label("分类实付",15,INK,true));
+        LinearLayout header=k.row();
+        k.flex(header,label("分类实付",15,INK,true));k.add(catbox,header);
         k.bg(line,BG,8);line.setClipToOutline(true);
         int selected=0;
         k.add(tabs,k.pill("全部",str("filter").isEmpty(),"tripFilter"));
@@ -505,7 +506,9 @@ final class TripScreens {
             chip.setCompoundDrawables(dot,null,null,null);
             k.add(tabs,chip);
         }
-        k.add(catbox,line,12);strip(catbox,tabs,selected,12);k.add(root,catbox,11);
+        k.add(catbox,line,8);strip(catbox,tabs,selected,12);
+        LedgerLookup.add(k,header,catbox,d.optJSONObject("lookup"));
+        k.add(root,catbox,11);
         for(int i=0;i<days.length();i++){
             JSONObject day=days.optJSONObject(i);
             LinearLayout h=heading(day.optString("label"));

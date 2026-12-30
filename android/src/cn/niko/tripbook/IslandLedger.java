@@ -7,7 +7,6 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.WindowManager;
 import android.widget.AdapterView;
-import android.widget.ArrayAdapter;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -101,13 +100,16 @@ final class IslandLedger {
     }
     private void entries(){
         JSONArray rows=array("rows");
-        if(rows.length()==0){
+        if(data.optInt("count")==0){
             LinearLayout empty=k.card();
             k.add(empty,k.text("还没有花费记录",16,INK,true));
             k.add(empty,k.text("记下两人实付和付款人，账本会自动对照预算并计算补款。",14,MUTED,false),6);
             k.add(root,empty,12);return;
         }
-        k.add(heading("每笔明细"),k.pill("导出 CSV",false,"il:csv"));
+        LinearLayout header=heading("每笔明细");
+        LedgerLookup.add(k,header,root,data.optJSONObject("lookup"));
+        k.gap(header,6);k.add(header,k.pill("导出 CSV",false,"il:csv"));
+        if(rows.length()==0)return;
         LinearLayout card=k.card();k.pad(card,14,3);
         for(int i=0;i<rows.length();i++){
             JSONObject item=rows.optJSONObject(i);
@@ -167,24 +169,6 @@ final class IslandLedger {
         k.add(root,list,10);
     }
 
-    private Spinner choices(LinearLayout box,String title,String[] labels,int initial){
-        k.add(box,k.text(title,14,INK,true),13);
-        Spinner spinner=new Spinner(k.ctx,Spinner.MODE_DIALOG);
-        ArrayAdapter<String> adapter=new ArrayAdapter<String>(k.ctx,android.R.layout.simple_spinner_item,labels){
-            @Override public View getView(int position,View reuse,android.view.ViewGroup parent){
-                TextView label=k.one(labels[position],15,LINK,true);
-                label.setGravity(Gravity.CENTER_VERTICAL);label.setMinHeight(k.dp(46));k.pad(label,5,6);
-                android.graphics.drawable.Drawable down=k.icon("chevronDown",18,BLUE).getDrawable();
-                if(down!=null)down.setBounds(0,0,k.dp(18),k.dp(18));
-                label.setCompoundDrawables(null,null,down,null);label.setCompoundDrawablePadding(k.dp(8));
-                return label;
-            }
-        };
-        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-        spinner.setAdapter(adapter);spinner.setPrompt(title);spinner.setContentDescription(title);
-        k.bg(spinner,SKY,13);k.pad(spinner,7,0);spinner.setSelection(initial);spinner.setMinimumHeight(k.dp(46));k.add(box,spinner,3);
-        return spinner;
-    }
     private int index(String[] values,String key){
         for(int i=0;i<values.length;i++)if(values[i].equals(key))return i;
         return 0;
@@ -215,10 +199,10 @@ final class IslandLedger {
         String amount=updating?BigDecimal.valueOf(existing.optLong("amount"),2).toPlainString():"";
         EditText price=field(box,"两人实付合计（元）",amount,true);
         price.setSelectAllOnFocus(true);
-        Spinner item=choices(box,"关联项目",labels,selected);
+        Spinner item=LedgerLookup.choices(k,box,"关联项目",labels,selected);
         String day=updating?existing.optString("day"):items.optJSONObject(selected).optString("day");
-        Spinner date=choices(box,"日期",new String[]{"1 月 1 日","1 月 2 日","出发前"},index(dates,day));
-        Spinner payer=choices(box,"付款人",new String[]{"共同支付",names.optString(0),names.optString(1)},
+        Spinner date=LedgerLookup.choices(k,box,"日期",new String[]{"1 月 1 日","1 月 2 日","出发前"},index(dates,day));
+        Spinner payer=LedgerLookup.choices(k,box,"付款人",new String[]{"共同支付",names.optString(0),names.optString(1)},
             updating?index(payers,existing.optString("payer")):0);
         EditText memo=field(box,"备注（选填）",updating?existing.optString("memo"):"",false);
         final int first=selected;
