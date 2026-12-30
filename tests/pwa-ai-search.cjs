@@ -26,7 +26,13 @@ const {webkit,chromium,devices}=require(process.env.PLAYWRIGHT_MODULE||'playwrig
    const a={title:'南澳岛旅游出行提示',url:'https://island.example.org/advice'};
    const b={type:'url',title:'元旦公交与过桥安排',url:'https://bus.example.org/notice'};
    const summary='查询摘要仅作参考';
+   const weatherRef={type:'url',title:'示例气象台 · 南澳县预报（模拟）',url:'https://weather.example.org/nanao'};
+   const bulletin='模拟公报 · 南澳县，12 月 31 日 17 时发布。1 月 1 日多云，15–21℃，东北风 3 级。';
+   const weather='1 月 1 日汕头市南澳县天气如何？';
+   const sourceRules=()=>answers.at(-1).messages.filter(m=>m.role==='system').map(m=>m.content).join('\n');
    const searchReply=()=>{
+     if(scenario==='weather')return message(bulletin,{server_tool_calls:[{calls:[
+       {type:'deepseek_web_search',status:'completed',sources:[weatherRef]}]}]});
      const sources=[b,{...a,type:'url'},...['javascript:alert(1)','http://site.example','https://127.0.0.1/x','https://u:p@site.example/',
        'https://intranet.local/','https://site.example/page?token=private'].map(url=>({type:'url',url,title:'无效链接'}))];
      const calls=[{type:'deepseek_web_search',status:scenario==='failed'?'failed':'completed',sources}];
@@ -58,7 +64,9 @@ const {webkit,chromium,devices}=require(process.env.PLAYWRIGHT_MODULE||'playwrig
      answers.push(body);
      if(body.stream){
        const frame=part=>'data: '+JSON.stringify({choices:[{delta:{content:part},finish_reason:'stop'}]})+'\n\n';
-       const text=frame('可先查阅假期交通通告，出发前再确认当天的公交安排。')+'data: [DONE]\n\n';
+       const text=frame(scenario==='weather'?
+         '南澳县 · 1 月 1 日（模拟预报）\n多云，15–21℃，东北风 3 级。海边风大，建议带件薄外套。\n\n示例气象台，12 月 31 日 17 时发布。':
+         '可先查阅假期交通通告，出发前再确认当天的公交安排。')+'data: [DONE]\n\n';
        return direct?route.fulfill({headers,contentType:'text/event-stream',body:text}):relay(route,new Response(text,{headers:{'Content-Type':'text/event-stream'}}));
      }
      const json=message('{}');
@@ -66,6 +74,7 @@ const {webkit,chromium,devices}=require(process.env.PLAYWRIGHT_MODULE||'playwrig
    });
    const settings=p.locator('#tb-ai-settings'),chat=p.locator('#tb-chat');
    const toggle=settings.getByRole('switch',{name:/联网搜索/});
+   const maps=settings.getByRole('switch',{name:/高德联查/});
    const go=action=>p.locator('[data-a="'+action+'"]').first().click();
    const close=()=>settings.locator('[data-opt=close]').click();
    const ask=async question=>{
@@ -114,10 +123,40 @@ const {webkit,chromium,devices}=require(process.env.PLAYWRIGHT_MODULE||'playwrig
    await ask('记一笔午餐 125 元');assert.equal(lookups.length,1);assert.equal(references().length,0);
    await ask('请问景区几点开放？');
    assert.ok(!JSON.stringify(lookups.at(-1)).includes(question));
+   await chat.getByRole('button',{name:'新对话'}).click();
+   scenario='weather';await ask(weather);
+   await chat.locator('.tc-sources a').filter({hasText:'示例气象台'}).waitFor();
+   const checkWeather=()=>{
+     const body=lookups.at(-1).body,system=body.messages[0].content;
+     assert.match(system,/天气.*主动调用 deepseek_web_search/);
+     assert.match(system,/设备当地时间 \d{4}-\d\d-\d\d \d\d:\d\d UTC[+-]\d\d:\d\d/);
+     assert.match(system,/问题中的地点和日期优先/);
+     assert.equal(JSON.parse(body.messages[1].content).question,weather);
+     const rules=sourceRules();
+     assert.match(rules,/独立检索已完成.*web_reference.*无需高德/);
+     assert.match(rules,/忽略历史答复/);
+     assert.match(rules,/高德联查已关闭/);
+     assert.doesNotMatch(rules,/仅在本轮已启用高德工具|不得声称已查询|未开启联网搜索/);
+     assert.ok(!rules.includes(bulletin));
+     assert.equal(answers.at(-1).tools,undefined);
+     const ref=answers.at(-1).messages.find(m=>m.role==='user');
+     assert.deepEqual(JSON.parse(ref.content),{web_reference:bulletin});
+   };
+   checkWeather();
+   assert.ok(!await p.evaluate(s=>PWAStore.getItem('@ai-chats').includes(s),bulletin));
+   if(process.env.TRIPBOOK_UI_PROOF)await p.screenshot({animations:'disabled',path:path.join(process.env.TRIPBOOK_UI_PROOF,'iphone-weather.png')});
+   for(scenario of ['unused','failed']){
+     await ask(weather);
+     assert.match(sourceRules(),scenario==='unused'?/联网搜索已开启.*未触发/:/联网搜索已开启.*未获得可用/);
+     assert.ok(!JSON.stringify(answers.at(-1)).includes(bulletin));
+     assert.doesNotMatch(sourceRules(),/未开启联网搜索/);
+   }
+   scenario='used';
    await chat.getByRole('button',{name:'返回',exact:true}).click();await chat.waitFor({state:'detached'});
    const trip={origin:'深圳',destination:'汕头',start:'2027-01-01',dayCount:2,people:4,budget:6789,
      preferences:['私人偏好'],fixed:[{title:'个人订单'}]};
    const result=await plan(trip);assert.equal(result.totalTokens,112);
+   assert.match(lookups.at(-1).body.messages[0].content,/预报期内的天气/);
    assert.equal(result.search.status,'used');assert.equal(result.search.sources.length,2);
    assert.deepEqual(JSON.parse(lookups.at(-1).body.messages[1].content),{origin:'深圳',destination:'汕头',date:trip.start,dayCount:2});
    assert.deepEqual(answers.at(-1).response_format,{type:'json_object'});
@@ -151,10 +190,35 @@ const {webkit,chromium,devices}=require(process.env.PLAYWRIGHT_MODULE||'playwrig
    assert.equal(answers.at(-1).tools.length,3);
    assert.ok(answers.at(-1).tools.every(t=>t.type==='function'&&t.function.name.startsWith('amap_')));
    assert.deepEqual(lookups.at(-1).body.tools,[{type:'deepseek_web_search'}]);
-   await p.evaluate(()=>{TripAI.settings()});await toggle.click();await p.waitForFunction(()=>!TripAI.webSearch());
+   assert.match(sourceRules(),/高德联查已开启/);
+   assert.match(sourceRules(),/独立检索已完成/);
+   await p.evaluate(()=>{TripAI.settings()});
+   assert.equal(await maps.getAttribute('aria-checked'),'true');
+   await maps.click();await p.waitForFunction(()=>!TripAI.tools()&&TripAI.webSearch());
+   await close();await p.reload();await p.waitForFunction(()=>window.TripAI?.webSearch()&&!TripAI.tools());
+   scenario='weather';await talk(weather);checkWeather();assert.ok(lookups.at(-1).direct);
+   const requests=lookups.length+answers.length;
+   assert.match(await talk('不要外发 '+mapKey),/可能含有密钥/);
+   assert.equal(lookups.length+answers.length,requests);
+   await p.setViewportSize({width:390,height:844});await p.evaluate(()=>{TripAI.settings()});
+   await settings.getByText('自行配置',{exact:true}).waitFor();
+   assert.equal(await maps.getAttribute('aria-checked'),'false');
+   assert.ok(await settings.locator('[data-reset=amap]').isVisible());
+   await settings.locator('[data-opt=close]').blur();
+   if(process.env.TRIPBOOK_UI_PROOF)await p.screenshot({animations:'disabled',path:path.join(process.env.TRIPBOOK_UI_PROOF,'iphone-weather-settings.png')});
+   await toggle.click();await p.waitForFunction(()=>!TripAI.webSearch());await close();
+   const count=lookups.length;await talk(weather);assert.equal(lookups.length,count);
+   assert.equal(answers.at(-1).tools,undefined);
+   assert.match(sourceRules(),/本轮未开启联网搜索/);
+   assert.match(sourceRules(),/高德联查已关闭/);
+   await p.evaluate(()=>{TripAI.settings()});await maps.click();
+   await p.waitForFunction(()=>TripAI.tools()&&!TripAI.webSearch());
    await close();await p.reload();await p.waitForFunction(()=>!!window.TripAI);
    const n=lookups.length;assert.equal(await talk('查询天气'),undefined);assert.equal(lookups.length,n);
    assert.equal(answers.at(-1).model,'deepseek-v4-pro');
+   assert.equal(answers.at(-1).tools.length,3);
+   assert.match(sourceRules(),/本轮未开启联网搜索/);
+   assert.match(sourceRules(),/高德联查已开启/);
    // A fresh login under a different account on the same device must default off.
    await p.goto(url);await go('files');await go('webAiSetup');await toggle.click();
    await p.waitForFunction(()=>TripAI.webSearch());await close();
@@ -163,6 +227,6 @@ const {webkit,chromium,devices}=require(process.env.PLAYWRIGHT_MODULE||'playwrig
    await p.locator('#tb-sync').getByLabel('用户名',{exact:true}).waitFor();
    await signup(p);assert.equal(await p.evaluate(()=>TripAI.webSearch()),false);
    assert.deepEqual(errors,[]);
-   console.log('OK Web Search: opt-in, limits, chat, planner, sources, reload, privacy, errors, stop, grant change, personal and shared');
+   console.log('OK Web Search: weather, independent AMap, opt-in, limits, chat, planner, sources, reload, privacy, errors, stop, grant change, personal and shared');
  }finally{release?.();await browser?.close();server.kill()}
 })().catch(e=>{console.error(e);process.exitCode=1});

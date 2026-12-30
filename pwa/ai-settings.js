@@ -6,8 +6,11 @@ const modeOptions=[
   hint:'适合比较路线、安排复杂行程。等待可能更久，用量也会增加。'},
  {name:'web',label:'联网搜索',en:'Web Search',
   icon:'<circle cx="12" cy="12" r="9.5"/><ellipse cx="12" cy="12" rx="4.2" ry="9.5"/><path d="M2.5 12h19"/>',
-  hint:'对话和规划前由 Flash 按需查资料，额外请求一次，可能增加费用。原模型负责回答。'}
+  hint:'可单独查询天气和公告。Flash 按需查资料，额外请求一次，可能增加费用。'}
 ];
+const mapOption={name:'maps',label:'高德联查',en:'AMap',
+ icon:'<path d="M19 10c0 5-7 11-7 11s-7-6-7-11a7 7 0 1 1 14 0Z"/><circle cx="12" cy="10" r="2.5"/>',
+ hint:'按需查天气、地点和路线。关闭会保留密钥，不影响联网搜索。'};
 function modeIcon(option){
  return '<svg viewBox="0 0 24 24" aria-hidden="true">'+option.icon+'</svg>';
 }
@@ -33,11 +36,11 @@ function settings(done){
    '<fieldset><legend>默认模型</legend><div class="tas-tabs">'+
    Object.entries(choices).map(([id,name])=>'<button type="button" data-model="'+id+'">'+name+'</button>').join('')+
    '</div></fieldset>'+
-   '<section class="tas-network">'+modeOptions.map(o=>
+   '<section class="tas-network">'+[...modeOptions,mapOption].map(o=>
      '<div><button type="button" role="switch" aria-checked="false" data-opt="'+o.name+'" aria-describedby="tas-'+o.name+'-info">'+
        modeIcon(o)+'<span>'+o.label+' <small>'+o.en+'</small></span><i aria-hidden="true"></i></button>'+
        '<p id="tas-'+o.name+'-info">'+o.hint+'</p></div>').join('')+'</section>'+
-   ['deepseek','amap'].map((id,i)=>'<section data-opt="'+id+'"><div class="tas-row"><strong>'+(i?'高德联查 · 可选':'个人 API Key')+'</strong>'+
+   ['deepseek','amap'].map((id,i)=>'<section data-opt="'+id+'"><div class="tas-row"><strong>'+(i?'高德密钥 · 可选':'个人 API Key')+'</strong>'+
      '<button data-reset="'+id+'">移除</button></div><p></p>'+
      '<div class="tas-row"><input type="password" spellcheck="false" autocorrect="off" autocapitalize="none" autocomplete="off" maxlength="512" aria-label="'+(i?'高德 Web 服务 Key':'个人 DeepSeek API Key')+'">'+
      '<button data-save="'+id+'">保存</button></div></section>').join('')+
@@ -51,15 +54,16 @@ function settings(done){
    get('status').textContent=unverified?'个人密钥 · 待核对':({unknown:'待核对使用方式',shared:'管理员提供',personal:'自行配置',waiting:'等待管理员配置'})[state];
    get('hint').textContent=unverified?'账号服务器未连接。每次直连前会请你确认。':({unknown:'请联网核对授权后再使用 AI。',shared:'经旅行手记服务器调用，费用由管理员承担。',waiting:'已获授权，服务器密钥尚未就绪。',personal:'直连 DeepSeek，使用你自己的额度。'})[state];
    for(const b of dialog.querySelectorAll('[data-model]'))b.setAttribute('aria-pressed',String(b.dataset.model===model()));
-   for(const {name} of modeOptions){
-     get(name).setAttribute('aria-checked',String(modeOn(name)));
+   get('maps').parentElement.hidden=!mapKey;
+   for(const {name} of [...modeOptions,mapOption]){
+     get(name).setAttribute('aria-checked',String(name==='maps'?tools():modeOn(name)));
      get(name).disabled=checking||saving||!!job||!!modeWrite;
    }
    for(const [id,row] of Object.entries(db)){
-     const isMap=id==='amap',set=isMap?tools():personal();
+     const isMap=id==='amap',set=isMap?!!mapKey:personal();
      row.hidden=!isMap&&shared()&&!set;
      row.querySelector('[data-reset]').hidden=!set;
-     row.querySelector('p').textContent=isMap?(set?'已开启。移除后停止联查。':'填写后允许助手按需查询天气、地点和路线。'):
+     row.querySelector('p').textContent=isMap?(set?'已加密保存，可用上方开关控制联查。':'保存后开启高德联查。仅用网页查天气无需填写。'):
        set?(shared()?'已保留，当前不会使用。':'已加密保存，可粘贴新密钥替换。'):'请粘贴在 DeepSeek 开放平台创建的密钥。';
      const field=row.querySelector('input');
      field.placeholder=set?'粘贴新密钥替换':isMap?'Web 服务 Key':'DeepSeek API Key';
@@ -87,6 +91,8 @@ function settings(done){
        msg(result.available?'已连接 · '+choices[model()]:'连接成功，列表中未找到所选模型。',!result.available);
      }else if(opt==='web'||opt==='thinking'){
        saving=true;paint();await toggleMode(opt);
+     }else if(opt==='maps'&&mapKey){
+       saving=true;paint();await storePrivate(direct,mapKey,!mapEnabled);
      }else if(pick){
        setModel(pick);await book.flush();announce();
      }else if(save||reset){
