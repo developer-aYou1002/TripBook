@@ -1,7 +1,6 @@
 package cn.niko.tripbook;
 
 import android.app.AlertDialog;
-import android.graphics.drawable.GradientDrawable;
 import android.text.InputFilter;
 import android.text.InputType;
 import android.view.Gravity;
@@ -56,10 +55,8 @@ final class IslandLedger {
     }
     private View content(JSONObject sharing){
         LinearLayout hero=k.card();
-        GradientDrawable bg=new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-            new int[]{INK,0xff164276,0xff1354a4});
-        bg.setCornerRadius(k.dp(20));hero.setBackground(bg);k.pad(hero,17,17);
-        int pale=0xffd4e4f4;
+        hero.setBackground(k.ocean());k.pad(hero,17,17);
+        int pale=0xffcbe7e3;
         k.add(hero,k.text("方案 "+s("active")+"   ·   两人实付  "+data.optInt("count")+" 笔",14,pale,false));
         k.add(hero,k.text(s("paid"),31,WHITE,true),5);
         LinearLayout numbers=k.row();
@@ -75,7 +72,7 @@ final class IslandLedger {
         k.flex(buttons,add("记一笔",null,true));k.gap(buttons,9);
         k.add(buttons,k.btn("账本工具","ledgerTools",false));k.add(root,buttons,12);
         LedgerReview.add(k,root,sharing);
-        LinearLayout tabs=k.row();k.bg(tabs,0xffe7edf4,16);k.pad(tabs,4);
+        LinearLayout tabs=k.row();k.bg(tabs,0xffe1ebe9,16);k.pad(tabs,4);
         String[] keys={"entries","budget","aa"},titles={"实付明细","预算对照","双人 AA"};
         for(int i=0;i<keys.length;i++){
             boolean active=keys[i].equals(s("tab"));

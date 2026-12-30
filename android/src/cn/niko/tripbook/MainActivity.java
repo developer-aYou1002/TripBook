@@ -55,7 +55,7 @@ public final class MainActivity extends Activity {
     private static final int PICK_DIR=20,IMPORT=21,RESTORE=22,EXPORT=23,PHOTO=25,ISLAND_BACKUP=26,SCAN_INVITE=27;
     private static final int SCAN_SETUP=28;
     private java.util.function.Consumer<String> setupResult;
-    private static final int PAPER=0xfff5f7f9;
+    private static final int PAPER=Kit.BG;
     private FolderBackup data;
     private DeepSeekClient planner;
     private WebView web;

@@ -77,7 +77,7 @@ final class TravelForms {
         e.setFilters(new InputFilter[]{new InputFilter.LengthFilter(max)});
         k.bg(e,BG,13);k.pad(e,11,10);
         e.setOnFocusChangeListener((v,focus)->{
-            GradientDrawable bg=k.shape(focus?0xfff3f8ff:BG,13);
+            GradientDrawable bg=k.shape(focus?0xfff1faf8:BG,13);
             if(focus)bg.setStroke(k.dp(1),BLUE);
             v.setBackground(bg);
         });

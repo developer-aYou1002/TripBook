@@ -53,10 +53,10 @@ final class Pocket {
         this.ctx=ctx;web=w;k=new Kit(ctx,this);deck=new Deck(k);panels=new NativePanels(k);
         root=k.col();root.setBackgroundColor(BG);root.setVisibility(View.GONE);
         bar=k.row();nav=k.row();body=new FrameLayout(ctx);
-        bar.setPadding(k.dp(9),0,k.dp(9),0);nav.setBackgroundColor(WHITE);nav.setElevation(k.dp(5));
-        root.addView(bar,MATCH,k.dp(54));
+        bar.setPadding(k.dp(9),0,k.dp(9),0);nav.setBackgroundColor(WHITE);nav.setElevation(k.dp(4));
+        bar.setMinimumHeight(k.dp(54));root.addView(bar,MATCH,WRAP);
         root.addView(body,new LinearLayout.LayoutParams(MATCH,0,1));
-        root.addView(nav,MATCH,k.dp(63));
+        nav.setMinimumHeight(k.dp(66));root.addView(nav,MATCH,WRAP);
         frame.addView(root,MATCH,MATCH);
     }
     private static String quote(String s){return JSONObject.quote(s).replace("\u2028","\\u2028").replace("\u2029","\\u2029");}
@@ -96,7 +96,7 @@ final class Pocket {
         dismissNotice();
         LinearLayout bubble=k.row();k.bg(bubble,INK,15);k.pad(bubble,14,3);bubble.setElevation(k.dp(4));
         k.flex(bubble,k.text(message,14,WHITE,false));
-        TextView undo=k.text("撤销",14,0xff97c7ff,true);k.pad(undo,12,11);k.touch(undo);
+        TextView undo=k.text("撤销",14,0xff91e9d5,true);k.pad(undo,12,11);k.touch(undo);
         undo.setOnClickListener(v->{dismissNotice();k.act("is:undo");});k.add(bubble,undo);
         FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(MATCH,WRAP,Gravity.BOTTOM);
         lp.setMargins(k.dp(14),0,k.dp(14),k.dp(72));
@@ -187,8 +187,8 @@ final class Pocket {
         if(main){
             k.gap(bar,8);
             if(page.equals("home")){
-                ImageView logo=k.icon("sunrise",27,BLUE);
-                bar.addView(logo,k.dp(27),k.dp(27));k.gap(bar,8);title=d.optBoolean("archive")?"已归档":"旅行手记";
+                ImageView logo=k.icon("sunrise",24,BLUE);
+                bar.addView(logo,k.dp(24),k.dp(24));k.gap(bar,8);title=d.optBoolean("archive")?"已归档":"旅行手记";
             }else title=page.equals("files")?"我的":"旅行总账";
         }else{
             tool("back","返回","sysBack");
@@ -204,15 +204,22 @@ final class Pocket {
             else if("checks".equals(page))title="出行清单";
             else if("day".equals(page))title="每日行程";
         }
-        k.flex(bar,k.one(title,main?22:18,INK,true));
+        TextView heading=k.one(title,main?21:18,INK,true);
+        k.flex(bar,heading);
         if(sea||page.matches("overview|day|checks|ledger"))tool("spark","AI 旅行助手","chat");
         switch(page){
             case "home":
-                LinearLayout scan=k.row();k.bg(scan,SKY,16);k.pad(scan,8,6);
-                k.add(scan,k.icon("scan",18,BLUE));k.gap(scan,4);
-                k.add(scan,k.one("扫一扫",13,BLUE,true));
+                LinearLayout scan=k.row();
+                android.content.res.Configuration config=ctx.getResources().getConfiguration();
+                if(config.screenWidthDp>=360&&config.fontScale<=1.1f){
+                    k.bg(scan,SKY,16);k.pad(scan,10,7);
+                    k.add(scan,k.icon("scan",18,BLUE));k.gap(scan,5);
+                    k.add(scan,k.one("扫一扫",13,BLUE,true));
+                }else{
+                    scan.addView(k.icon("scan",22,BLUE),k.dp(22),k.dp(22));
+                }
                 FrameLayout scanHit=new FrameLayout(ctx);
-                scanHit.setMinimumHeight(k.dp(44));scanHit.setContentDescription("扫一扫加入旅行");
+                scanHit.setMinimumWidth(k.dp(44));scanHit.setMinimumHeight(k.dp(44));scanHit.setContentDescription("扫一扫加入旅行");
                 scanHit.addView(scan,new FrameLayout.LayoutParams(WRAP,WRAP,Gravity.CENTER));
                 k.tap(scanHit,"scanInvite");k.add(bar,scanHit);
                 tool("search","搜索旅行","search");
@@ -250,8 +257,10 @@ final class Pocket {
             tab("trips","旅行","home",page.equals("home"));
             tab("spark","AI 助手","chat",page.equals("ai"));
             FrameLayout box=new FrameLayout(ctx);
-            ImageView add=k.icon("add",27,WHITE);k.bg(add,BLUE,16);k.pad(add,9);add.setElevation(k.dp(3));
-            box.addView(add,new FrameLayout.LayoutParams(k.dp(44),k.dp(44),Gravity.CENTER));
+            ImageView add=k.icon("add",25,WHITE);
+            android.graphics.drawable.GradientDrawable disc=k.ocean();
+            disc.setCornerRadius(k.dp(17));add.setBackground(disc);k.pad(add,10);add.setElevation(k.dp(2));
+            box.addView(add,new FrameLayout.LayoutParams(k.dp(45),k.dp(45),Gravity.CENTER));
             box.setContentDescription("添加旅行");k.tap(box,"quick");
             nav.addView(box,new LinearLayout.LayoutParams(0,MATCH,1));
             tab("wallet","总账","totals",page.equals("totals"));
@@ -266,10 +275,16 @@ final class Pocket {
     private void tab(String icon,String label,String act,boolean selected){
         LinearLayout item=k.col();item.setGravity(Gravity.CENTER);
         int c=selected?BLUE:MUTED;
-        item.addView(k.icon(icon,23,c),k.dp(23),k.dp(23));k.gap(item,3);
-        TextView text=k.text(label,11,c,selected);text.setGravity(Gravity.CENTER);k.add(item,text);
+        k.pad(item,1,7);
+        FrameLayout mark=new FrameLayout(ctx);
+        if(selected)k.bg(mark,SKY,15);
+        mark.addView(k.icon(icon,21,c),new FrameLayout.LayoutParams(k.dp(21),k.dp(21),Gravity.CENTER));
+        item.addView(mark,k.dp(46),k.dp(29));k.gap(item,3);
+        TextView text=k.one(label,12,c,selected);
+        text.setGravity(Gravity.CENTER);k.add(item,text);
         item.setSelected(selected);item.setContentDescription(label);
         if(selected){
+            item.setTooltipText("回到顶部");
             k.touch(item);item.setOnClickListener(v->{
                 View child=body.getChildAt(0);
                 if(child instanceof ScrollView)((ScrollView)child).smoothScrollTo(0,0);

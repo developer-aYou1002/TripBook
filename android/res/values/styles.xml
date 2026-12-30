@@ -1,12 +1,12 @@
 <resources>
- <color name="pine">#1764EF</color>
+ <color name="pine">#086963</color>
  <style name="TripTheme" parent="android:style/Theme.Material.Light.NoActionBar">
-  <item name="android:windowBackground">#F5F7F9</item>
-  <item name="android:colorAccent">#1764EF</item>
+  <item name="android:windowBackground">#F3F6F6</item>
+  <item name="android:colorAccent">#086963</item>
   <item name="android:windowLightStatusBar">true</item>
   <item name="android:windowLightNavigationBar">true</item>
-  <item name="android:statusBarColor">#F5F7F9</item>
-  <item name="android:navigationBarColor">#F5F7F9</item>
+  <item name="android:statusBarColor">#F3F6F6</item>
+  <item name="android:navigationBarColor">#F3F6F6</item>
   <item name="android:fontFamily">sans</item>
  </style>
 </resources>

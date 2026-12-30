@@ -405,7 +405,7 @@ final class PlannerScreens {
     private void planCard(JSONObject plan,int index,int chosen){
         boolean active=index==chosen;
         LinearLayout box=card(),header=k.row();
-        GradientDrawable bg=k.shape(active?0xfff5f9ff:WHITE,20);
+        GradientDrawable bg=k.shape(active?0xfff1faf8:WHITE,20);
         if(active)bg.setStroke(k.dp(2),BLUE);
         box.setBackground(bg);box.setSelected(active);
         k.add(box,header);

@@ -11,8 +11,8 @@ import android.widget.*;
 import org.json.JSONObject;
 
 final class Kit {
-    static final int BLUE=0xff1764ef, INK=0xff132e42, MUTED=0xff63758a, BG=0xfff5f7f9, WHITE=Color.WHITE,
-        SKY=0xffe8f1ff, ORANGE=0xfff27a41, RED=0xffbc482b, GREEN=0xff088367, LINE=0xffe3e9f0;
+    static final int BLUE=0xff086963, INK=0xff122f3c, MUTED=0xff56707b, BG=0xfff3f6f6, WHITE=Color.WHITE,
+        SKY=0xffe1f2ef, ORANGE=0xffcd6037, RED=0xffae392e, GREEN=0xff08795b, LINE=0xffdfe9e7;
     static final int MATCH=-1, WRAP=-2;
     final Activity ctx;
     private final Pocket app;
@@ -20,7 +20,17 @@ final class Kit {
     int dp(int n){return Math.round(ctx.getResources().getDisplayMetrics().density*n);}
     LinearLayout col(){LinearLayout l=new LinearLayout(ctx);l.setOrientation(LinearLayout.VERTICAL);return l;}
     LinearLayout row(){LinearLayout l=new LinearLayout(ctx);l.setGravity(Gravity.CENTER_VERTICAL);l.setBaselineAligned(false);return l;}
-    LinearLayout card(){LinearLayout l=col();bg(l,WHITE,20);pad(l,15);return l;}
+    LinearLayout card(){
+        LinearLayout l=col();
+        GradientDrawable d=shape(WHITE,19);
+        d.setStroke(Math.max(1,dp(1)/2),LINE);
+        l.setBackground(d);pad(l,15);return l;
+    }
+    GradientDrawable ocean(){
+        GradientDrawable d=new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                new int[]{0xff102f40,0xff114d56,0xff086963});
+        d.setCornerRadius(dp(20));return d;
+    }
     void pad(View v,int n){pad(v,n,n);}
     void pad(View v,int x,int y){v.setPadding(dp(x),dp(y),dp(x),dp(y));}
     GradientDrawable shape(int color,int radius){
@@ -57,9 +67,16 @@ final class Kit {
         iv.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         return iv;
     }
+    ImageView tintIcon(String name,int color,int background){
+        ImageView iv=icon(name,20,color);
+        iv.setMinimumWidth(dp(36));iv.setMinimumHeight(dp(36));
+        iv.setMaxWidth(dp(36));iv.setMaxHeight(dp(36));
+        bg(iv,background,12);pad(iv,8);
+        return iv;
+    }
     void touch(View v){
         v.setFocusable(true);v.setClickable(true);
-        if(v.getForeground()==null)v.setForeground(new RippleDrawable(ColorStateList.valueOf(0x24134da6),null,shape(WHITE,14)));
+        if(v.getForeground()==null)v.setForeground(new RippleDrawable(ColorStateList.valueOf(0x2a319e94),null,shape(WHITE,14)));
     }
     void tap(View v,String action){
         if(action==null||action.isEmpty())return;
@@ -73,8 +90,8 @@ final class Kit {
         return v;
     }
     TextView pill(String label,boolean active,String action){
-        TextView v=text(label,13,active?WHITE:INK,active);v.setGravity(Gravity.CENTER);pad(v,12,7);v.setMinHeight(dp(35));
-        bg(v,active?BLUE:0xffeef2f7,20);tap(v,action);return v;
+        TextView v=text(label,13,active?WHITE:INK,active);v.setGravity(Gravity.CENTER);pad(v,12,7);v.setMinHeight(dp(38));
+        bg(v,active?BLUE:0xffe9f0ef,20);tap(v,action);return v;
     }
     ImageView photo(String key,int heightDp){
         ImageView iv=new ImageView(ctx);
@@ -83,7 +100,7 @@ final class Kit {
         return iv;
     }
     FrameLayout tool(String icon,String label,String action){
-        FrameLayout box=new FrameLayout(ctx);box.setMinimumWidth(dp(42));box.setMinimumHeight(dp(44));
+        FrameLayout box=new FrameLayout(ctx);box.setMinimumWidth(dp(44));box.setMinimumHeight(dp(44));
         box.addView(icon(icon,22,INK),new FrameLayout.LayoutParams(dp(22),dp(22),Gravity.CENTER));box.setContentDescription(label);
         tap(box,action);return box;
     }

@@ -116,7 +116,7 @@ final class NewTravel {
         e.setMinHeight(k.dp(47));
         e.setBackground(k.shape(BG,13));k.pad(e,12,9);
         e.setOnFocusChangeListener((v,focused)->{
-            GradientDrawable bg=k.shape(focused?0xFFF3F8FF:BG,13);
+            GradientDrawable bg=k.shape(focused?0xFFF1FAF8:BG,13);
             if(focused)bg.setStroke(k.dp(1),BLUE);
             e.setBackground(bg);
         });

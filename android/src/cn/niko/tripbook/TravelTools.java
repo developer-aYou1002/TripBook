@@ -122,13 +122,13 @@ final class TravelTools {
     private void weather(JSONObject[] data){
         JSONObject live=data[0],forecast=data[1];
         String region=field(live,"province")+" "+field(live,"city");
-        LinearLayout card=k.col();k.pad(card,15);k.bg(card,0xff123858,18);
-        k.add(card,k.text(region+"  ·  实况",14,0xffcbe3fb,true));
+        LinearLayout card=k.col();k.pad(card,15);card.setBackground(k.ocean());
+        k.add(card,k.text(region+"  ·  实况",14,0xffcdeae8,true));
         String now=field(live,"temperature")+"℃   "+field(live,"weather");
         k.add(card,k.text(now,26,WHITE,true),8);
         String wind=field(live,"winddirection")+"风 "+field(live,"windpower")+" 级    湿度 "+field(live,"humidity")+"%";
         k.add(card,k.text(wind,14,WHITE,false),6);
-        k.add(card,k.text("高德  ·  "+field(live,"reporttime"),12,0xffcbe3fb,false),10);k.add(result,card);
+        k.add(card,k.text("高德  ·  "+field(live,"reporttime"),12,0xffcdeae8,false),10);k.add(result,card);
         StringBuilder report=new StringBuilder(region+" "+field(live,"reporttime")+" 实况 "+now+" "+wind);
         JSONArray days=forecast==null?null:forecast.optJSONArray("casts");boolean match=false;
         if(days!=null){

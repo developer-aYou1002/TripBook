@@ -29,7 +29,7 @@ import static cn.niko.tripbook.Kit.*;
 
 /** Native travel workspace. Changes always go through the planner's action dispatcher. */
 final class TripScreens {
-    private static final int PALE=0xFFD4E4F4, WARM=0xFFFFF0E6, MINT=0xFFE4F6EF;
+    private static final int PALE=0xFFCBE7E3, WARM=0xFFFFF0E6, MINT=0xFFE4F6EF;
     private final Kit k;
     private final JSONObject d;
     private final LinearLayout root;
@@ -131,9 +131,7 @@ final class TripScreens {
         k.flex(row,col);
     }
     private void gradient(View target) {
-        GradientDrawable bg=new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-            new int[]{0xFF132E42,0xFF164276,0xFF1354A4});
-        bg.setCornerRadius(dp(20));target.setBackground(bg);
+        target.setBackground(k.ocean());
     }
     private void photo(LinearLayout box,String key,int height,String desc,String action) {
         ImageView v=k.photo(key,height);
@@ -455,7 +453,7 @@ final class TripScreens {
         k.add(hero,label(str("balance"),13,yes("over")?0xFFFFCEBA:WHITE,true),9);
         k.add(root,hero);k.add(root,k.btn("记一笔","bill",true),11);
         LedgerReview.add(k,root,d);
-        LinearLayout tabs=k.row();k.pad(tabs,4);k.bg(tabs,0xFFE7EDF4,16);
+        LinearLayout tabs=k.row();k.pad(tabs,4);k.bg(tabs,0xFFE1EBE9,16);
         String[] keys={"entries","budget","aa"},names={"实付明细","预算对照","AA 分摊"};
         for(int i=0;i<keys.length;i++){
             boolean sel=keys[i].equals(str("tab"));

@@ -31,12 +31,10 @@ final class IslandChecklist {
         int total=data.optInt("total"),done=data.optInt("done");
         boolean complete=done==total;
         LinearLayout hero=k.card(),headline=k.row();
-        hero.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-            new int[]{0xff12334c,0xff174c77}));
-        ((GradientDrawable)hero.getBackground()).setCornerRadius(k.dp(20));
+        hero.setBackground(k.ocean());
         k.add(root,hero);
         k.add(hero,headline);
-        k.flex(headline,k.text("方案 "+active+"  ·  "+data.optString("title"),13,0xffdeedff,true));
+        k.flex(headline,k.text("方案 "+active+"  ·  "+data.optString("title"),13,0xffddf4f0,true));
         k.add(headline,k.icon(complete?"check":"list",22,WHITE));
         LinearLayout summary=k.row();k.add(hero,summary,10);
         k.flex(summary,k.text(complete?"准备就绪":"还有 "+(total-done)+" 项待确认",21,WHITE,true));
@@ -45,7 +43,7 @@ final class IslandChecklist {
         for(int i=0;i<total;i++){
             if(i>0)k.gap(progress,5);
             View tick=new View(k.ctx);tick.setMinimumHeight(k.dp(6));
-            k.bg(tick,i<done?(complete?0xff6febcd:0xff8acbff):0x38ffffff,6);k.flex(progress,tick);
+            k.bg(tick,i<done?(complete?0xff6febcd:0xff97d9d0):0x38ffffff,6);k.flex(progress,tick);
         }
         if(!data.optString("notice").isEmpty())warning(root,data.optString("notice"),null);
         LinearLayout heading=k.row();k.add(root,heading,14);

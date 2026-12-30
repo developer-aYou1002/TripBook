@@ -198,7 +198,7 @@ final class NativePanels {
             case "field":return field(d);
             default:{
                 boolean muted=style.equals("muted"),title=style.equals("title"),warn=style.equals("warn"),note=style.equals("note");
-                TextView text=k.text(label,title?17:muted?13:14,warn?RED:note?0xff1858a9:muted?MUTED:INK,title);
+                TextView text=k.text(label,title?17:muted?13:14,warn?RED:note?BLUE:muted?MUTED:INK,title);
                 text.setLineSpacing(dp(3),1.05f);
                 if(warn||note){k.bg(text,warn?0xffffefe5:SKY,13);k.pad(text,12,10);}
                 if(row)text.setGravity(Gravity.CENTER);
