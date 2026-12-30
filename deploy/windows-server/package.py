@@ -18,8 +18,8 @@ from zipfile import ZIP_DEFLATED, BadZipFile, ZipFile, ZipInfo
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 BUILD = ROOT / "build"
-ARCHIVE = "TripBook-v3.7.4-Windows-x64.zip"
-PREFIX = "TripBook-Server-374/"
+ARCHIVE = "TripBook-v3.8.0-Windows-x64.zip"
+PREFIX = "TripBook-Server-380/"
 PG = "postgresql-17.12-1-windows-x64-binaries.zip"
 PG_URL = "https://get.enterprisedb.com/postgresql/" + PG
 PG_SHA256 = "a2cd8a774389347b70be7748ac4a37ef43cb6ee539c5fc3e85ae264b15e4a04c"
@@ -101,7 +101,7 @@ def inputs():
     paths = {
         "neon": "package.json auth.sql schema.sql auth.ts cloud.ts credentials.ts index.ts protocol.ts registration.ts",
         "pwa": "site.mjs package.mjs assetlinks.json qr.js",
-        "deploy/windows-server": "server.mjs cli.mjs snapshot.mjs postgres.mjs panel.html panel.js GUIDE.md",
+        "deploy/windows-server": "server.mjs ai.mjs deepseek.mjs cli.mjs snapshot.mjs postgres.mjs panel.html panel.js GUIDE.md",
     }
     for folder, names in paths.items():
         for name in names.split():

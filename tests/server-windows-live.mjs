@@ -17,7 +17,12 @@ const initial=process.env.TRIPBOOK_PREVIOUS_PACKAGE?
 const origin='https://sample.invalid-demo.nyat.app:45321';
 const hostname=new URL(origin).host;
 const bin=process.platform==='win32'?undefined:process.env.PGMB;
-const options={adminPort:0,publicPort:0,bin};
+const calls=[];
+const options={adminPort:0,publicPort:0,bin,fetchImpl:async(url,init)=>{
+  calls.push({url:String(url),auth:new Headers(init.headers).get('authorization')});
+  if(String(url).endsWith('/models'))return Response.json({data:[{id:'deepseek-flash'}]});
+  return Response.json({choices:[{message:{content:'ok'},finish_reason:'stop'}]});
+}};
 function mobile(server,path,body,token,host=hostname,ref=origin){
   return new Promise((resolve,reject)=>{
     const headers={Host:host,Origin:ref,'Content-Type':'application/json'};
@@ -74,7 +79,7 @@ test('Windows x64 package: install once, sign up, verify persistence and restore
     await server.close();
     server=await start({...options,root});
     const info=server.status();
-    assert.equal(info.version,'3.7.4');
+    assert.equal(info.version,'3.8.0');
     assert.equal(info.running,true);
     assert.equal(info.origin,origin);
     assert.deepEqual(await readFile(join(root,'settings.dpapi')),config);
@@ -98,6 +103,67 @@ test('Windows x64 package: install once, sign up, verify persistence and restore
     server=await start({...options,root});
     assert.deepEqual((await call('trip',null,token)).trip,modern);
     assert.equal((await call('auth/login',who)).account,user.account);
+    await server.close();
+
+    // Two devices on one invited account observe the same server policy.
+    // No active membership, public role or cached UI state grants AI access.
+    server=await start({...options,root});
+    const invite=await call('auth/invite',{days:'1',uses:'1'},user.token);
+    const member={...who,username:'guest380',password:newKey()};
+    const a=await call('auth/register',{...member,inviteCode:invite.inviteCode});
+    const b=await call('auth/login',{...member,device:'第二台'});
+    const check=t=>call('ai/policy',{},t);
+    assert.equal((await check(a.token)).mode,'personal');
+    assert.equal((await mobile(server,'/v1/ai/users',{},a.token)).code,403);
+    assert.equal((await mobile(server,'/v1/ai/policy',{},token)).code,401);
+    assert.equal((await mobile(server,'/v1/ai/models',{},b.token)).code,403);
+    assert.equal((await mobile(server,'/v1/ai/models',{},user.token)).code,403);
+    assert.equal((await mobile(server,'/ai-key',{},user.token)).code,404);
+    const target={profileId:a.profileId,mode:'shared'};
+    const before=await call('ai/users',{},user.token);
+    assert.equal(before.users.length,2);
+    assert.equal((await mobile(server,'/v1/ai/assign',{...target,revision:before.revision},user.token)).code,409);
+    async function configure(key){
+      const [status,result]=await admin('ai-key',JSON.stringify({revision:server.status().ai.revision,key}));
+      assert.equal(status,200);
+      if(key)assert.ok(!JSON.stringify(result).includes(key));
+    }
+    const secret=newKey();
+    await configure(secret);
+    const adminView=await call('ai/users',{},user.token);
+    const edit={...target,revision:adminView.revision};
+    assert.equal((await mobile(server,'/v1/ai/assign',edit,b.token)).code,403);
+    const allow=await call('ai/assign',edit,user.token);
+    assert.equal((await mobile(server,'/v1/ai/assign',edit,user.token)).code,409);
+    assert.ok(!JSON.stringify(allow).includes(secret));
+    assert.equal((await check(user.token)).mode,'personal');
+    assert.deepEqual(await check(b.token),{mode:'shared',ready:true,revision:allow.revision});
+    assert.deepEqual(await check(a.token),await check(b.token));
+    assert.equal(calls.length,0);
+    await call('ai/models',{},b.token);
+    assert.equal(calls.length,1);
+    assert.equal(calls[0].auth,'Bearer '+secret);
+    const msg={model:'deepseek-flash',stream:false,max_tokens:1024,messages:[{role:'user',content:'周末旅行'}]};
+    assert.equal((await call('ai/chat',msg,a.token)).choices[0].message.content,'ok');
+    await server.close();
+    server=await start({...options,root});
+    assert.equal((await check(b.token)).mode,'shared');
+    const rotated=newKey();
+    await configure(rotated);
+    await call('ai/models',{},b.token);
+    assert.equal(calls.at(-1).auth,'Bearer '+rotated);
+    const copy=(await admin('backup'))[1].backup;
+    assert.ok(!JSON.stringify(openSnapshot(await readFile(copy.file),key)).includes(rotated));
+    const revoke=await call('ai/assign',{...target,revision:(await check(user.token)).revision,mode:'personal'},user.token);
+    assert.equal((await mobile(server,'/v1/ai/chat',msg,b.token)).code,403);
+    assert.equal(calls.length,3);
+    assert.equal((await check(a.token)).mode,'personal');
+    await call('ai/assign',{...target,revision:revoke.revision},user.token);
+    await configure('');
+    assert.equal((await check(a.token)).mode,'personal');
+    await configure(newKey());
+    assert.equal((await mobile(server,'/v1/ai/models',{},b.token)).code,403);
+    assert.deepEqual((await call('trip',null,token)).trip,modern);
     await server.close();
 
     for(const [name,bytes,trip,backups] of [['legacy',legacyArchive,oldTrip,2],['modern',archive,modern,3]]){

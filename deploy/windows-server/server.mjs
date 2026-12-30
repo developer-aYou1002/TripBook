@@ -1,13 +1,15 @@
 import {createServer} from 'node:http';
 import {readFile,mkdir} from 'node:fs/promises';
 import {Readable} from 'node:stream';
+import {pipeline} from 'node:stream/promises';
+import {createAi} from './ai.mjs';
 import {createApi} from '../../neon/index.ts';
 import {createSite} from '../../pwa/site.mjs';
 import {packAssets} from '../../pwa/package.mjs';
 import {load,save,openDatabase,UserError} from './postgres.mjs';
 import {openSnapshot,newKey} from './snapshot.mjs';
 
-export const VERSION='3.7.4';
+export const VERSION='3.8.0';
 const local='127.0.0.1';
 const text='text/plain; charset=utf-8';
 function send(res,code,body='',type=text){
@@ -51,11 +53,11 @@ function shutdown(server){
     const wait=setTimeout(()=>server.closeAllConnections(),30000);wait.unref();
   });
 }
-export async function start({root,bin,adminPort=3001,publicPort=3000}){
+export async function start({root,bin,adminPort=3001,publicPort=3000,fetchImpl}){
   await mkdir(root,{recursive:true,mode:0o700});
   const key=newKey(), bundle=packAssets();
   const settings=await load(root);
-  let db, api, active, last, busy=false, closing, failMessage='', resolveDone;
+  let db, api, ai, active, last, busy=false, closing, failMessage='', resolveDone;
   const done=new Promise(resolve=>{resolveDone=resolve});
   // No control routes, config files or database exports on the tunnel socket.
   const web=listener(async(req,res)=>{
@@ -68,6 +70,24 @@ export async function start({root,bin,adminPort=3001,publicPort=3000}){
     if(Number(req.headers['content-length'])>6*1024*1024)return send(res,413);
     const url=new URL(req.url,origin);
     if(url.origin!==origin)return send(res,400);
+    if(url.pathname.startsWith('/v1/ai/')){
+      const op=url.pathname.slice(7);
+      if(!['policy','users','assign','chat','models'].includes(op))return send(res,404);
+      if(req.method!=='POST'||url.search||!/^application\/json(?:;|$)/i.test(req.headers['content-type']||''))return send(res,400);
+      if(!req.headers.authorization)return send(res,401,{error:'unauthorized'});
+      const c=new AbortController();
+      res.once('close',()=>c.abort());
+      try{
+        let data;
+        try{data=JSON.parse((await read(req,op==='chat'?768*1024:1024)).toString('utf8'))}
+        catch(e){return send(res,e instanceof UserError?413:400)}
+        const out=await ai.handle(op,req.headers.authorization,data,c.signal);
+        res.writeHead(out.status,{...Object.fromEntries(out.headers),'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','X-Accel-Buffering':'no'});
+        if(out.body)await pipeline(Readable.fromWeb(out.body),res);
+        else res.end();
+      }finally{c.abort()}
+      return;
+    }
     const init={method:req.method,headers:req.headers};
     if(!['GET','HEAD'].includes(req.method)){init.body=Readable.toWeb(req);init.duplex='half'}
     const result=await api.fetch(new Request(url,init));
@@ -86,6 +106,17 @@ export async function start({root,bin,adminPort=3001,publicPort=3000}){
       last=await candidate.archive();
       if(seed)await save(root,config);
       active=config;db=candidate;api=service;
+      ai=createAi({pool:db.app,initial:config.ai,fetchImpl,save:async(next,valid,publish)=>{
+        if(busy||closing||!valid())return false;
+        busy=true;
+        try{
+          const settings={...active,ai:next};
+          await save(root,settings);
+          active=settings;
+          publish();
+          return true;
+        }finally{busy=false}
+      }});
     }catch(e){
       await shutdown(web);await candidate?.close();
       if(['EADDRINUSE','EACCES'].includes(e.code))throw new UserError('本机 3000 已占用。请先关闭测试隧道和旧检测程序，再启动服务。');
@@ -94,7 +125,7 @@ export async function start({root,bin,adminPort=3001,publicPort=3000}){
   }
   function status(){
     return {service:'tripbook-windows',version:VERSION,running:!!active,origin:active?.origin,build:bundle.build,
-      publicPort,backup:last,warning:failMessage,busy};
+      publicPort,ai:ai?.status(),backup:last,warning:failMessage,busy};
   }
   const files={'/':['panel.html','text/html; charset=utf-8'],'/panel.js':['panel.js','text/javascript'],'/qr.js':['../../pwa/qr.js','text/javascript']};
   const admin=listener(async(req,res)=>{
@@ -108,6 +139,13 @@ export async function start({root,bin,adminPort=3001,publicPort=3000}){
     if(req.method==='GET'&&req.url==='/status')return send(res,200,status());
     if(req.method!=='POST')return send(res,404);
     if(busy||closing)return send(res,409,{error:'正在执行操作，请稍后重试。'});
+    if(req.url==='/ai-key'&&active){
+      let value;
+      try{value=JSON.parse((await read(req,2048)).toString('utf8'))}catch{return send(res,400,{error:'密钥格式不正确。'})}
+      const code=await ai.configure(value);
+      if(code!==200)return send(res,code,{error:code===409?'配置已变化，请刷新管理页再试。':'请检查密钥是否完整。'});
+      return send(res,200,status());
+    }
     busy=true;
     try{
       if(req.url==='/stop'){
@@ -146,6 +184,7 @@ export async function start({root,bin,adminPort=3001,publicPort=3000}){
       clearInterval(timer);
       await shutdown(admin);
       while(busy)await new Promise(resolve=>setTimeout(resolve,50));
+      ai?.close();
       await shutdown(web);
       try{if(db)await db.close()}finally{resolveDone()}
     })();return closing;

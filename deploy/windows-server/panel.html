@@ -34,6 +34,13 @@ strong{color:#07635f}p{margin:5px 0 15px}summary{cursor:pointer;color:#056359}de
 <details><summary>第一次连接这台服务器</summary><p><strong>安卓</strong>　到「账号服务器」扫码或粘贴，检测并确认切换。<br><strong>iPhone</strong>　用相机扫码，在 Safari 添加到主屏幕后，从新图标登录或注册。</p></details>
 <details><summary>修改公网地址</summary><p>更换后请重新配置手机。iPhone 的网页存储按地址和端口分开，先导出旧站本机资料。</p>
 <label>新的樱花公网地址<input id="next" type="url"></label><button id="change">保存新入口</button></details></article>
+<article><div class="row"><h2>DeepSeek 共享</h2><strong id="aiStatus" aria-live="polite"></strong></div>
+<p>手机管理员在「我的 → AI 使用方式」按账号授权。已授权用户的请求会经过这台电脑，由你的 DeepSeek 账户付费。</p>
+<details id="aiDetails"><summary>配置或更换共享密钥</summary>
+<label>DeepSeek API Key<input type="password" id="aiSecret" placeholder="粘贴密钥，只需设置一次" autocomplete="new-password" maxlength="512" spellcheck="false"></label>
+<p>只在此电脑用当前 Windows 账号加密保存，不随备份迁移。更换后原有授权继续生效。移除会同时撤销全部授权。</p>
+<div class="row"><button id="aiSave">保存密钥</button><button class="secondary" id="aiClear">移除并撤销授权</button></div></details>
+<p id="aiNote" aria-live="polite"></p></article>
 <article><h2>数据库与加密备份</h2><strong id="summary"></strong>
 <p id="history"></p><p id="time"></p><output id="path"></output><p>每次启动及持续运行每 24 小时备份一次。请定期将最新文件复制到另一处，与原解锁码分开保存。</p>
 <button class="secondary" id="backup">立即备份并校验</button></article></section>
