@@ -11,6 +11,12 @@ function put(t,track=false){
  else if(!volatile){try{StoragePort.write(keyFor(t.id),encoded)}catch{volatile=true;toast('浏览器无法保存，请重新导出本次修改。')}}
  allTrips.set(t.id,t);
 }
+function applyPlanEdit(next){
+ // Preserve an explicit day selection on edits, including renaming the plan.
+ const switched=current.active!==next.active||current.plans.length!==next.plans.length;
+ current=next;
+ dayIndex=switched?T.todayIndex(next):Math.min(dayIndex,plan().days.length-1);
+}
 function mutate(fn,notice='',record=true){
  const before=current;
  const edit=normalize(before);
@@ -19,13 +25,13 @@ function mutate(fn,notice='',record=true){
  const next=normalize(edit);
  put(next,true);
  if(record){undo.push(before);if(undo.length>18)undo.shift();redo=[]}
- current=next;dayIndex=Math.min(dayIndex,plan().days.length-1);
+ applyPlanEdit(next);
  hide();render();if(notice)toast(notice);
 }
 function replayStep(src,dst){
  if(!src.length)return;
  const next={...src.at(-1),modified:Date.now()};
- put(next,true);dst.push(current);src.pop();current=next;dayIndex=Math.min(dayIndex,plan().days.length-1);hide();render();
+ put(next,true);dst.push(current);src.pop();applyPlanEdit(next);hide();render();
 }
 function exportGuide(t,type){
  const name=cleanName(t.title)+'-'+T.iso(new Date());

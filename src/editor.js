@@ -71,7 +71,7 @@ function editPlan(copy=false,rename=false){
     if(rename){p.title=f.title;return}
     const fresh=copy?cleanPlan(T.parse(JSON.stringify(p))):T.emptyPlan(+f.count);
     fresh.title=f.title;t.plans.push(fresh);t.active=t.plans.length-1;
-   });dayIndex=0;go('overview');
+   });go('overview');
  });
 }
 function moveStep(i,dest,toIndex){
@@ -128,7 +128,7 @@ Object.assign(actions,{
   modal('比较方案',rows.join(''))
  },
  newPlan:()=>editPlan(),copyPlan:()=>editPlan(true),renamePlan:()=>editPlan(false,true),
- switchPlan:i=>{if(current.active===+i)return;dayIndex=0;mutate((p,t)=>{t.active=+i})},
+ switchPlan:i=>{if(current.active===+i)return;mutate((p,t)=>{t.active=+i})},
  planOptions:()=>modal(plan().title,(current.plans.length>1?menu('comparePlans','list','比较各套方案','查看时间、预计费用和返程余量'):'')+menu('renamePlan','edit','修改方案名称')+menu('copyPlan','copy','复制方案','保留路线，清空进度与实付')+menu('newPlan','add','再写一套方案')+(current.plans.length>1?menu('dropPlan','trash','删除当前方案','','warn'):'')),
  dropPlan:()=>confirmAction('确认删除此方案？',message('会同时删除「'+plan().title+'」的 '+plan().entries.length+' 笔账目。其他方案保留。',true),()=>mutate((p,t)=>{check(t.plans.length>1);t.plans.splice(t.active,1);t.active=0}),'删除方案',true),
  addDay:()=>{check(plan().days.length<60,'每套方案最多 60 天');mutate(p=>p.days.push({start:'09:00',items:[]}),plan().departure?'返程提醒已移至新的一天':'已增加一天');actions.day(plan().days.length-1)},

@@ -7,6 +7,11 @@ const T=(()=>{
  const iso=d=>d.toISOString().slice(0,10);
  const plus=(date,i)=>iso(new Date(Date.parse(date+'T00:00:00Z')+86400000*i));
  const dayName=(date,i)=>plus(date,i).slice(5).replace('-','.');
+ // Match calendar dates in the phone's time zone, including midnight and DST.
+ function todayIndex(t,now=new Date()){
+   const today=iso(new Date(now.getTime()-now.getTimezoneOffset()*60000));
+   return Math.max(0,t.plans[t.active].days.findIndex((_,i)=>plus(t.start,i)===today));
+ }
  const minutes=s=>+s.slice(0,2)*60 + +s.slice(-2);
  const time=n=>(n<0?'前日 ':n>=1440?(n<2880?'次日 ':'+'+Math.floor(n/1440)+'日 '):'')+[Math.floor(((n%1440)+1440)%1440/60),((n%60)+60)%60].map(a=>('0'+a).slice(-2)).join(':');
  function check(ok,why='文件格式不正确'){if(!ok)throw new Error(why)}
@@ -140,5 +145,5 @@ const T=(()=>{
   generate(request){return PlannerEngine.generate(request)},
   revise(trip,day,instruction,ids){return PlannerEngine.revise(trip,day,instruction,ids)},
   preview(obj){const t=fromPackage(obj);check(t.kind==='custom');delete t.journal;delete t.syncCopy;t.archived=false;t.id=unique();t.cover='';t.names=Array.from({length:t.people},(_,i)=>'旅客'+(i+1));t.plans.forEach(p=>{p.entries=[];p.checks.forEach(a=>a.done=false);p.days.forEach(d=>d.items.forEach(a=>{a.done=false;a.closed=false;a.photo=''}))});return {trip:t,reports:t.plans.map(analyze)}}});
- return {category,fmt,dollar,unique,iso,plus,dayName,minutes,time,check,parse,normalize,island,emptyPlan,cost,duration,schedule,analyze,totals,stats,parseImport,envelope,planner};
+ return {category,fmt,dollar,unique,iso,plus,dayName,todayIndex,minutes,time,check,parse,normalize,island,emptyPlan,cost,duration,schedule,analyze,totals,stats,parseImport,envelope,planner};
 })();

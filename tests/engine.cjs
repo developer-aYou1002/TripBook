@@ -9,6 +9,17 @@ let cases=0;
 function test(label,fn){
   fn();cases++;console.log('OK',label);
 }
+test('custom trips open on the local day within the active plan, otherwise day one',()=>{
+ const t={start:'2026-12-31',active:0,plans:[T.emptyPlan(3),T.emptyPlan(1)]};
+ const at=(day,hour)=>new Date(2027,0,day,hour,30);
+ assert.equal(T.todayIndex(t,at(-1,23)),0);
+ assert.equal(T.todayIndex(t,at(0,23)),0);
+ assert.equal(T.todayIndex(t,at(1,0)),1);
+ assert.equal(T.todayIndex(t,at(2,23)),2);
+ assert.equal(T.todayIndex(t,at(3,0)),0);
+ t.active=1;
+ assert.equal(T.todayIndex(t,at(1,0)),0);
+});
 const sampleRequest={
  origin:'深圳北',destination:'汕头',start:'2027-01-01',dayCount:2,people:3,budget:2200,planCount:2,
  preferences:['少换乘','少走路'],station:'汕头站',departure:'19:00',buffer:90,

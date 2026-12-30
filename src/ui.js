@@ -114,8 +114,9 @@ function goTrip(id,idx){
  if(t.kind==='nanao'){
    location.replace('nanao.html?id='+t.id+(idx===undefined?'':'&plan='+idx));return;
  }
- current=t;undo=[];redo=[];dayIndex=0;
+ current=t;undo=[];redo=[];
  if(idx!==undefined&&t.active!==+idx){current={...t,active:+idx};put(current)}
+ dayIndex=T.todayIndex(current);
  go('overview');
 }
 function libraryHeader(){
