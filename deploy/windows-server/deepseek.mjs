@@ -156,7 +156,8 @@ async function* chunks(reader,max,authorized){
 
 // Re-encode only fields consumed by DeepSeekTransport. Withhold a possible
 // key prefix across separate JSON events until the next fragment disambiguates it.
-async function* events(reader,key,authorized,toolNames){
+async function* events(reader,key,authorized,toolNames,recordTokens){
+  let measured=false;
   let pending='',continuation='',toolFinish;
   const calls=new Map();
   const frame=choice=>Buffer.from('data: '+JSON.stringify({choices:[choice]})+'\n\n');
@@ -222,6 +223,11 @@ async function* events(reader,key,authorized,toolNames){
       }
       const event=JSON.parse(payload);
       check(!event.error&&Array.isArray(event.choices));
+      if(!measured&&Number.isSafeInteger(event.usage?.total_tokens)&&event.usage.total_tokens>0){
+        measured=true;
+        await recordTokens?.(event.usage.total_tokens);
+        check(authorized());
+      }
       if(!event.choices.length)continue;
       check(!toolFinish);
       const choice=event.choices[0],src=choice.delta,delta={};
@@ -250,7 +256,7 @@ async function* events(reader,key,authorized,toolNames){
 export function createRelay({fetchImpl=globalThis.fetch,timeoutMs=240000}={}){
   const recent=new Map(),running=new Map();
   let total=0;
-  return async function relay({account,key,body,signal,valid}){
+  return async function relay({account,key,body,signal,valid,charge,recordTokens}){
     const authorized=()=>!signal?.aborted&&valid()===true;
     if(!account||!authorized())return failure(403);
     if(typeof key!=='string'||!/^[A-Za-z0-9_~.+/=-]{12,512}$/.test(key))return failure(503);
@@ -285,6 +291,10 @@ export function createRelay({fetchImpl=globalThis.fetch,timeoutMs=240000}={}){
     const live=()=>!finished&&authorized();
     const stopped=()=>failure(timedOut?504:!authorized()?403:502);
     try{
+      // Connection probes have no model usage. Count search, planning and
+      // each chat continuation once, only after validating the entire request.
+      if(!probe&&charge&&!await charge('deepseek'))return Response.json({error:'quota_exceeded'},{status:429,headers});
+      if(!live())return stopped();
       const sse=body?.stream===true;
       const res=await fetchImpl(base+(probe?'models':'chat/completions'),{
         method:probe?'GET':'POST',redirect:'error',signal:upstream.signal,credentials:'omit',
@@ -299,11 +309,14 @@ export function createRelay({fetchImpl=globalThis.fetch,timeoutMs=240000}={}){
         let raw='';
         for await(const part of chunks(reader,probe?262144:1048576,live))raw+=part;
         if(!live())return stopped();
-        return Response.json(cleanReply(JSON.parse(raw),probe,key,!!body?.tools),{headers});
+        const cleaned=cleanReply(JSON.parse(raw),probe,key,!!body?.tools);
+        if(cleaned.usage?.total_tokens)await recordTokens?.(cleaned.usage.total_tokens);
+        if(!live())return stopped();
+        return Response.json(cleaned,{headers});
       }
       check(reader&&/^text\/event-stream(?:;|$)/i.test(res.headers.get('content-type')||''));
       const toolNames=body.thinking?.type==='enabled'&&body.tools&&new Set(body.tools.map(t=>t.function.name));
-      const frames=events(reader,key,live,toolNames);
+      const frames=events(reader,key,live,toolNames,recordTokens);
       const stream=new ReadableStream({
         start(out){closeStream=()=>out.close()},
         async pull(out){
