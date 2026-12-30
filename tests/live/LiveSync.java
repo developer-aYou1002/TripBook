@@ -39,6 +39,7 @@ public final class LiveSync {
             return reply.getString("result");
         }
         void link(SyncTransport api,String device,String id,String secret)throws Exception{
+            call("author",device);
             data=SyncSession.link(api,device,id,secret,this);
             session=new SyncSession(data,data.getString("token"),this);
         }
@@ -48,6 +49,7 @@ public final class LiveSync {
         JSONObject detail()throws Exception{return new JSONObject(call("detail",session.id));}
         void edit(String f,String v)throws Exception{call("edit",session.id,f,v);}
         void sync()throws Exception{session.sync();}
+        JSONObject review()throws Exception{return new JSONObject(call("review",session.id,data.getString("base")));}
         SyncSession.Conflict conflict()throws Exception{
             try{ sync(); }catch(SyncSession.Conflict c){return c;}
             throw new AssertionError("expected conflict");
@@ -64,6 +66,60 @@ public final class LiveSync {
     }
     static void check(boolean b,String detail){
         if(!b)throw new AssertionError(detail);
+    }
+    static void ledgerDuringConflict(Phone a,Phone b,String kind)throws Exception{
+        String fromA="custom".equals(kind)?"07:11":"19:41";
+        String fromB="custom".equals(kind)?"07:22":"19:48";
+        a.edit("title","看海");a.edit("time",fromA);
+        b.edit("title","吃海鲜");b.edit("time",fromB);
+        long baseline=b.data.getLong("revision");
+        for(int i=0;i<2;i++){
+            // Bills added even after a pre-existing conflict should move both ways.
+            a.edit("bill","offline-a"+i);b.edit("bill","offline-b"+i);
+            for(Phone p:new Phone[]{a,b})check(p.review().getInt("pending")==1,"offline bill count");
+            a.sync();
+            check(b.conflict().partial,"partial reconciliation");
+            check(b.data.getLong("revision")==baseline,"must not acknowledge unresolved trip");
+            a.sync();
+            for(Phone p:new Phone[]{a,b}){
+                JSONObject review=p.review();
+                check(review.getInt("pending")==0,"pending after partial merge");
+                check(review.getJSONArray("duplicates").length()==1,"duplicate prompt");
+                check(p.detail().getJSONArray("entries").length()==4+i*2,"offline receipts lost");
+            }
+            check(a.detail().getString("time").equals(fromA)&&b.detail().getString("time").equals(fromB),
+                "partial must not replace conflicting field");
+        }
+        SyncSession.Conflict c=b.conflict();
+        check(!c.partial&&c.fields.length()==2,"two choices after ledger convergence");
+        JSONObject choices=new JSONObject();
+        for(int i=0;i<c.fields.length();i++){
+            String key=c.fields.getJSONObject(i).getString("key");
+            choices.put(key,"title".equals(new JSONArray(key).get(0))?"local":"remote");
+        }
+        b.session.resolveFields(c,choices);
+        a.sync();b.sync();
+        for(Phone p:new Phone[]{a,b}){
+            JSONObject detail=p.detail();
+            check(detail.getString("title").equals("吃海鲜")&&detail.getString("time").equals(fromA),
+                "independent field choices");
+            String history=p.review().getJSONArray("history").toString();
+            check(history.contains("出发手机")&&history.contains("同行手机"),"missing authors");
+            check(detail.getJSONArray("entries").length()==6,"bill count after resolving");
+        }
+        b.edit("deleteBill","offline-b0");b.sync();a.sync();
+        check(a.detail().getJSONArray("entries").length()==5,"deletion did not propagate");
+        JSONArray trash=a.review().getJSONArray("trash");
+        check(trash.length()==1,"missing recoverable bill");
+        a.call("recover",a.session.id,trash.getJSONObject(0).getString("key"));
+        check(a.review().getInt("pending")==1,"restored bill should be pending");
+        a.sync();b.sync();
+        for(Phone p:new Phone[]{a,b}){
+            check(p.detail().getJSONArray("entries").length()==6,"restore count");
+            check(p.review().getJSONArray("trash").length()==0,"restore did not consume trash");
+            check(!p.review().getBoolean("dirty"),"unexpected changes after convergence");
+        }
+        System.out.println("PASS "+kind+" independent receipts during conflicts, mixed picks, duplicate notices, history and restore");
     }
     static void run(SyncTransport api,String kind)throws Exception{
         try(Phone a=new Phone();Phone b=new Phone()){
@@ -99,6 +155,8 @@ public final class LiveSync {
             long rev=a.data.getLong("revision");
             b.sync();a.sync();
             check(b.data.getLong("revision")==rev&&a.data.getLong("revision")==rev,"unexpected write on idle");
+
+            ledgerDuringConflict(a,b,kind);
 
             // Conflicting titles. A stale choice cannot overwrite a later edit.
             a.edit("title","原计划");b.edit("title","同行方案");a.sync();
