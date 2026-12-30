@@ -40,6 +40,7 @@ const {invite}=require('./pwa-login.cjs');
      }
      const auth=req.headers().authorization;
      if(direct?auth!=='Bearer '+key:!/^Bearer [\w-]{43}$/.test(auth||''))problems.push('wrong credential');
+     if(endpoint.pathname.endsWith('/policy')&&authCheck===null)return route.abort();
      if(endpoint.pathname.endsWith('/policy'))return route.fulfill({status:authCheck?200:503,json:{mode,ready:mode==='shared',revision:'7'}});
      hits.push(endpoint.pathname);
      if(endpoint.pathname.endsWith('/models')){
@@ -100,6 +101,10 @@ const {invite}=require('./pwa-login.cjs');
    allow=true;assert.equal(await talk(),'你好，南澳');assert.equal(round,2);
    assert.deepEqual(hits.slice(-2),['/chat/completions','/chat/completions']);
    assert.equal(await p.evaluate(async()=>(await TripAI.request({system:'输出 json',user:'测试',maxTokens:100})).totalTokens),97);
+   authCheck=null;allow=false;
+   assert.match(await talk(),/已取消/);allow=true;
+   assert.equal(await talk(),'你好，南澳');
+   allow=false;assert.match(await talk(),/已取消/);authCheck=true;allow=true;
    fault=1;assert.match(await talk(),/不完整/);fault=0;
    mode='shared';const n=hits.length;
    assert.match(await talk(),/已变化/);assert.equal(hits.length,n);
@@ -112,6 +117,7 @@ const {invite}=require('./pwa-login.cjs');
    fault=403;assert.match(await talk(),/已变化/);fault=0;
    const after=hits.length;
    authCheck=false;assert.match(await talk(),/变化|确认/);assert.equal(hits.length,after);
+   authCheck=null;assert.match(await talk(),/确认/);assert.equal(hits.length,after);
    authCheck=true;mode='personal';await logout();await login(names[1]);
    assert.ok(await p.evaluate(()=>!TripAI.personal()&&!TripAI.tools()&&TripAI.model()==='deepseek-flash'));
    await logout();await login(names[0]);

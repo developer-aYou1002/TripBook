@@ -5,7 +5,7 @@ if(launch)await (async()=>{
  const pref='tripbook.ds.model', book=window.PWAStore;
  const model=()=>Object.hasOwn(choices,book.getItem(pref))?book.getItem(pref):'deepseek-flash';
  function setModel(id){if(Object.hasOwn(choices,id))book.setItem(pref,id)}
- let state='unknown',direct='',mapKey='',job=null,consent='',panelAI=null,loading=null,readError=false;
+ let unverified=false,state='unknown',direct='',mapKey='',job=null,consent='',panelAI=null,loading=null,readError=false;
  const current=async()=>{try{await cloud.exact(owner);return Date.now()<owner.expires}catch{return false}};
  const announce=()=>window.dispatchEvent(new Event('tripbook-ai-source'));
  const shared=()=>state==='shared'||state==='waiting',personal=()=>!!direct;
@@ -40,8 +40,19 @@ if(launch)await (async()=>{
        if(direct!==prior||priorMap!==mapKey){consent='';announce()}
        const p=await cloud.request(owner,'ai/policy',{},7000);
        ensure(['personal','shared'].includes(p.mode)&&typeof p.ready==='boolean'&&!!p.revision);
+       // Persist only the last confirmed mode. It can prevent a fallback but
+       // never grants shared access, even if the device database is edited.
+       if(await localSetting('ai-last-mode')!==p.mode)
+         await vault('readwrite',s=>s.put(p.mode,localKey('ai-last-mode')));
+       if(unverified){unverified=false;consent='';announce()}
        update(p.mode==='shared'?(p.ready?'shared':'waiting'):'personal');
-     }catch{update('unknown')}
+     }catch(e){
+       // Like Android, ask for explicit personal billing on each connection
+       // failure. A rejected session, HTTP error or prior grant never qualifies.
+       unverified=e.status===0&&navigator.onLine&&!shared()&&personal()&&await current()&&
+         await localSetting('ai-last-mode').catch(()=>null)==='personal';
+       consent='';update(unverified?'personal':'unknown');announce();
+     }
      return state;
    })();
    try{return await loading}finally{loading=null}
@@ -138,7 +149,10 @@ if(launch)await (async()=>{
      checkSource(before==='unknown'?state:before);
      const source=state,initialKey=direct,initialMap=mapKey,relay=shared(),ticket=source+(withMaps?'+map':'');
      const selected=Object.hasOwn(choices,input.model)?input.model:model();
-     if(!probe&&consent!==ticket){
+     if(unverified){
+       ensure(window.confirm('暂时连不上账号服务器，无法确认最新授权。仅本次用本机个人密钥直连 DeepSeek，费用由你承担。'+
+         (withMaps?'天气、地点或路线查询可能发送至高德。':'')+'继续吗？'),'已取消发送。');
+     }else if(!probe&&consent!==ticket){
        const via=relay?'相关对话或行程将通过旅行手记服务器发送至 DeepSeek，费用由管理员承担。':
          '相关对话或行程将直连 DeepSeek，费用由你的个人密钥承担。';
        ensure(window.confirm(via+(withMaps?'\n查询时会将城市和地点发给高德，查询结果交给 DeepSeek。':'')+'\n请勿发送敏感信息。继续吗？'),'已取消发送。');
@@ -206,5 +220,5 @@ if(launch)await (async()=>{
  /* ai-settings */
  window.TripAI=Object.freeze({enabled:true,choices:Object.freeze(choices),model,setModel,shared,personal,hasKey,tools,current,
    refresh,settings,editKey:settings,cancel,test:()=>run('test'),request:input=>run('plan',input),chat:input=>run('chat',input),
-   source:()=>state});
+   source:()=>state,unverified:()=>unverified});
 })();

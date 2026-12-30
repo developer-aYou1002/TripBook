@@ -20,8 +20,8 @@ function settings(done){
  let checking=false,saving=false;
  const db={deepseek:get('deepseek'),amap:get('amap')};
  function paint(){
-   get('status').textContent=({unknown:'待核对使用方式',shared:'管理员提供',personal:'自行配置',waiting:'等待管理员配置'})[state];
-   get('hint').textContent=({unknown:'请联网核对授权后再使用 AI。',shared:'经旅行手记服务器调用，费用由管理员承担。',waiting:'已获授权，服务器密钥尚未就绪。',personal:'直连 DeepSeek，使用你自己的额度。'})[state];
+   get('status').textContent=unverified?'个人密钥 · 待核对':({unknown:'待核对使用方式',shared:'管理员提供',personal:'自行配置',waiting:'等待管理员配置'})[state];
+   get('hint').textContent=unverified?'账号服务器未连接。每次直连前会请你确认。':({unknown:'请联网核对授权后再使用 AI。',shared:'经旅行手记服务器调用，费用由管理员承担。',waiting:'已获授权，服务器密钥尚未就绪。',personal:'直连 DeepSeek，使用你自己的额度。'})[state];
    for(const b of dialog.querySelectorAll('[data-model]'))b.setAttribute('aria-pressed',String(b.dataset.model===model()));
    for(const [id,row] of Object.entries(db)){
      const isMap=id==='amap',set=isMap?tools():personal();

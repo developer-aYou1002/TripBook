@@ -150,7 +150,7 @@
      info.disabled=caption.disabled=busy;
      const policy=AI.source(),self=policy==='personal'&&!AI.hasKey();
      const status={unknown:'待核对',shared:'管理员授权',waiting:'等待管理员配置',personal:self?'待配置':'个人密钥'};
-     source.textContent=status[policy]+' · '+(AI.tools()?'高德已开':'DeepSeek');
+     source.textContent=(AI.unverified()?'个人密钥待核对':status[policy])+' · '+(AI.tools()?'高德已开':'DeepSeek');
      const key=feed.querySelector('.tc-key');
      if(key)key.hidden=!self;
      caption.textContent=(AI.model().includes('pro')?'V4 Pro':'Flash')+'  ·  '+(reserve.value==='0'?'数据说明与返程保护':'预留 '+reserve.value+' 分钟')+'  ›';
