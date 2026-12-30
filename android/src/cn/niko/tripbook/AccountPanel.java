@@ -392,35 +392,50 @@ final class AccountPanel {
         nested("个人资料");
         LinearLayout c=card("旅行头像");
         String[] chosen={account.avatar()};
-        TextView[] icons=new TextView[AVATARS.length];
+        LinearLayout[] choices=new LinearLayout[AVATARS.length];
+        TextView[] labels=new TextView[AVATARS.length];
         Runnable paint=()->{
-            for(int i=0;i<icons.length;i++){
+            for(int i=0;i<choices.length;i++){
                 boolean active=chosen[0].equals(AVATARS[i]);
-                k.bg(icons[i],active?SKY:BG,14);
-                icons[i].setText(ICONS[i]+" "+(active?"✓":""));
-                icons[i].setSelected(active);
+                GradientDrawable bg=k.shape(active?SKY:BG,14);
+                if(active)bg.setStroke(k.dp(2),BLUE);
+                choices[i].setBackground(bg);choices[i].setSelected(active);
+                labels[i].setTextColor(active?BLUE:MUTED);
+                labels[i].setText((active?"✓ ":"")+LABELS[i]);
             }
         };
         LinearLayout row=null;
         for(int i=0;i<ICONS.length;i++){
             final int index=i;
             if(i%3==0){row=k.row();k.add(c,row,10);}else k.gap(row,8);
-            icons[i]=k.text("",21,BLUE,true);icons[i].setContentDescription(LABELS[i]);
-            icons[i].setGravity(Gravity.CENTER);icons[i].setMinimumHeight(k.dp(52));k.touch(icons[i]);
-            icons[i].setOnClickListener(v->{chosen[0]=AVATARS[index];paint.run();});
-            k.flex(row,icons[i]);
+            LinearLayout cell=choices[i]=k.col();
+            cell.setContentDescription(LABELS[i]);cell.setGravity(Gravity.CENTER);
+            cell.setMinimumHeight(k.dp(76));k.pad(cell,2,8);
+            TextView art=k.text(ICONS[i],23,INK,false);art.setGravity(Gravity.CENTER);k.add(cell,art);
+            TextView label=labels[i]=k.text("",13,MUTED,true);label.setGravity(Gravity.CENTER);k.add(cell,label,3);
+            p.hit(cell,()->{chosen[0]=AVATARS[index];paint.run();});
+            k.flex(row,cell);
         }
         paint.run();
         EditText nick=p.field(c,"昵称",account.nickname(),"1–24 个字",0,false);
-        p.note(c,"用户名  "+account.name()+"   ·   ID "+account.profileId());
-        p.note(c,"昵称和头像会同步到其他设备，登录时仍使用原用户名。");
-        k.add(c,p.button("保存资料",true,()->{
+        p.note(c,"昵称和头像会同步到其他设备，登录仍用原用户名。");
+        primary(c,"保存资料",()->{
             String value=AccountInput.trim(nick.getText().toString());
             if(value.isEmpty()||value.codePointCount(0,value.length())>24){
                 problem(nick,"昵称需为 1–24 个字。");return;
             }
-            run("正在保存…",()->account.saveProfile(value,chosen[0]),message->{ctx.refreshProfile();open(message);});
-        }),14);
+            run("正在保存…",()->account.saveProfile(value,chosen[0]),message->{
+                ctx.refreshProfile();
+                if(fromMe){
+                    p.close();
+                    android.widget.Toast.makeText(ctx,message,android.widget.Toast.LENGTH_SHORT).show();
+                }else open(message);
+            });
+        },nick);
+        LinearLayout identity=group();
+        k.pad(identity,15,14);
+        k.add(identity,k.text("用户名  "+account.name(),14,INK,true));
+        if(!account.profileId().isEmpty())k.add(identity,k.text("账号 ID  "+account.profileId(),13,MUTED,false),6);
     }
     private void invitations(){
         if(!account.admin()){open("");return;}
@@ -431,7 +446,7 @@ final class AccountPanel {
         EditText uses=p.field(c,"可注册人数","1","1–10 人",2,false);
         days.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
         uses.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
-        k.add(c,p.button("生成注册码",true,()->{
+        primary(c,"生成注册码",()->{
             String d=days.getText().toString(),u=uses.getText().toString();
             if(!d.matches("[1-9]|[12][0-9]|30")){problem(days,"请输入 1–30 天。");return;}
             if(!u.matches("[1-9]|10")){problem(uses,"请输入 1–10 人。");return;}
@@ -447,7 +462,7 @@ final class AccountPanel {
                 k.add(card,p.button("复制注册邀请码",true,()->p.copy("注册邀请码",formatted,true)),12);
                 k.add(card,p.button("管理有效注册码",false,this::invitations),10);
             });
-        }),12);
+        },days,uses);
         run("正在读取有效注册码…",()->account.codes().getJSONArray("invites"),list->{
             if(list.length()==0)p.note(body,"暂时没有可用的注册码。");
             for(int i=0;i<list.length();i++){
@@ -460,24 +475,51 @@ final class AccountPanel {
             }
         });
     }
+    private void heading(String text){
+        TextView label=k.text(text,14,MUTED,true);k.pad(label,4,0);k.add(body,label,18);
+    }
+    private void accountCard(){
+        LinearLayout banner=k.row();banner.setBackground(k.ocean());k.pad(banner,16,20);
+        TextView icon=k.text(avatar(account),24,WHITE,false);icon.setGravity(Gravity.CENTER);
+        k.bg(icon,0x35ffffff,17);banner.addView(icon,k.dp(50),k.dp(50));k.gap(banner,12);
+        LinearLayout label=k.col();
+        k.add(label,k.text(account.nickname(),20,WHITE,true));
+        k.add(label,k.text("用户名  "+account.name(),13,0xffd3eeeb,false),4);
+        if(!account.profileId().isEmpty())k.add(label,k.text("ID  "+account.profileId(),12,0xffd3eeeb,false),3);
+        k.flex(banner,label);k.gap(banner,7);
+        k.add(banner,k.tintIcon("edit",WHITE,0x28ffffff));
+        banner.setContentDescription("编辑个人资料，"+account.nickname()+"，用户名 "+account.name()+"，"+account.profileId());
+        p.hit(banner,this::profile);k.add(body,banner);
+    }
     void open(String banner){
         fromMe=false;
         if(!account.active()){
             login();if(!banner.isEmpty())p.message(banner,false);return;
         }
         p.section("账号与云端",true);
-        LinearLayout header=card(avatar(account)+"  "+account.nickname());
-        k.bg(header,SKY,20);
-        p.note(header,"用户名 "+account.name()+"  ·  ID "+account.profileId());
-        k.add(header,p.button("个人资料",false,this::profile),8);
-        k.add(header,k.text("当前设备  ·  "+account.device(),13,BLUE,true),8);
-        serverEntry(header,()->open(""));
+        accountCard();
         if(account.needsSetup()){
-            p.note(header,"请先设置用户名和密码，方便换机登录，已有数据和授权保留。");
-            k.add(header,p.button("设置用户名和密码",true,()->register(true,"")),11);
-        }else k.add(header,p.button("账号安全",false,this::security),11);
-        p.line(header,p.button("登录设备",false,this::devices),p.button("切换账号",false,()->logout(true)));
-        if(account.admin())k.add(header,p.button("注册邀请码",false,this::invitations),8);
+            LinearLayout setup=card("完善登录信息");
+            p.note(setup,"设置用户名和密码后可换机登录。已有数据和授权保留。");
+            k.add(setup,p.button("设置用户名和密码",true,()->register(true,"")),11);
+        }
+        heading("旅行同步");
+        LinearLayout cloud=group();
+        row(cloud,"cloud","云端旅行与换机恢复","查看共享状态，恢复到这台设备",this::rooms);
+        row(cloud,"swap","开启同步","只上传选中的旅行",()->picker(false));
+        row(cloud,"companions","绑定已有共享","将旧版设备授权关联到账号",this::bind);
+        heading("云端备份");
+        LinearLayout backups=group();
+        row(backups,"archive","手动备份","独立保存当前版本",()->picker(true));
+        row(backups,"clock","历史版本","恢复副本或删除旧备份",this::history);
+        p.note(body,"管理员的云端旅行更新时自动备份。每个账号保留最近 30 份手动和自动备份。"+SCOPE+"完整资料请用文件夹备份。");
+        heading("账号与设备");
+        LinearLayout header=group();
+        if(!account.needsSetup())row(header,"lock","账号安全","密码与恢复码",this::security);
+        row(header,"devices","登录设备","本机 · "+account.device(),this::devices);
+        serverEntry(header,()->open(""));
+        if(account.admin())row(header,"ticket","注册邀请码","生成或撤销朋友的注册码",this::invitations);
+        row(header,"swap","切换账号","",()->logout(true));
         android.content.Context app=ctx.getApplicationContext();
         String uid=account.identity();
         if(UserSpace.canClaim(app,uid)){
@@ -490,15 +532,8 @@ final class AccountPanel {
                 else p.message("切换失败，原资料已保留。",true);
             })),10);
         }
-        LinearLayout cloud=card("我的云端旅行");
-        p.note(cloud,"只同步选中的旅行。其他设备可在这里恢复，恢复后自动接收前台更新。");
-        k.add(cloud,p.button("云端旅行与换机恢复",true,this::rooms),13);
-        p.line(cloud,p.button("开启同步",false,()->picker(false)),p.button("绑定已有共享",false,this::bind));
-        LinearLayout backups=card("云端备份");
-        p.note(backups,"云端旅行更新时自动为管理员保留版本。每个账号合计保留最近 30 份自动和手动备份。");
-        p.line(backups,p.button("手动备份",true,()->picker(true)),p.button("历史版本",false,this::history));
-        p.note(body,SCOPE+" 完整资料请继续使用文件夹备份。");
-        k.add(body,p.button("退出登录",false,()->logout(false)),12);
+        TextView leave=link("退出登录",()->logout(false));
+        leave.setTextColor(RED);k.add(body,leave,9);
         if(!banner.isEmpty())p.message(banner,false);
     }
     private void leave(boolean local){
@@ -506,15 +541,22 @@ final class AccountPanel {
     }
     private void logout(boolean switching){
         nested(switching?"切换账号":"退出登录");
-        LinearLayout c=card("退出 "+account.name()+"？");
+        LinearLayout c=card(switching?"切换到其他账号？":"确认退出登录？");
+        LinearLayout info=k.row();
+        k.add(info,k.tintIcon("person",BLUE,SKY));k.gap(info,11);
+        k.flex(info,k.text(account.name()+"  ·  "+account.device(),15,INK,true));
+        k.add(c,info,13);
         if(account.needsSetup()){
             k.add(c,k.text("尚未设置用户名和密码，退出后可能无法再次登录。",14,RED,true),10);
             k.add(c,p.button("先设置登录信息",false,()->register(true,"")),10);
         }
-        p.note(c,"本机会停止同步并隐藏这个账号的行程、账本和聊天。未上传的修改会留在这台设备，使用原账号重新登录即可继续。");
-        p.note(c,"云端资料不会删除。"+(switching?"退出后可用另一账号登录。":""));
-        k.add(c,p.button(switching?"退出并切换账号":"确认退出登录",true,()->leave(false)),14);
-        k.add(c,p.button("离线清除本机登录",false,()->p.confirm("仅清除本机登录？","服务器上的登录仍可能有效。请在其他设备的「登录设备」里远程退出本机。","仅本机退出",
+        p.note(c,"本机会暂停同步，隐藏这个账号的旅行、账本和聊天。云端资料不变，未上传的修改保留在本机。用原账号重新登录即可继续。");
+        TextView action=p.button(switching?"退出并切换账号":"确认退出登录",true,()->leave(false));
+        if(!switching)k.bg(action,RED,14);
+        k.add(c,action,16);
+        LinearLayout local=card("当前无法联网？");
+        p.note(local,"仅清除本机登录后，服务器上的登录仍可能有效。");
+        k.add(local,p.button("离线清除本机登录",false,()->p.confirm("仅清除本机登录？","服务器上的登录仍可能有效。请在其他设备的「登录设备」里远程退出本机。","仅本机退出",
                 ()->leave(true))),10);
     }
     private void devices(){
@@ -527,7 +569,10 @@ final class AccountPanel {
                 JSONObject row=list.optJSONObject(i);if(row==null)continue;
                 String name=row.optString("device");
                 boolean current=row.optBoolean("current");
-                LinearLayout c=card(name+(current?" · 本机":""));
+                LinearLayout c=group();k.pad(c,15,14);
+                LinearLayout info=k.row();
+                k.add(info,k.tintIcon("devices",current?BLUE:MUTED,current?SKY:BG));k.gap(info,12);
+                k.flex(info,k.text(name+(current?" · 本机":""),16,INK,true));k.add(c,info);
                 p.note(c,"登录时间  "+date(row.optLong("added")));
                 if(current)p.note(c,"本次登录有效至  "+date(result.optLong("expires")));
                 else k.add(c,p.button("远程退出",false,()->p.confirm("退出「"+name+"」？","此设备需要重新登录才能同步账号旅行。","远程退出",()->
