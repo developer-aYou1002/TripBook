@@ -387,6 +387,7 @@ final class AccountPanel {
             case "devices":devices();break;
             case "server":server(p::close);break;
             case "register":invitations();break;
+            case "ai":aiAccess();break;
             case "switch":logout(true);break;
             case "logout":logout(false);break;
             default:open("");
@@ -447,6 +448,122 @@ final class AccountPanel {
         k.add(identity,k.text("用户名  "+account.name(),14,INK,true));
         if(!account.profileId().isEmpty())k.add(identity,k.text("账号 ID  "+account.profileId(),13,MUTED,false),6);
     }
+    private void aiAccess(){new AiSheet().open();}
+    private final class AiSheet {
+        private final AiPolicy policy=AiPolicy.forSession(ctx);
+        private final LinearLayout list=k.col();
+        private final TextView status=k.text("正在核对…",20,INK,true);
+        private final TextView info=k.text("",14,MUTED,false);
+        private boolean loading,wasOnline,readError;
+        private long lastRead;
+        private String revision="";
+        private int shown=20;
+        void open(){
+            nested("AI 使用方式");
+            LinearLayout card=k.card(),head=k.row(),left=k.col();
+            k.add(left,k.text("DeepSeek · 我的账号",13,LINK,true));
+            status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+            k.add(left,status,7);k.flex(head,left);k.gap(head,8);
+            k.add(head,p.button("刷新",false,()->reload(true)));
+            k.add(card,head);k.add(card,info,9);k.add(body,card);
+            k.add(body,list);
+            LinearLayout help=p.details(group(),"info","其他设备何时生效？");
+            p.note(help,"同一账号的设备联网后刷新。旧版客户端需先升级。管理员的密钥只保存在 Windows 服务端。");
+            reload(false);
+            status.postDelayed(this::poll,3000);
+        }
+        private boolean visible(){return p.opened()&&list.getParent()==body&&policy.current();}
+        private void poll(){
+            if(!visible())return;
+            boolean online=ctx.online();
+            if(!loading&&status.isShown()&&status.hasWindowFocus()){
+                if(!online&&wasOnline)offline();
+                else if(online&&(!wasOnline||!revision.equals(policy.cached().revision)||
+                    android.os.SystemClock.elapsedRealtime()-lastRead>=30000))reload(false);
+            }
+            status.postDelayed(this::poll,3000);
+        }
+        private void reload(boolean manual){
+            if(!visible()||loading)return;
+            wasOnline=ctx.online();
+            if(!wasOnline){offline();return;}
+            lastRead=android.os.SystemClock.elapsedRealtime();
+            if(manual){p.message("",false);status.setText("正在核对…");}
+            loading=true;
+            // No blocking modal or navigation lock while reading. Ignore late
+            // replies if this sheet, the login or the service has changed.
+            sync.dispatch(false,()->{
+                if(account.admin())return policy.users();
+                policy.refresh();return (AiPolicy.Users)null;
+            },users->{
+                loading=false;
+                if(visible()){
+                    if(readError)p.message("",false);
+                    readError=false;paint(users);
+                }
+            },error->{
+                loading=false;
+                if(!visible())return;
+                offline();
+                if(error instanceof SyncTransport.Failure&&((SyncTransport.Failure)error).status==404){
+                    status.setText("服务待升级");info.setText("旧服务可继续使用个人密钥。请升级 Windows 服务后再管理授权。");
+                }else{readError=true;p.message(SyncManager.reason(error),true);}
+            });
+        }
+        private void offline(){
+            wasOnline=ctx.online();list.removeAllViews();
+            AiPolicy.State previous=policy.cached();
+            revision=previous.revision;
+            status.setText(ctx.online()?"暂未确认":"离线待核对");
+            info.setText((previous.known?"上次为「"+(previous.shared?"管理员提供":"自行配置")+"」。":"")+"联网后刷新即可，本机行程和记账不受影响。");
+        }
+        private void paint(AiPolicy.Users users){
+            AiPolicy.State mine=policy.cached();
+            if(!mine.known){offline();return;}
+            if(ctx.aiAccess()!=null)ctx.aiAccess().publish();
+            revision=users==null?mine.revision:users.revision;
+            status.setText(mine.shared?(mine.ready?"管理员提供":"共享未就绪"):"自行配置");
+            info.setText(mine.shared?(mine.ready?"请求经过账号服务器，费用由管理员承担。":"等待管理员在 Windows 管理页配置密钥。"):
+                (mine.legacy?"共享需先升级 Windows 服务。":"")+"请在「我的 → DeepSeek 设置」填写个人密钥。");
+            list.removeAllViews();
+            if(users==null)return;
+            int count=0;
+            for(AiPolicy.User user:users.list)if(user.shared)count++;
+            LinearLayout header=k.row();k.pad(header,4,0);k.add(list,header,19);
+            k.flex(header,k.text("账号授权",16,INK,true));
+            k.add(header,k.text("共享 "+count+" / "+users.list.size(),13,MUTED,false));
+            if(!users.configured)p.note(list,"请先在 Windows 管理页设置管理员密钥。");
+            LinearLayout rows=k.card();k.pad(rows,14,4);k.add(list,rows,9);
+            int end=Math.min(shown,users.list.size());
+            for(int i=0;i<end;i++){
+                AiPolicy.User user=users.list.get(i);
+                String label=(user.nickname.isEmpty()?user.username:user.nickname);
+                String id=(label.equals(user.username)?"ID "+user.profileId:user.username);
+                if(account.profileId().equals(user.profileId))label+="（我）";
+                boolean canEdit=user.shared||users.configured;
+                p.option(rows,"person",label,id+" · "+(user.shared?"管理员提供":"自行配置"),
+                    canEdit?(user.shared?"撤销":"授权"):"",canEdit?()->change(users,user):null);
+            }
+            if(end<users.list.size())k.add(list,p.button("显示更多账号",false,()->{shown+=20;paint(users);}),10);
+        }
+        private void change(AiPolicy.Users users,AiPolicy.User user){
+            if(!visible())return;
+            if(loading){p.message("正在刷新，请稍后再试。",false);readError=true;return;}
+            String target="账号「"+user.username+"」";
+            p.confirm(user.shared?"撤销共享授权？":"授权使用管理员密钥？",
+                target+(user.shared?"将停止使用管理员的额度，之后需配置自己的密钥。":"将通过服务器调用 DeepSeek，费用由管理员承担。密钥不会下发。"),
+                user.shared?"确认撤销":"确认授权",()->{
+                    if(!visible()||loading)return;
+                    loading=true;
+                    p.task("正在更新授权…",()->policy.assign(user.profileId,!user.shared,users.revision),result->{
+                        loading=false;paint(result);ctx.refreshProfile();
+                        p.message(target+(user.shared?"已改为自行配置。":"已获授权。"),false);
+                    },error->{
+                        loading=false;list.removeAllViews();reload(false);
+                    });
+                });
+        }
+    }
     private void invitations(){
         if(!account.admin()){open("");return;}
         nested("注册邀请码");
@@ -500,6 +617,7 @@ final class AccountPanel {
         p.option(cloud,"cloud","云端旅行与换机恢复","",this::rooms);
         p.option(cloud,"swap","开启同步","",()->picker(false));
         p.option(cloud,"companions","绑定已有共享","",this::bind);
+        p.option(cloud,"spark","AI 使用方式","",this::aiAccess);
         LinearLayout backups=group();
         p.option(backups,"archive","手动备份","",()->picker(true));
         p.option(backups,"clock","历史版本","",this::history);

@@ -58,6 +58,12 @@ public final class MainActivity extends Activity {
     private static final int PAPER=Kit.BG;
     private FolderBackup data;
     private DeepSeekClient planner;
+    private AiAccess access;
+    AiAccess aiAccess(){return access;}
+    void aiSourceChanged(){
+        if(pocket!=null)pocket.aiSourceChanged();
+        if(web!=null)web.evaluateJavascript("window.dispatchEvent(new Event('tripbook-ai-source'))",null);
+    }
     private WebView web;
     private Pocket pocket;
     private SyncManager sync;
@@ -148,6 +154,7 @@ public final class MainActivity extends Activity {
         host=space.prefix+"appassets.androidplatform.net";
         data=FolderBackup.get(space);
         data.bind(this);
+        access=new AiAccess(this);
         planner=new DeepSeekClient(this,this::plannerResult);
         try{
             web=new WebView(this);
@@ -159,7 +166,7 @@ public final class MainActivity extends Activity {
             pocket=new Pocket(this,frame,web);
             sync=new SyncManager(this,data.store);
             web.loadUrl(homeUrl());
-            if(inFront){sync.foreground(true);scheduleInvite(200);}
+            if(inFront){sync.foreground(true);access.foreground(true);scheduleInvite(200);}
         }catch(RuntimeException error){
             loading.setTextSize(16);
             loading.setText("请在系统设置中启用或更新 Android System WebView，再重新打开旅行手记。");
@@ -376,9 +383,11 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onResume(){
         super.onResume();inFront=true;scheduleInvite(80);
+        if(access!=null)access.foreground(true);
     }
     @Override protected void onPause(){
         inFront=false;if(web!=null)web.removeCallbacks(invitation);
+        if(access!=null)access.foreground(false);
         super.onPause();
     }
     JSONArray accountRows(){return pocket.inviteRows();}
@@ -428,6 +437,7 @@ public final class MainActivity extends Activity {
         syncResults.clear();
         if(pocket!=null)pocket.close();
         if(planner!=null)planner.close();
+        if(access!=null)access.close();
         if(web!=null){
             web.removeJavascriptInterface("Native");
             if(web.getParent()!=null)((ViewGroup)web.getParent()).removeView(web);
@@ -583,6 +593,8 @@ public final class MainActivity extends Activity {
             onPlannerPage(()->{if(message!=null&&!message.isEmpty())android.widget.Toast.makeText(MainActivity.this,message,android.widget.Toast.LENGTH_SHORT).show();});
         }
         @JavascriptInterface public boolean aiHasKey(){return planner.hasKey();}
+        @JavascriptInterface public boolean aiShared(){return access.shared();}
+        @JavascriptInterface public boolean aiPersonal(){return access.personalKey();}
         @JavascriptInterface public void aiEditKey(){onPlannerPage(planner::editKey);}
         @JavascriptInterface public void aiEraseKey(){onPlannerPage(planner::eraseKey);}
         @JavascriptInterface public void aiRequest(String id,String model,String system,String user,int maxTokens){

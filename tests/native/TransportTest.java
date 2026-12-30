@@ -89,7 +89,7 @@ public final class TransportTest {
             if(!protocol.equals("http")&&!protocol.equals("https"))return null;
             return new URLStreamHandler(){
                 protected URLConnection openConnection(URL u){
-                    if(!"https".equals(u.getProtocol())||!"api.deepseek.com".equals(u.getHost()))
+                    if(!"https".equals(u.getProtocol())||!"api.deepseek.com".equals(u.getHost())&&!"account.invalid".equals(u.getHost()))
                         throw new AssertionError("unknown host");
                     calls++;
                     return stub=new Stub(u);
@@ -189,6 +189,33 @@ public final class TransportTest {
         failure=new SSLException(KEY);fail(run(false,""),"安全连接");
         failure=new IOException(KEY);fail(run(false,""),"无法连接");
         failure=null;
+        String origin="https://account.invalid:8089", bearer="a".repeat(43);
+        DeepSeekTransport proxy=new DeepSeekTransport();
+        for(String invalid:new String[]{"http://account.invalid","https://user@account.invalid","https://account.invalid/redirect","https://api.deepseek.com"})
+            check(!proxy.viaService(invalid,bearer),"relay requires a distinct HTTPS account origin");
+        check(!proxy.viaService(origin,KEY)&&proxy.viaService(origin,bearer),"only session credentials");
+        int sentBefore=calls;
+        check(!proxy.run(KEY,model,SYS,USER,1200,false).ok&&calls==sentBefore,"never forward personal credential to account server");
+        response=reply("stop",REPLY,500);
+        check(proxy.run(null,model,SYS,USER,1200,false).ok,"shared planning");
+        check(stub.getURL().toString().equals(origin+"/v1/ai/chat"),"verified account origin");
+        check(("Bearer "+bearer).equals(stub.getRequestProperty("Authorization"))&&!stub.sent.toString("UTF-8").contains(bearer),"session in header only");
+        response="{\"data\":[{\"id\":\"deepseek-flash\"}]}";
+        check(proxy.run(null,model,"","",0,true).ok&&stub.getURL().toString().equals(origin+"/v1/ai/models"),"shared probe");
+        check(stub.getRequestMethod().equals("POST")&&stub.sent.toString("UTF-8").equals("{}"),"empty shared probe");
+        response=chunk+end;
+        check(proxy.chat(null,model,history,t->{}).ok,"shared streaming");
+        response=wire.toString()+end.replace("stop","tool_calls");
+        JSONArray relayTurns=new JSONArray(history.toString());
+        DeepSeekTransport toolRelay=new DeepSeekTransport();
+        check(toolRelay.viaService(origin,bearer),"share tool request");
+        sentBefore=calls;
+        check(toolRelay.assist(null,model,relayTurns,t->{},tools).ok&&calls==sentBefore+2,"shared tool round trip");
+        check(stub.getURL().toString().equals(origin+"/v1/ai/chat")&&relayTurns.getJSONObject(2).getString("content").equals("晴"),"shared tool result and continuation");
+        check(!stub.sent.toString("UTF-8").contains(bearer),"no session inside tool response");
+        code=403;sentBefore=calls;
+        check(!proxy.run(null,model,SYS,USER,1200,false).ok&&calls==sentBefore+1&&stub.getURL().getHost().equals("account.invalid"),"no fallback after revoke");
+        code=200;
         DeepSeekTransport stopped=new DeepSeekTransport();
         int before=calls;
         stopped.cancel();

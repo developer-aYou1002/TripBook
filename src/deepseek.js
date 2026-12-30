@@ -7,6 +7,8 @@ const DS=(()=>{
  const model=()=>{try{const id=window.localStorage.getItem(pref);if(Object.hasOwn(choices,id))return id}catch{}return 'deepseek-flash'};
  function setModel(id){if(Object.hasOwn(choices,id))window.localStorage.setItem(pref,id)}
  const hasKey=()=>{try{return enabled&&native.aiHasKey()===true}catch{return false}};
+ const shared=()=>{try{return enabled&&native.aiShared?.()===true}catch{return false}};
+ const personal=()=>{try{return enabled&&(native.aiPersonal?native.aiPersonal():hasKey())===true}catch{return false}};
  function cancel(){
   if(!job)return;
   const {id,stop}=job;
@@ -38,7 +40,7 @@ const DS=(()=>{
   }
  };
  window.addEventListener('pagehide',cancel);
- return Object.freeze({enabled,model,setModel,choices,hasKey,editKey:()=>native.aiEditKey(),erase:()=>native.aiEraseKey(),
+ return Object.freeze({enabled,model,setModel,choices,hasKey,shared,personal,editKey:()=>native.aiEditKey(),erase:()=>native.aiEraseKey(),
    request:task=>start('reply',task),test:()=>start('test'),cancel});
 })();
 

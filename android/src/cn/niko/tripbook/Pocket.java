@@ -75,6 +75,11 @@ final class Pocket {
         String payload=quote(data!=null?data.toString():"{}");
         web.evaluateJavascript("window.mobileAction && window.mobileAction("+quote(action)+",JSON.parse("+payload+"))",null);
     }
+    void aiSourceChanged(){
+        if(dead)return;
+        if(chat!=null&&chat.visible()){chat.sourceChanged();return;}
+        refreshProfile();
+    }
     void refreshProfile(){
         if(dead||!"files".equals(lastKey))return;
         lastData="";

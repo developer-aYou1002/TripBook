@@ -27,6 +27,7 @@ final class DeepSeekClient {
     private final Handler ui=new Handler(Looper.getMainLooper());
     private final ExecutorService workers=Executors.newFixedThreadPool(2);
     private final DeepSeekVault vault;
+    private final AiAccess access;
     private volatile long generation;
     private boolean closed,changingKey;
     private AlertDialog editor;
@@ -34,11 +35,12 @@ final class DeepSeekClient {
 
     DeepSeekClient(Activity context,Consumer<String> result){
         activity=context;
+        access=((MainActivity)context).aiAccess();
         callback=result;
         vault=new DeepSeekVault(UserSpace.of(context));
     }
     long generation(){return generation;}
-    boolean hasKey(){return vault.hasKey();}
+    boolean hasKey(){return access.available();}
 
     private void emit(String type,String id,boolean ok,String message,String content,int tokens){
         if(closed)return;
@@ -72,7 +74,7 @@ final class DeepSeekClient {
         field.setSaveEnabled(false);
         frame.addView(field);
         AlertDialog dialog=new AlertDialog.Builder(activity)
-                .setTitle(hasKey()?"更换 DeepSeek 密钥":"设置 DeepSeek 密钥")
+                .setTitle(vault.hasKey()?"更换个人密钥":"设置个人密钥")
                 .setMessage("请只粘贴密钥本身。密钥加密保存在这台手机上，不随旅行导出或备份。保存时不会联网。")
                 .setView(frame)
                 .setPositiveButton("保存",null)
@@ -156,17 +158,17 @@ final class DeepSeekClient {
         Job job=new Job(id,type);
         active=job;
         ui.postDelayed(job.deadline,test?35000L:480000L);
-        workers.execute(()->{
+        access.authorize(job.connection,()->workers.execute(()->{
             if(job.connection.cancelled())return;
             String key;
-            try{key=vault.read();}
+            try{key=job.connection.relayed()?null:vault.read();}
             catch(Exception e){
                 ui.post(()->finish(job,DeepSeekTransport.Result.fail("无法读取本机密钥，请重新设置。")));
                 return;
             }
             DeepSeekTransport.Result result=job.connection.run(key,model,system,user,maxTokens,test);
             ui.post(()->finish(job,result));
-        });
+        }),message->finish(job,DeepSeekTransport.Result.fail(message)));
     }
     void resetPage(){
         generation++;

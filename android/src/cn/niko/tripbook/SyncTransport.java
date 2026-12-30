@@ -105,7 +105,7 @@ final class SyncTransport {
     // expose a method taking a URL, arbitrary method, or a caller-supplied path.
     JSONObject account(String route,String token,JSONObject data)throws Exception{
         if(!accountService)throw new Failure(0,"请先在「账号服务器」中确认这个地址。");
-        if(!route.matches("join|auth/(register|login|reset|change|recovery|setup|logout|revoke|me|profile|invite|invites|cancel)|cloud/(list|create|bind|detach|restore|backup|read|delete)"))
+        if(!route.matches("join|auth/(register|login|reset|change|recovery|setup|logout|revoke|me|profile|invite|invites|cancel)|cloud/(list|create|bind|detach|restore|backup|read|delete)|ai/(policy|users|assign)"))
             throw new IllegalArgumentException();
         boolean anonymous=route.equals("auth/register")||route.equals("auth/login")||route.equals("auth/reset");
         if(anonymous?token!=null:token==null||!token.matches("[a-zA-Z0-9_-]{43}"))
@@ -122,6 +122,18 @@ final class SyncTransport {
     }
     static Failure error(int code,String route) {return error(code,route,"");}
     private static Failure error(int code,String route,String reason) {
+        if(route.startsWith("ai/")){
+            switch(code){
+                case 400:return new Failure(code,"请刷新 AI 使用方式后再试。");
+                case 401:return new Failure(code,"登录已失效，请重新登录。");
+                case 403:return new Failure(code,"当前账号无权管理 AI 使用方式。");
+                case 404:return new Failure(code,"请更新 Windows 服务或刷新账号列表。");
+                case 409:return new Failure(code,"设置已变化，请刷新并核对后再操作。");
+                case 413:return new Failure(code,"账号列表过大，请联系管理员。");
+                case 429:return new Failure(code,"操作过于频繁，请稍后重试。");
+                default:return new Failure(code,"暂时无法确认 AI 使用方式，请稍后再试。");
+            }
+        }
         if(route.startsWith("auth/")){
             if("invalid_invite_code".equals(reason))return new Failure(code,"注册邀请码不正确、已用完或已过期。请复制完整的 20 位注册码，或向管理员确认。");
             if(route.equals("auth/register")&&code==403)
@@ -187,7 +199,7 @@ final class SyncTransport {
         String path=route.equals("manifest.webmanifest")?"/manifest.webmanifest":"/v1/"+route;
         HttpsURLConnection c=(HttpsURLConnection)new URL(origin+path).openConnection();
         try {
-            boolean checking=route.equals("auth/me");
+            boolean checking=route.equals("auth/me")||route.equals("ai/policy");
             c.setConnectTimeout(checking?2800:10000);c.setReadTimeout(checking?4000:20000);
             c.setInstanceFollowRedirects(false);c.setUseCaches(false);c.setRequestMethod(method);
             c.setRequestProperty("Accept","application/json");
@@ -207,7 +219,7 @@ final class SyncTransport {
             if(status==204&&route.startsWith("trip?"))return null;
             if(status!=200&&status!=201)throw error(status,route,(route.startsWith("auth/")||route.equals("join"))?reason(c):"");
             int limit=(route.equals("join")||route.startsWith("trip?")||route.equals("cloud/read")
-                    ||route.equals("cloud/restore"))?MAX_WIRE:128*1024;
+                    ||route.equals("cloud/restore"))?MAX_WIRE:route.startsWith("ai/")?1024*1024:128*1024;
             if(c.getContentLengthLong()>limit)throw error(413,route);
             try(InputStream in=c.getInputStream();ByteArrayOutputStream data=new ByteArrayOutputStream()){
                 byte[] buf=new byte[16384];

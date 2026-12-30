@@ -16,17 +16,23 @@ const AI=(()=>{
  const header=(name,lead)=>`<div class="aiCover">${cover}<div><small>${icon('spark')} DeepSeek · ${DS.choices[DS.model()]}</small><h1>${text(name)}</h1><p>${text(lead)}</p></div></div>`;
  const part=(name,html,side='')=>`<section class="card aiBox"><div class="row"><h3>${text(name)}</h3>${side}</div>${html}</section>`;
  const cap=(l,items)=>`<div class="labelText">${text(l)}</div><div class="dsOpts">${items}</div>`;
- const fine=()=>hint('只把本次请求发给 DeepSeek。生成按你的 API 账户计费。车次、票价和路况请另行核实。');
+ const fine=()=>hint((DS.shared()?'经账号服务器转发给 DeepSeek，管理员付费。':'用本机个人密钥直连 DeepSeek，个人付费。')+'车次、票价和路况请另行核实。');
  function setup(tip=''){
-   const has=DS.hasKey();
-   modal('DeepSeek 设置',`<div id="aiSettings"></div>${message(tip|| (has?'API Key 已在本机加密保存。':'请使用你自己的 DeepSeek API Key。可先填写条件，发送前再设置。'),!!tip&&!has)}
-   <div class="keyBtns">${btn('aiEditKey',has?'更换密钥':'添加 API Key','primary full','lock')}${has?btn('aiTest','测试连接','outline full','spark'):''}</div>
-   <a class="deepLink" href="https://platform.deepseek.com/api_keys">前往 DeepSeek 开放平台获取密钥 ↗</a>
+   const has=DS.hasKey(),shared=DS.shared(),personal=DS.personal();
+   const notice=shared?(has?'管理员提供 · 请求经账号服务器转发，管理员付费。':'共享已暂停，请联系管理员。'):
+     (personal?'个人密钥 · 已加密保存在本机。':'请在这台手机上设置自己的 DeepSeek API Key。');
+   modal('DeepSeek 设置',`<div id="aiSettings"></div>${message(tip||notice,!!tip&&!has)}
+   <div class="keyBtns">${!shared?btn('aiEditKey',personal?'更换密钥':'添加 API Key','primary full','lock'):''}${has?btn('aiTest','测试连接',shared?'primary full':'outline full','spark'):''}</div>
+   ${!shared?'<a class="deepLink" href="https://platform.deepseek.com/api_keys">前往 DeepSeek 开放平台获取密钥 ↗</a>':''}
    <h3>选择模型</h3>${Object.entries(DS.choices).map(([id,name])=>`<button data-a="aiModel:${id}" class="dsModel ${DS.model()===id?'selected':''}" aria-pressed="${DS.model()===id}"><div><b>${name}</b><small>${id==='deepseek-flash'?'日常规划，默认使用':'复杂行程，通常费用较高'}</small></div>${DS.model()===id?icon('check'):''}</button>`).join('')}
-   <p class="hint" style="margin:12px 0">密钥由安卓系统保护，单独保存在这台手机上。测试连接只请求模型列表。旅行备份和导出文件均不含密钥。清除应用数据或换机后需要重新设置。</p>
+   <p class="hint" style="margin:12px 0">${shared?'管理员密钥仅保存在服务器。原有个人密钥留在本机，共享期间不会使用。':'个人密钥由安卓系统保护，换机后需重新设置。'}测试连接只请求模型列表，备份和导出文件均不含密钥。</p>
    <p class="hint">规划时会联网。请不要在偏好、行程名称中填写订单号、证件号或密码。</p>
-   ${has?btn('aiErase','删除本机密钥','minibtn warn','trash'):''}${btn('close','完成','secondary full')}`);
+   ${personal?btn('aiErase','删除本机个人密钥','minibtn warn','trash'):''}${btn('close','完成','secondary full')}`);
  }
+ window.addEventListener('tripbook-ai-source',()=>{
+   if(sheet.open&&$('aiSettings'))setup();
+   else if(page==='ai'&&stage==='confirm'&&!sheet.open)render();
+ });
  document.addEventListener('dskey',e=>{
    checkVersion++;modelCheck='';
    if(page==='ai'&&stage==='form')capture();

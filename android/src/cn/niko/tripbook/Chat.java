@@ -19,6 +19,8 @@ final class Chat {
     private final FrameLayout host;
     private final ChatBook db;
     private final DeepSeekVault vault;
+    private final AiAccess access;
+    private TextView source,keyButton;
     private LinearLayout screen,feed,footer;
     private ScrollView scroll;
     private EditText editor;
@@ -94,6 +96,7 @@ final class Chat {
     Chat(Kit kit,WebView w,FrameLayout h){
         k=kit;ctx=k.ctx;web=w;host=h;
         settings=UserSpace.of(ctx).getSharedPreferences("smart.planner",0);amap=new DeepSeekVault(UserSpace.of(ctx),true);
+        access=((MainActivity)ctx).aiAccess();
         db=new ChatBook(UserSpace.of(ctx));vault=new DeepSeekVault(UserSpace.of(ctx));
     }
     interface Reply{void receive(JSONObject data)throws Exception;}
@@ -149,22 +152,26 @@ final class Chat {
         editor.setMaxLines(4);editor.setMinHeight(k.dp(46));editor.setFilters(new InputFilter[]{new InputFilter.LengthFilter(4000)});
         editor.setBackground(k.shape(BG,15));k.pad(editor,12,10);k.flex(line,editor);k.gap(line,8);
         send=primary("发送",()->{if(busy)stop();else submit();});k.add(line,send);k.add(footer,line);
-        TextView caption=k.text("DeepSeek  ·  "+(model.contains("pro")?"V4 Pro":"Flash")+"    /    数据说明与设置",12,MUTED,false);
+        TextView caption=source=k.text("",12,MUTED,false);sourceChanged();
         caption.setGravity(Gravity.CENTER);k.pad(caption,0,6);caption.setOnClickListener(v->privacy());k.add(footer,caption,2);
         k.add(screen,footer);host.addView(screen,MATCH,MATCH);
         scroll.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{if(ob-ot>b-t)bottom();});
         display();
+    }
+    void sourceChanged(){
+        if(source!=null)source.setText((model.contains("pro")?"V4 Pro":"Flash")+"  ·  "+access.label()+"  /  数据说明");
+        if(keyButton!=null)keyButton.setVisibility(access.available()||access.shared()?View.GONE:View.VISIBLE);
     }
     private void privacy(){
         AlertDialog.Builder b=new AlertDialog.Builder(ctx).setTitle("DeepSeek · 本机会话")
           .setMessage(disclosure()+"\n\n聊天记录随整库文件夹备份保存，单次攻略导出不含聊天。备份文件未加密，请妥善保管。清除应用数据或卸载会删除记录。请勿在聊天中填写密钥、证件号等敏感信息。")
           .setPositiveButton("知道了",null);
         if(general())b.setNeutralButton("模型与密钥",(d,i)->{if(idle()){close();k.act("aiSetup");}});
-        else b.setNeutralButton("配置密钥",(d,i)->{if(idle())web.evaluateJavascript("DS.editKey()",null);});
+        else if(!access.shared())b.setNeutralButton("配置密钥",(d,i)->{if(idle())web.evaluateJavascript("DS.editKey()",null);});
         b.show();
     }
     private String disclosure(){
-        return "发送时将问题和最近最多 16 条对话"+(general()?"":"、本方案的行程标题、时间、交通选项、预算及分类支出汇总")+"提交给 DeepSeek，可能产生 API 费用。开启联查时，高德会接收查询条件，DeepSeek 会接收查询结果。照片、账目备注及同行人姓名字段不发送。";
+        return (access.shared()?"管理员付费，内容经过账号服务器转发。":"个人密钥直连，费用由你承担。")+"发送时将问题和最近最多 16 条对话"+(general()?"":"、本方案的行程标题、时间、交通选项、预算及分类支出汇总")+"提交给 DeepSeek，可能产生 API 费用。开启联查时，高德会接收查询条件，DeepSeek 会接收查询结果。照片、账目备注及同行人姓名字段不发送。";
     }
     private void display(){
         feed.removeAllViews();editor.setText("");
@@ -184,7 +191,8 @@ final class Chat {
                 chip.setGravity(Gravity.START);chip.setTextColor(INK);k.bg(chip,WHITE,14);k.pad(chip,14,13);k.add(feed,chip,8);
             }
             k.add(feed,k.text(general()?"需要修改已有行程？进入旅行后，点右上角的星光图标。":"按旅行和方案分别保存对话。点击顶部名称了解数据范围。",13,MUTED,false),16);
-            if(!vault.hasKey())k.add(feed,button("配置 DeepSeek 密钥",()->web.evaluateJavascript("DS.editKey()",null)),6);
+            keyButton=button("配置个人密钥",()->web.evaluateJavascript("DS.editKey()",null));
+            k.add(feed,keyButton,6);sourceChanged();
         }else{
             for(String[] t:db.threads(scope))if(Long.parseLong(t[0])==thread){heading.setText(t[1]);break;}
             page(0);bottom();
@@ -280,7 +288,7 @@ final class Chat {
     }
     private void submit(){
         String question=editor.getText().toString().trim();if(question.isEmpty()||!idle())return;
-        if(!vault.hasKey()){privacy();return;}
+        if(!access.available()){privacy();return;}
         if(amap.hasKey()&&!settings.contains("enabled")){
             configure();toast("首次使用，请先选择是否开启高德联查，再发送问题");return;
         }
@@ -302,12 +310,12 @@ final class Chat {
             append("user",q);bubble("user",q);editor.setText("");
             TextView live=bubble("assistant","正在连接…");bottom();
             DeepSeekTransport job=new DeepSeekTransport();request=job;
-            new Thread(()->{
+            access.authorize(job,()->new Thread(()->{
                 DeepSeekTransport.Result result;
                 SmartTools session=null;
                 try{
                     if(enabled)session=new SmartTools(amap.read(),job,step->ctx.runOnUiThread(()->{if(request==job){live.setText(step);bottom();}}));
-                    result=job.assist(vault.read(),model,prompt,text->ctx.runOnUiThread(()->{
+                    result=job.assist(job.relayed()?null:vault.read(),model,prompt,text->ctx.runOnUiThread(()->{
                         if(request!=job)return;
                         boolean follow=feed.getHeight()-scroll.getHeight()-scroll.getScrollY()<k.dp(70);
                         int end=text.indexOf("@@");live.setText(end<0?text:text.substring(0,end)+"\n正在整理建议…");if(follow)bottom();
@@ -316,7 +324,9 @@ final class Chat {
                 final SmartTools used=session;
                 final DeepSeekTransport.Result response=result;
                 ctx.runOnUiThread(()->{if(request==job){request=null;finish(response,live,q,used);}});
-            },"trip-chat").start();
+            },"trip-chat").start(),message->{
+                if(request==job){request=null;finish(DeepSeekTransport.Result.fail(message),live,q,null);}
+            });
         });
     }
     private void finish(DeepSeekTransport.Result result,TextView live,String question,SmartTools tools){
@@ -407,7 +417,7 @@ final class Chat {
             ((InputMethodManager)ctx.getSystemService(Activity.INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(screen.getWindowToken(),0);
             host.removeView(screen);screen=feed=footer=null;scroll=null;editor=null;heading=send=null;
         }
-        proposal=null;services=null;reserve=0;applying=busy=confirming=false;
+        source=keyButton=null;proposal=null;services=null;reserve=0;applying=busy=confirming=false;
     }
     void destroy(){close();db.close();}
 }

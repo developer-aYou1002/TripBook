@@ -6,7 +6,7 @@ import java.io.IOException;
 import java.util.UUID;
 import org.json.JSONObject;
 
-/** Only used by SyncManager's serial worker. The account credential is
+/** Login changes are serialized by SyncManager. The account credential is
  * isolated from guest grants, device grants, backup files and web content. */
 final class AccountStore {
     private final Context context;
@@ -107,6 +107,24 @@ final class AccountStore {
     }
     private DeepSeekVault vault(String id){return new DeepSeekVault(context,id);}
     private SyncTransport.Failure invalid(){return new SyncTransport.Failure(401,"账号登录已失效，请重新登录。");}
+
+    // AI requests use a separate, session-bound reader. Never change account
+    // state on this worker. Login revocation is handled by SyncManager.
+    String aiToken()throws SyncTransport.Failure{
+        if(!available())throw invalid();
+        String token;
+        try{token=vault(ownerSession).read();}
+        catch(Exception unreadable){throw new SyncTransport.Failure(0,"无法读取本机登录凭据，请重新登录。");}
+        if(!available()||token==null||!token.matches("[A-Za-z0-9_-]{43}"))throw invalid();
+        return token;
+    }
+    String aiCache(){
+        return available()?profile.getString("ai."+ownerSession,""):"";
+    }
+    void cacheAi(String label)throws SyncTransport.Failure{
+        if(!available())throw invalid();
+        if(!label.equals(aiCache()))profile.edit().putString("ai."+ownerSession,label).apply();
+    }
 
     private static String issued(JSONObject result)throws Exception{
         String code=result.optString("recoveryCode","");

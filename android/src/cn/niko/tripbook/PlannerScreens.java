@@ -371,11 +371,13 @@ final class PlannerScreens {
         LinearLayout model=card();
         LinearLayout h=heading(model,"DeepSeek · "+s("model"),"spark");
         k.add(h,k.pill("设置",false,"aiSetup"));
-        note(model,"最多输出 "+s("max")+" tokens，费用由你的 DeepSeek API 账户承担。");
+        AiAccess access=((MainActivity)k.ctx).aiAccess();
+        ready=access.available();
+        note(model,"最多输出 "+s("max")+" tokens。"+(access.shared()?"由账号服务器转发，管理员付费。":"使用本机个人密钥，个人付费。"));
         click(link(model,"查看发送数据","","list"),v->rawDialog());
         k.add(model,k.divider());
         note(model,"另附规划和格式要求。请检查内容里是否有证件号、订单号等隐私信息。");
-        if(!ready)warn(model,"请先添加自己的 API Key。密钥保存在这台设备上。");
+        if(!ready)warn(model,access.shared()?"管理员暂未配置共享密钥。":"请先添加自己的 API Key。密钥保存在这台设备上。");
         primary(ready?(revision?"生成修改建议":"生成旅行方案"):"设置 DeepSeek",ready?"aiSend":"aiSetup");
         k.add(root,k.btn("返回修改","aiBack",false),9);
     }

@@ -19,6 +19,30 @@ final class DeepSeekTransport {
     private static final String CHAT="https://api.deepseek.com/chat/completions";
     private static final String MODELS="https://api.deepseek.com/models";
     private static final int MAX_BYTES=1024*1024;
+    private String service,session;
+    // A relay accepts only the signed-in server and a session credential.
+    // Personal credentials never enter this branch, even on a failed request.
+    boolean viaService(String origin,String token){
+        if(service!=null||token==null||!token.matches("[A-Za-z0-9_-]{43}"))return false;
+        try{
+            java.net.URI uri=new java.net.URI(origin);
+            if(!"https".equals(uri.getScheme())||uri.getHost()==null||uri.getUserInfo()!=null||
+               uri.getRawQuery()!=null||uri.getRawFragment()!=null||!uri.getRawPath().isEmpty()||
+               uri.getHost().equalsIgnoreCase("api.deepseek.com")||uri.getPort()==0||uri.getPort()>65535)return false;
+        }catch(Exception invalid){return false;}
+        service=origin;session=token;return true;
+    }
+    boolean relayed(){return service!=null;}
+    private Result failure(int code){
+        if(relayed())switch(code){
+            case 401:return Result.fail("账号登录已失效，请重新登录。");
+            case 403:case 409:return Result.fail("共享授权已变化，请到「我的 → AI 使用方式」核对。");
+            case 402:return Result.fail("管理员的 DeepSeek 余额不足，请联系管理员。");
+            case 429:return Result.fail("共享 AI 正忙或调用过于频繁，请稍后重试。");
+            case 404:case 502:case 503:return Result.fail("共享 AI 暂不可用，请联系管理员核对服务和密钥。");
+        }
+        return status(code);
+    }
     private volatile boolean stopped;
     private volatile HttpsURLConnection current;
     static final class Result {
@@ -129,7 +153,7 @@ final class DeepSeekTransport {
                 String output;
                 try{output=tools.invoke(f.getString("name"),new JSONObject(f.getString("arguments")));}
                 catch(Exception bad){output="查询未成功，不得假设结果。";}
-                if(output.contains(key))return Result.fail("工具返回内容异常");
+                if(output==null||output.contains(relayed()?session:key))return Result.fail("工具返回内容异常");
                 messages.put(new JSONObject().put("role","tool").put("tool_call_id",id).put("content",output));
             }
         }
@@ -196,14 +220,16 @@ final class DeepSeekTransport {
         HttpsURLConnection connection=null;
         try{
             check();
-            byte[] bytes=test?null:(streamBody==null?body(model,system,user,limit):streamBody).toString().getBytes(StandardCharsets.UTF_8);
-            connection=(HttpsURLConnection)new URL(test?MODELS:CHAT).openConnection();
+            if(relayed()&&key!=null||!relayed()&&(key==null||key.isEmpty()))return Result.fail("AI 使用方式与密钥不匹配，已停止。");
+            if(relayed())key=session;
+            byte[] bytes=test?(relayed()?"{}".getBytes(StandardCharsets.UTF_8):null):(streamBody==null?body(model,system,user,limit):streamBody).toString().getBytes(StandardCharsets.UTF_8);
+            connection=(HttpsURLConnection)new URL(relayed()?service+(test?"/v1/ai/models":"/v1/ai/chat"):(test?MODELS:CHAT)).openConnection();
             current=connection;
             connection.setInstanceFollowRedirects(false);
             connection.setUseCaches(false);
             connection.setConnectTimeout(15000);
             connection.setReadTimeout(test?20000:480000);
-            connection.setRequestMethod(test?"GET":"POST");
+            connection.setRequestMethod(test&&!relayed()?"GET":"POST");
             connection.setRequestProperty("Accept",sink==null?"application/json":"text/event-stream");
             connection.setRequestProperty("Accept-Encoding","identity");
             connection.setRequestProperty("Cache-Control","no-store");
@@ -219,7 +245,7 @@ final class DeepSeekTransport {
             }
             check();
             int status=connection.getResponseCode();
-            if(status!=200)return status(status);
+            if(status!=200)return failure(status);
             if(sink!=null)try(InputStream in=connection.getInputStream()){return stream(in,key,sink);}
             int max=test?256*1024:MAX_BYTES;
             ByteArrayOutputStream buffer=new ByteArrayOutputStream();
@@ -237,7 +263,7 @@ final class DeepSeekTransport {
             if(result.content.contains(key))return Result.fail("返回内容异常，已丢弃。");
             return result;
         }catch(HttpRetryException e){
-            return status(e.responseCode());
+            return failure(e.responseCode());
         }catch(SocketTimeoutException e){
             return Result.fail("连接超时，请检查网络或稍后再试。");
         }catch(SSLException e){
@@ -245,7 +271,7 @@ final class DeepSeekTransport {
         }catch(JSONException e){
             return Result.fail("DeepSeek 返回格式异常，未写入行程。请稍后再试。");
         }catch(IOException|RuntimeException e){
-            return Result.fail("无法连接 DeepSeek，请检查手机网络后重试。");
+            return Result.fail(relayed()?"共享 AI 连接中断，未使用个人密钥。":"无法连接 DeepSeek，请检查手机网络后重试。");
         }finally{
             current=null;
             if(connection!=null)disconnect(connection);

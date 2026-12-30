@@ -55,6 +55,7 @@
  let generation=0,busy=false,onKey=null;
  const abort=()=>{generation++;if(busy){busy=false;DS.cancel()}};
  sheet.addEventListener('close',()=>{onKey=null;abort()});
+ window.addEventListener('tripbook-ai-source',()=>{if(sheet.open&&onKey)onKey()});
  document.addEventListener('dskey',e=>{if(sheet.open&&onKey)onKey(e.detail)});
  const block=n=>make('div','',n);
  const small=s=>make('p',s,'na-small');
@@ -282,7 +283,7 @@
      send.textContent=configured?'生成建议':'设置 API Key';
      problem.hidden=true;
      if(event?.ok===false&&event.message){problem.textContent=event.message;problem.hidden=false;problem.scrollIntoView({block:'nearest'})}
-     info.textContent=(configured?'DeepSeek · '+(DS.model()==='deepseek-v4-pro'?'Pro':'Flash')+'，按 API 用量计费。':'先在手机设置自己的 DeepSeek API Key。')+'生成时仅发送日期、所选段名称和时间、可用余量及本次要求。请勿输入个人信息。';
+     info.textContent=(configured?'DeepSeek · '+(DS.model()==='deepseek-v4-pro'?'Pro':'Flash')+(DS.shared()?'，经账号服务器转发，管理员付费。':'，使用个人密钥计费。'):'先在手机设置自己的 DeepSeek API Key。')+'生成时仅发送日期、所选段名称和时间、可用余量及本次要求。请勿输入个人信息。';
    };
    onKey=sync;sync();
    box.append(info,problem);

@@ -346,7 +346,9 @@ final class Deck {
         setting(security,"server","账号服务器",account.builtIn()?"默认":"自定义","account:server");
 
         LinearLayout tools=group(root,"");
-        setting(tools,"spark","DeepSeek 设置",d.optBoolean("hasKey")?d.optString("model","已配置"):"未配置","aiSetup");
+        AiAccess access=((MainActivity)k.ctx).aiAccess();
+        setting(tools,"devices","AI 使用方式",access.label(),"account:ai");
+        setting(tools,"spark","DeepSeek 设置",access.available()?d.optString("model","已配置"):"未配置","aiSetup");
         LinearLayout maps=setting(tools,"weather","高德地图与天气","",null);
         k.touch(maps);maps.setOnClickListener(v->TravelTools.settings(k));
 
@@ -355,7 +357,7 @@ final class Deck {
         setting(files,"archive","恢复整库备份","","restore");
         setting(files,"book","体验示例攻略","","example");
         if(!d.optBoolean("hasIsland"))setting(files,"sunrise","恢复内置南澳攻略","","restoreIsland");
-        setting(files,"info","关于旅行手记","3.7.4","about");
+        setting(files,"info","关于旅行手记","3.8.0","about");
         LinearLayout actions=k.row();
         k.flex(actions,sessionAction("swap","切换账号","account:switch",LINK));k.gap(actions,10);
         k.flex(actions,sessionAction("logout","退出登录","account:logout",RED));

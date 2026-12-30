@@ -15,6 +15,7 @@ public final class AccountTest {
     private static String expectedPath,expectedMethod,bearer,reply;
     private static int expectedStatus,requests;
     private static Stub last;
+    private static Runnable beforeReply;
     private static void check(boolean ok){if(!ok)throw new AssertionError("account API mismatch");}
     private interface Work {void run()throws Exception;}
     private static void rejected(int status,Work work)throws Exception{
@@ -53,6 +54,7 @@ public final class AccountTest {
             check(!sent.toString().contains(AUTH));
             expectedPath=null;requests++;
             if(expectedStatus==0)throw new ConnectException("simulated shutdown");
+            if(beforeReply!=null){Runnable fn=beforeReply;beforeReply=null;fn.run();}
             return expectedStatus;
         }
         public InputStream getErrorStream(){return new ByteArrayInputStream(reply.getBytes(java.nio.charset.StandardCharsets.UTF_8));}
@@ -515,6 +517,103 @@ public final class AccountTest {
         check(new AccountStore(phone,links).available()&&DeepSeekVault.slots.containsKey(priorSession));
         check(expectedPath==null);
     }
+    private static void aiPolicy()throws Exception{
+        android.content.Context phone=new android.content.Context();
+        AccountStore login=new AccountStore(phone,new SyncLinks());
+        String host="https://ai.example.invalid:40123";
+        String rev="r".repeat(22),next="s".repeat(22),token="z".repeat(43);
+        JSONObject profile=new JSONObject().put("account","fixture-me").put("username","Admin")
+            .put("profileId","10001").put("token",AUTH).put("isAdmin",true)
+            .put("expires",System.currentTimeMillis()+60000);
+        AiPolicy signedOut=AiPolicy.forSession(phone);
+        expect("POST","auth/login",null,200,profile.toString());
+        login.signIn("Admin","fixture-only","设备",null);
+        check(!signedOut.current());
+        rejected(401,signedOut::route);
+        AiPolicy policy=AiPolicy.forSession(phone);
+        check(policy.current()&&!policy.cached().known);
+        rejected(0,()->new SyncTransport(host).account("ai/policy",AUTH,null));
+        rejected(401,()->SyncTransport.forAccount(host).account("ai/users",null,null));
+        for(String route:new String[]{"ai/assign?x=1","ai/../auth/me","ai/chat","ai/key"}){
+            try{SyncTransport.forAccount(host).account(route,AUTH,null);throw new AssertionError();}
+            catch(IllegalArgumentException expected){}
+        }
+        expect("POST","ai/policy",AUTH,404,"{}");
+        AiPolicy.Route direct=policy.route();
+        check(direct.state.known&&direct.state.legacy&&!direct.state.shared);
+        check(direct.bearer.isEmpty()&&direct.origin.isEmpty()&&sent().length()==0);
+        JSONObject shared=new JSONObject().put("mode","shared").put("revision",rev).put("ready",true)
+            .put("extra","PRIVATE");
+        expect("POST","ai/policy",AUTH,200,shared.toString());
+        AiPolicy.Route relay=policy.route();
+        check(relay.state.ready&&relay.state.shared&&!relay.state.legacy&&relay.bearer.equals(AUTH));
+        check(relay.origin.equals(TripInvite.ORIGIN)&&AiPolicy.forSession(phone).cached().revision.equals(rev));
+        check(!phone.prefs.values.toString().contains("PRIVATE")&&!phone.prefs.values.toString().contains(AUTH));
+        expect("POST","ai/policy",AUTH,0,"");
+        try{policy.route();throw new AssertionError();}catch(ConnectException expected){}
+        check(policy.cached().shared);
+        expect("POST","ai/policy",AUTH,200,shared.put("ready",false).toString());
+        AiPolicy.Route blocked=policy.route();
+        check(blocked.state.shared&&!blocked.state.ready&&blocked.bearer.isEmpty()&&blocked.origin.isEmpty());
+        expect("POST","ai/policy",AUTH,200,shared.put("mode","unknown").toString());
+        rejected(0,policy::route);
+        expect("POST","ai/policy",AUTH,403,"PRIVATE");
+        denied("无权",policy::route);
+        expect("POST","ai/policy",AUTH,200,shared.put("mode","personal").put("revision",next).toString());
+        AiPolicy.Route personal=policy.route();
+        check(!personal.state.shared&&!personal.state.legacy&&personal.bearer.isEmpty()&&personal.origin.isEmpty());
+        JSONObject me=new JSONObject().put("profileId","10001").put("username","Admin").put("mode","personal");
+        JSONObject colleague=new JSONObject().put("profileId","10002").put("username","Other").put("mode","personal");
+        JSONObject list=new JSONObject().put("configured",true).put("revision",next)
+            .put("users",new JSONArray().put(me).put(colleague));
+        expect("POST","ai/users",AUTH,200,list.toString());
+        AiPolicy.Users members=policy.users();
+        check(members.list.size()==2&&members.configured&&!members.list.get(1).shared&&sent().length()==0);
+        expect("POST","ai/assign",AUTH,409,"{}");
+        rejected(409,()->policy.assign("10002",true,rev));
+        check(sent().getString("profileId").equals("10002")&&sent().getString("mode").equals("shared")
+            &&sent().getString("revision").equals(rev)&&sent().length()==3);
+        colleague.put("mode","shared");
+        expect("POST","ai/assign",AUTH,200,list.put("revision",rev).toString());
+        check(policy.assign("10002",true,next).list.get(1).shared&&!policy.cached().shared);
+        me.put("mode","shared");
+        expect("POST","ai/assign",AUTH,200,list.put("revision",next).toString());
+        policy.assign("10001",true,rev);
+        check(policy.cached().shared&&policy.cached().ready);
+        me.put("mode","personal");
+        expect("POST","ai/assign",AUTH,200,list.put("revision",rev).toString());
+        policy.assign("10001",false,next);
+        check(!policy.cached().shared&&sent().getString("mode").equals("personal"));
+        // A response to the original account must not survive a host switch in flight.
+        expect("POST","ai/policy",AUTH,200,shared.put("mode","shared").put("ready",true).toString());
+        beforeReply=()->{try{login.select(host);}catch(Exception e){throw new AssertionError(e);}};
+        rejected(401,policy::route);
+        check(!policy.current()&&!policy.cached().known);
+        AccountStore second=new AccountStore(phone,new SyncLinks());
+        expectAt(host,"POST","auth/login",null,200,profile.put("token",token).put("isAdmin",false).toString());
+        second.signIn("Admin","fixture-only","设备",null);
+        rejected(401,()->AiPolicy.forSession(phone).route());
+        check(second.approve());
+        AiPolicy other=AiPolicy.forSession(phone);
+        check(!other.cached().known);
+        rejected(403,other::users);
+        rejected(403,()->other.assign("10002",true,next));
+        expectAt(host,"POST","ai/policy",token,200,shared.toString());
+        check(other.route().bearer.equals(token)&&other.cached().shared);
+        expectAt(host,"POST","ai/policy",token,401,"{}");
+        rejected(401,other::route);
+        check(!other.cached().known);
+        second.logout(true);
+        expectAt(host,"POST","auth/login",null,200,profile.put("account","fixture-other").toString());
+        second.signIn("Admin","fixture-only","设备",null);
+        check(second.approve());
+        check(!other.current()&&!other.cached().known&&!AiPolicy.forSession(phone).cached().known);
+        rejected(401,other::route);
+        second.logout(true);second.select(TripInvite.ORIGIN);
+        check(policy.current()&&policy.cached().known&&!policy.cached().shared&&expectedPath==null);
+        login.logout(true);
+    }
+
     public static void main(String[] args)throws Exception{
         URL.setURLStreamHandlerFactory(protocol->new URLStreamHandler(){
             protected URLConnection openConnection(URL url){return last=new Stub(url);}
@@ -537,6 +636,8 @@ public final class AccountTest {
         }
         rejected(401,()->api.account("auth/change",null,new JSONObject()));
         rejected(401,()->api.account("auth/reset",AUTH,new JSONObject()));
+        aiPolicy();
+        System.out.println("OK Android AI policy: shared vs personal routes, admin grants, stale versions, outage, session and host isolation");
         credentials();
         int before=requests;
         expect("GET","auth/me",AUTH,302,"");
