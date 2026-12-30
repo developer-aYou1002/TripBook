@@ -79,14 +79,20 @@ const TravelActivity=(()=>{
  }
  function trash(t){
    const seen=new Set(),out=[],bills=slots(t).map(index);
+   const titles=slots(t).map((_,i)=>planName(t,i));
+   const resized=events(t).filter(e=>e.type==='change'&&e.text.startsWith('方案数量 '));
    for(const e of events(t)){
      if(e.type!=='delete')continue;
-     const k=e.plan+':'+e.bill.id;
+     // Legacy plans have no immutable ID. Match a moved slot by unique
+     // title; a removed plan must not donate expenses to its successor.
+     const matches=titles.flatMap((name,i)=>name===e.slot?[i]:[]);
+     if(matches.length!==1&&resized.some(change=>change.at>=e.at))continue;
+     const plan=matches.length===1?matches[0]:e.plan;
+     const k=plan+':'+e.bill.id;
      if(seen.has(k))continue;
      seen.add(k);
-     if(!bills[e.plan]||bills[e.plan].has(e.bill.id))continue;
-     if(e.slot&&e.slot!==planName(t,e.plan)&&slots(t).some((_,i)=>e.slot===planName(t,i)))continue;
-     out.push(e);
+     if(!bills[plan]||bills[plan].has(e.bill.id))continue;
+     out.push({...e,plan});
    }
    return out;
  }

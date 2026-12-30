@@ -115,8 +115,11 @@
      comparison.used.add(key);
      return answer==='local'?left:right;
    }
-   const label=path.map((k,i)=>typeof k==='number'?
-     '第 '+(k+1)+({days:' 天',plans:' 套方案'}[path[i-1]]||' 项'):labels[k]||k).join(' · ');
+   const label=path.map((k,i)=>{
+     if(typeof k==='number')return '第 '+(k+1)+({days:' 天',plans:' 套方案'}[path[i-1]]||' 项');
+     if(k==='plans'||k==='days'||k==='data'||k==='items'&&path[i+1]!==undefined)return '';
+     return labels[k]||k;
+   }).filter(Boolean).join(' · ');
    comparison.rows.push({key,label:label+(comparison.name?' · '+comparison.name:''),local:show(left,path),remote:show(right,path)});
    return left;
  }
@@ -134,7 +137,7 @@
      if(same(ls,bs))ids=rs;
      else if(same(rs,bs)||same(ls,rs))ids=ls;
      else if([ls,rs].every(a=>a.length===bs.length&&a.every(id=>b.has(id))))
-       ids=choose([...path,'order'],ls,rs);
+       ids=choose([...path,'order'],left,right)===left?ls:rs;
      else conflict(path);
      for(const [id,item] of b){
        if(!l.has(id)&&r.has(id)&&!same(r.get(id),item)||!r.has(id)&&l.has(id)&&!same(l.get(id),item))
@@ -215,6 +218,7 @@
  function restoreLocal(t,old){
    if(!old)return true;
    t.id=old.id;t.cover=old.cover;t.archived=old.archived;
+   if(old.syncCopy)t.syncCopy=true;
    if(t.kind==='nanao'){
      t.data={...t.data,active:old.data?.active||'B'};
      // Retain the local "undo deletion" slot on unrelated edits, e.g. a bill.
@@ -331,6 +335,7 @@
          if(key===model.active)resetConfirmation();
        }
      }
+     if(!t.journal)delete IslandHost.record.journal;
      Object.assign(IslandHost.record,t);
      // Avoid aliasing the stored snapshot. IslandHost uses it for dirty checks.
      Object.assign(model,T.parse(encode(t.data)));

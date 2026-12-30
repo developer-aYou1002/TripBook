@@ -175,6 +175,16 @@ async function test(){
    const trashMerge=await plan(guest,j1,stage.partial.base,stage.partial.upload);
    const trashPeer=(await join(p,trashMerge.partial.upload)).id;
    const restoreKey=bin.trash[0].key;
+   const archival=await apply(p,'','',removedJ,true);
+   await p.evaluate(([id,key])=>tripSync.recover(id,key),[archival.id,restoreKey]);
+   assert.equal((await saved(p,archival.id)).syncCopy,true);
+   const removalId=(await join(p,removedJ)).id;
+   await p.evaluate(id=>{
+     const t=normalize(allTrips.get(id));t.plans.shift();t.active=0;put(t,true);
+   },removalId);
+   assert.equal((await info(p,removalId)).trash.length,0);
+   await assert.rejects(()=>p.evaluate(([id,key])=>tripSync.recover(id,key),[removalId,restoreKey]));
+
    assert.equal((await info(p,trashPeer)).trash[0].key,restoreKey);
    const recover=(page,id,key)=>page.evaluate(([id,key])=>tripSync.recover(id,key),[id,key]);
    await recover(guest,j1,restoreKey);await assert.rejects(()=>recover(guest,j1,restoreKey));
@@ -194,7 +204,7 @@ async function test(){
      assert.match(conflict.summary,/账本/);
    }
    await apply(guest,id,edit,del,true);
-   assert.equal(await guest.evaluate(()=>[...allTrips.values()].find(t=>t.archived).plans[0].entries[0].amount),1.99);
+   assert.equal(await guest.evaluate(()=>[...allTrips.values()].find(t=>t.archived&&t.title.includes("同步前副本")).plans[0].entries[0].amount),1.99);
    const peer=await apply(guest,'','',edit2,true);
    const archived=await saved(guest,peer.id);
    assert.equal(archived.archived,true);
