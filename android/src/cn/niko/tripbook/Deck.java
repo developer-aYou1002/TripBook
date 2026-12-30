@@ -21,14 +21,39 @@ final class Deck {
         k.touch(target);
         target.setOnClickListener(v->{if(dialog!=null&&dialog.isShowing())dialog.dismiss();k.act(act);});
     }
+    private boolean compact(){
+        android.content.res.Configuration c=k.ctx.getResources().getConfiguration();
+        return c.screenWidthDp<360||c.fontScale>1.15f;
+    }
+    private ImageView symbol(String icon){
+        switch(icon){
+            case "trash":return k.tintIcon(icon,RED,0xfffcece8);
+            case "folder-error":return k.tintIcon("folder",RED,0xfffcece8);
+            case "ticket":case "wallet":case "folder":case "sunrise":return k.tintIcon(icon,0xffb65023,0xfffff0e7);
+            case "devices":case "spark":case "export":case "weather":return k.tintIcon(icon,0xff31678c,0xffe8f2fa);
+            default:return k.tintIcon(icon,BLUE,SKY);
+        }
+    }
     private LinearLayout line(String icon,String title,String note,String action){
-        LinearLayout row=k.row();row.setMinimumHeight(dp(51));k.pad(row,0,7);
-        int color=icon.equals("trash")?RED:BLUE;
-        ImageView symbol=k.icon(icon,20,color);k.bg(symbol,color==RED?0xfffff0e9:SKY,12);k.pad(symbol,8);
-        row.addView(symbol,dp(36),dp(36));k.gap(row,12);
-        LinearLayout names=k.col();k.add(names,k.text(title,15,color==RED?RED:INK,true));
-        if(!note.isEmpty())k.add(names,k.text(note,12,MUTED,false),3);
-        k.flex(row,names);k.add(row,k.icon("next",17,MUTED));link(row,action);return row;
+        LinearLayout row=k.row();row.setMinimumHeight(dp(56));k.pad(row,0,11);
+        k.add(row,symbol(icon));k.gap(row,12);
+        LinearLayout names=k.col();k.add(names,k.text(title,15,icon.equals("trash")?RED:INK,true));
+        if(!note.isEmpty())k.add(names,k.text(note,12,icon.equals("folder-error")?RED:MUTED,false),4);
+        k.flex(row,names);k.gap(row,6);k.add(row,k.icon("next",16,MUTED));
+        if(action!=null)link(row,action);
+        return row;
+    }
+    private LinearLayout group(LinearLayout root,String title){
+        if(!title.isEmpty())k.add(root,k.text(title,16,INK,true),21);
+        LinearLayout card=k.card();k.pad(card,14,2);k.add(root,card,title.isEmpty()?14:9);
+        return card;
+    }
+    private LinearLayout entry(LinearLayout group,String icon,String title,String note,String action){
+        if(group.getChildCount()>0){
+            LinearLayout.LayoutParams inset=new LinearLayout.LayoutParams(MATCH,1);
+            inset.leftMargin=dp(48);group.addView(k.divider(),inset);
+        }
+        LinearLayout row=line(icon,title,note,action);k.add(group,row);return row;
     }
     private LinearLayout panel(String name){
         dialog=new Dialog(k.ctx,android.R.style.Theme_Material_Light_Dialog_NoActionBar);
@@ -83,7 +108,11 @@ final class Deck {
                     }
                     if(results.getChildCount()==0)k.add(results,k.text("未找到匹配的旅行",14,MUTED,false),10);
                 }
-            });edit.setText("");return;
+            });
+            edit.setText("");edit.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
+            dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE|
+                    WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+            edit.requestFocus();return;
         }
         String id=act.substring(5);
         for(int i=0;i<rows.length();i++){
@@ -105,49 +134,54 @@ final class Deck {
         return home(data);
     }
     private String cover(JSONObject t){return t.optBoolean("cover")?"cover:"+t.optString("id"):t.optBoolean("nanao")?"pic:2":"";}
-    private GradientDrawable gradient(int start,int end){
-        GradientDrawable g=new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{start,end});g.setCornerRadius(dp(21));return g;
-    }
     private View hero(JSONObject t){
         String id=t.optString("id"),image=cover(t);
+        int height=compact()?218:240;
         FrameLayout wrap=new FrameLayout(k.ctx);
-        wrap.setBackground(gradient(0xff4886f7,0xff12398b));wrap.setClipToOutline(true);
-        if(!image.isEmpty())wrap.addView(k.photo(image,208),MATCH,MATCH);
-        else{
-            ImageView art=k.icon("compass",172,0x37ffffff);art.setRotation(-17);
-            FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(dp(172),dp(172),Gravity.END|Gravity.TOP);
-            lp.rightMargin=-dp(22);lp.topMargin=-dp(15);wrap.addView(art,lp);
+        wrap.setBackground(k.ocean());wrap.setClipToOutline(true);
+        if(!image.isEmpty()){
+            ImageView shot=k.photo(image,height);shot.setClipToOutline(false);wrap.addView(shot,MATCH,MATCH);
+        }else{
+            ImageView art=k.icon("compass",192,0x33ffffff);art.setRotation(-17);
+            FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(dp(192),dp(192),Gravity.END|Gravity.TOP);
+            lp.rightMargin=-dp(24);lp.topMargin=-dp(24);wrap.addView(art,lp);
         }
-        LinearLayout overlay=k.col();overlay.setMinimumHeight(dp(208));
+        LinearLayout overlay=k.col();overlay.setMinimumHeight(dp(height));
         overlay.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-            new int[]{0x24041432,0x04041432,0x7511223e,0xf4081c35}));
-        overlay.setPadding(dp(17),dp(10),dp(12),dp(17));
+                new int[]{0x33062230,0x10062230,0xa5082633,0xf8092633}));
+        overlay.setPadding(dp(17),dp(11),dp(13),dp(19));
         LinearLayout top=k.row();
-        TextView status=k.one(t.optString("state"),12,INK,true);k.bg(status,0xf5ffffff,18);k.pad(status,11,6);k.add(top,status);
+        TextView status=k.one(t.optString("state"),12,BLUE,true);
+        k.bg(status,0xf5ffffff,18);k.pad(status,12,7);k.add(top,status);
         k.flex(top,new Space(k.ctx));FrameLayout more=k.tool("more","管理旅行","more:"+id);
-        ((ImageView)more.getChildAt(0)).setColorFilter(WHITE);k.bg(more,0x58081b33,22);k.add(top,more);k.add(overlay,top);
-        overlay.addView(new Space(k.ctx),new LinearLayout.LayoutParams(MATCH,dp(32),1));
-        LinearLayout bottom=k.row(),desc=k.col();
-        k.add(desc,k.one(t.optString("date"),13,WHITE,false));
-        k.add(desc,k.one(t.optString("title"),24,WHITE,true),4);
-        k.add(desc,k.one(t.optInt("days")+" 天  ·  "+t.optInt("people")+" 人  ·  "+t.optInt("plans")+" 套方案",13,0xffdfecff,false),5);
-        k.flex(bottom,desc);ImageView go=k.icon("arrow",22,WHITE);k.bg(go,BLUE,22);k.pad(go,10);bottom.addView(go,dp(42),dp(42));
+        ((ImageView)more.getChildAt(0)).setColorFilter(WHITE);k.bg(more,0x78092330,22);k.add(top,more);k.add(overlay,top);
+        overlay.addView(new Space(k.ctx),new LinearLayout.LayoutParams(MATCH,dp(30),1));
+        LinearLayout bottom=k.row(),desc=k.col(),date=k.row();
+        k.add(date,k.icon("calendar",15,WHITE));k.gap(date,6);
+        k.flex(date,k.one(t.optString("date"),13,WHITE,true));k.add(desc,date);
+        TextView title=k.text(t.optString("title"),compact()?22:25,WHITE,true);
+        title.setMaxLines(2);title.setEllipsize(TextUtils.TruncateAt.END);k.add(desc,title,6);
+        k.add(desc,k.one(t.optInt("days")+" 天   ·   "+t.optInt("people")+" 人   ·   "+t.optInt("plans")+" 套方案",13,0xffe1f4ef,false),7);
+        k.flex(bottom,desc);k.gap(bottom,5);
+        ImageView go=k.icon("arrow",22,BLUE);k.bg(go,WHITE,22);k.pad(go,11);bottom.addView(go,dp(44),dp(44));
         k.add(overlay,bottom);wrap.addView(overlay,MATCH,WRAP);k.tap(wrap,"open:"+id);return wrap;
     }
     private View shortcut(String icon,String label,String act){
-        LinearLayout l=k.col();l.setGravity(Gravity.CENTER);k.pad(l,2,7);
-        l.addView(k.icon(icon,22,BLUE),dp(22),dp(22));
-        TextView name=k.one(label,12,INK,true);name.setGravity(Gravity.CENTER);k.add(l,name,5);k.tap(l,act);return l;
+        LinearLayout l=k.col();l.setGravity(Gravity.CENTER);k.pad(l,2,8);
+        l.addView(symbol(icon),dp(36),dp(36));
+        TextView name=k.one(label,compact()?12:13,INK,true);name.setGravity(Gravity.CENTER);
+        k.add(l,name,6);k.tap(l,act);return l;
     }
     private View planCard(String id,boolean a){
-        LinearLayout c=k.col();k.bg(c,WHITE,17);c.setClipToOutline(true);
-        FrameLayout shot=new FrameLayout(k.ctx);ImageView photo=k.photo(a?"pic:0":"pic:3",91);
-        photo.setClipToOutline(false);shot.addView(photo,MATCH,dp(91));
-        TextView tag=k.text(a?"A":"B",13,WHITE,true);k.bg(tag,0xb8132e42,8);tag.setGravity(Gravity.CENTER);
-        FrameLayout.LayoutParams pos=new FrameLayout.LayoutParams(dp(25),dp(25));pos.leftMargin=pos.topMargin=dp(8);shot.addView(tag,pos);
-        k.add(c,shot);LinearLayout label=k.col();k.pad(label,11,11);
-        k.add(label,k.one(a?"南澳两天一夜":"汕头＋南澳",15,INK,true));
-        k.add(label,k.one(a?"住青澳湾 · 等日出":"逛骑楼 · 沿海走",12,MUTED,false),4);k.add(c,label);
+        LinearLayout c=k.col();k.bg(c,WHITE,18);c.setClipToOutline(true);
+        int height=compact()?92:107;
+        FrameLayout shot=new FrameLayout(k.ctx);ImageView photo=k.photo(a?"pic:0":"pic:3",height);
+        photo.setClipToOutline(false);shot.addView(photo,MATCH,dp(height));
+        TextView tag=k.text(a?"A":"B",13,BLUE,true);k.bg(tag,0xf5ffffff,13);tag.setGravity(Gravity.CENTER);
+        FrameLayout.LayoutParams pos=new FrameLayout.LayoutParams(dp(26),dp(26));pos.leftMargin=pos.topMargin=dp(9);shot.addView(tag,pos);
+        k.add(c,shot);LinearLayout label=k.col();k.pad(label,compact()?10:13,13);
+        k.add(label,k.one(a?"南澳两天一夜":"汕头＋南澳",compact()?15:16,INK,true));
+        k.add(label,k.one(a?"住岛上 · 看日出":"逛骑楼 · 沿海走",12,MUTED,false),5);k.add(c,label);
         k.tap(c,"open:"+id+(a?":A":":B"));return c;
     }
     private View home(JSONObject d){
@@ -164,17 +198,17 @@ final class Deck {
         }
         JSONObject t=visible.get(0);String id=t.optString("id");
         k.add(root,hero(t));
-        LinearLayout quick=k.row();k.bg(quick,WHITE,18);k.pad(quick,4,5);
+        LinearLayout quick=k.row();k.bg(quick,WHITE,18);k.pad(quick,4,4);
         k.flex(quick,shortcut("book","看行程","open:"+id));k.flex(quick,shortcut("wallet","查账本","bills:"+id));
         k.flex(quick,shortcut("export","导出","export:"+id));k.flex(quick,shortcut("import","导入","import"));
         k.add(root,quick,12);
         if(t.optBoolean("nanao")&&visible.size()==1){
-            k.add(root,h("选择走法"),18);LinearLayout two=k.row();
+            k.add(root,h("选择方案"),21);LinearLayout two=k.row();
             k.flex(two,planCard(id,true));k.gap(two,11);k.flex(two,planCard(id,false));k.add(root,two,10);
         }else if(visible.size()==1){
-            k.add(root,h("当前方案"),18);
-            LinearLayout summary=k.card();k.add(summary,line("route",t.optString("plan"),t.optString("date"),"open:"+id));
-            k.add(summary,k.divider(),4);k.add(summary,line("wallet","已花 "+t.optString("actual"),"共 "+t.optInt("count")+" 笔实付","bills:"+id),4);k.add(root,summary,10);
+            LinearLayout summary=group(root,"当前方案");
+            entry(summary,"route",t.optString("plan"),t.optString("date"),"open:"+id);
+            entry(summary,"wallet","已花 "+t.optString("actual"),"共 "+t.optInt("count")+" 笔实付","bills:"+id);
         }else{
             LinearLayout count=k.row();k.flex(count,h("其他旅行"));k.add(count,k.text((visible.size()-1)+" 趟",13,MUTED,false));k.add(root,count,19);
             for(int n=1;n<visible.size();n++){
@@ -194,11 +228,14 @@ final class Deck {
 
     private View totals(JSONObject d){
         LinearLayout root=k.col();JSONArray rows=d.optJSONArray("rows");
-        LinearLayout summary=k.card();summary.setBackground(gradient(0xff1764ef,0xff153788));k.pad(summary,19,21);
-        k.add(summary,k.text("累计实付  ·  全部旅行",14,0xffeaf2ff,false));
-        k.add(summary,k.text(d.optString("total"),32,WHITE,true),8);
+        LinearLayout summary=k.card();summary.setBackground(k.ocean());k.pad(summary,19,21);
+        LinearLayout label=k.row();k.add(label,k.icon("wallet",19,WHITE));k.gap(label,8);
+        k.add(label,k.text("全部旅行累计实付",14,0xffe1f4ef,true));k.add(summary,label);
+        TextView total=k.text(d.optString("total"),32,WHITE,true);
+        total.setMaxLines(1);total.setAutoSizeTextTypeUniformWithConfiguration(14,32,1,android.util.TypedValue.COMPLEX_UNIT_SP);
+        k.add(summary,total,9);
         k.add(summary,k.text(rows.length()+" 趟旅行    /    "+d.optInt("records")+" 笔支出",13,WHITE,false),16);k.add(root,summary);
-        k.add(root,h("按旅行查看"),19);k.add(root,k.text("每趟只计当前方案。含已归档旅行，排除新版自动保留的同步归档副本。",13,MUTED,false),4);
+        k.add(root,h("按旅行查看"),19);k.add(root,k.text("计入已归档旅行，只统计各自当前方案。同步时自动保留的副本不计入。",13,MUTED,false),4);
         for(int i=0;i<rows.length();i++){
             JSONObject t=rows.optJSONObject(i);LinearLayout cell=k.card(),top=k.row();
             k.flex(top,k.one(t.optString("title"),16,INK,true));k.gap(top,6);
@@ -206,77 +243,106 @@ final class Deck {
             LinearLayout detail=k.row();k.flex(detail,k.one(t.optString("plan")+"   ·   "+t.optInt("count")+" 笔",13,MUTED,false));
             k.add(detail,k.icon("next",16,MUTED));k.add(cell,detail,7);
             ProgressBar pb=new ProgressBar(k.ctx,null,android.R.attr.progressBarStyleHorizontal);pb.setMax(1000);
+            pb.setProgressTintList(android.content.res.ColorStateList.valueOf(BLUE));
+            pb.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(SKY));
             pb.setProgress((int)Math.round(t.optDouble("cents")*1000/Math.max(1,d.optDouble("cents"))));
             k.add(cell,pb,10);k.tap(cell,"bills:"+t.optString("id"));k.add(root,cell,11);
         }
         if(rows.length()==0)k.add(root,k.btn("添加旅行","quick",true),14);
         return root;
     }
-    private View settings(JSONObject d){
-        LinearLayout root=k.col(),status=k.card();
-        String folder=d.optString("folder"),backup=d.optString("backup");boolean failed=d.optBoolean("failed");
-        MainActivity activity=(MainActivity)k.ctx;
-        AccountStore account=activity.sharing().account;
-        status.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{0xff113b58,0xff17698b}));
-        ((GradientDrawable)status.getBackground()).setCornerRadius(dp(22));
+    private View profile(AccountStore account,JSONObject d,boolean online){
+        LinearLayout card=k.card();k.pad(card,0);card.setClipToOutline(true);
+        FrameLayout cover=new FrameLayout(k.ctx);cover.setBackground(k.ocean());
+        ImageView bay=new ImageView(k.ctx);bay.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        bay.setAdjustViewBounds(true);bay.setMaxHeight(dp(100));
+        bay.setImageResource(R.drawable.welcome_bay);cover.addView(bay,MATCH,MATCH);
         LinearLayout identity=k.row(),name=k.col();
-        TextView icon=k.text(AccountPanel.avatar(account),28,WHITE,false);
-        icon.setGravity(Gravity.CENTER);k.bg(icon,0xffedf7fd,30);
-        identity.addView(icon,dp(58),dp(58));k.gap(identity,14);
+        identity.setBackground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                new int[]{0xf0092939,0xcb104852,0x6b093446}));
+        identity.setMinimumHeight(dp(100));k.pad(identity,compact()?13:18,22);
+        TextView icon=k.text(AccountPanel.avatar(account),27,INK,false);
+        icon.setGravity(Gravity.CENTER);k.bg(icon,0xfff3faf8,28);
+        identity.addView(icon,dp(56),dp(56));k.gap(identity,compact()?10:14);
         k.add(name,k.one(account.nickname(),21,WHITE,true));
         String id=account.profileId().isEmpty()?account.name():"ID "+account.profileId();
-        k.add(name,k.one(id+"  ·  "+(activity.online()?"已登录":"离线使用"),13,0xffc4eafa,false),6);
-        k.flex(identity,name);k.add(identity,k.icon("edit",19,WHITE));link(identity,"account:profile");
-        k.add(status,identity);
-        LinearLayout numbers=k.row();
+        LinearLayout caption=k.row();
+        k.add(caption,k.one(online?"已登录":"离线使用",12,0xffd2fff0,true));k.gap(caption,6);
+        k.flex(caption,k.one(id,12,0xffe3f8f4,false));k.add(name,caption,5);
+        k.flex(identity,name);k.gap(identity,5);
+        ImageView edit=k.icon("edit",17,WHITE);
+        k.bg(edit,0x77092c37,19);k.pad(edit,9);identity.addView(edit,dp(36),dp(36));
+        identity.setContentDescription("编辑个人资料，"+account.nickname()+"，"+id);
+        link(identity,"account:profile");cover.addView(identity,MATCH,WRAP);k.add(card,cover);
+        LinearLayout numbers=k.row();k.pad(numbers,4,14);
         String[] labels={"本机旅行","行程方案","账本记录"};
         int[] counts={d.optJSONArray("rows").length(),d.optInt("plans"),d.optInt("records")};
-        for(int i=0;i<3;i++){
+        for(int i=0;i<labels.length;i++){
+            if(i>0){View rule=new View(k.ctx);rule.setBackgroundColor(LINE);numbers.addView(rule,1,dp(30));}
             LinearLayout metric=k.col();
-            TextView value=k.text(""+counts[i],20,WHITE,true),label=k.text(labels[i],12,0xffc4eafa,false);
+            TextView value=k.one(""+counts[i],21,INK,true),label=k.one(labels[i],12,MUTED,false);
             value.setGravity(Gravity.CENTER);label.setGravity(Gravity.CENTER);
             k.add(metric,value);k.add(metric,label,3);k.flex(numbers,metric);
         }
-        k.add(status,numbers,18);k.add(root,status);
-        LinearLayout sharing=k.card();k.pad(sharing,14,6);
-        k.add(sharing,line("cloud","账号与云端","旅行同步、历史备份与换机恢复","account"));
-        k.add(sharing,k.divider());
-        k.add(sharing,line("companions","同行同步","邀请旅伴，管理旅行与设备权限","sync"));
-        k.add(sharing,k.divider());
-        k.add(sharing,line("lock","账号安全","修改密码、更新恢复码","account:security"));
-        k.add(sharing,k.divider());
-        k.add(sharing,line("person","登录设备","查看或撤销设备登录","account:devices"));
-        k.add(sharing,line("lock","账号服务器",account.builtIn()?"默认服务 · 扫码或粘贴地址":"已配置私人服务","account:server"));
-        if(account.admin()){
-            k.add(sharing,k.divider());
-            k.add(sharing,line("add","注册邀请码","生成或撤销注册码","account:register"));
-        }
-        k.add(root,sharing,11);
-        LinearLayout ai=k.card();k.pad(ai,14,7);
-        k.add(ai,line("spark","DeepSeek 设置",d.optBoolean("hasKey")?d.optString("model")+" · 密钥已保存":"设置密钥、模型和连接测试","aiSetup"));k.add(root,ai,11);
-        TextView maps=k.btn("高德地图与天气  ·  接口设置",null,false);
-        maps.setOnClickListener(v->TravelTools.settings(k));k.add(root,maps,10);
-        k.add(root,h("文件夹备份"),19);
-        LinearLayout storage=k.card();
-        k.add(storage,k.text("整库备份包含本账号当前旅行库的行程、账本和 AI 聊天。文件未加密，不含 API Key。",13,MUTED,false),3);
-        k.gap(storage,10);
-        k.add(storage,k.text(folder.isEmpty()?"尚未选择备份文件夹":folder,15,INK,true));
+        k.add(card,numbers);return card;
+    }
+    private void backupOptions(JSONObject d){
+        String folder=d.optString("folder"),backup=d.optString("backup");boolean failed=d.optBoolean("failed");
+        LinearLayout storage=panel("文件夹备份");
+        k.add(storage,k.text("整库备份包含本账号当前旅行库的行程、账本和 AI 聊天。文件未加密，不含 API Key。",13,MUTED,false),7);
+        k.add(storage,k.text(folder.isEmpty()?"尚未选择备份文件夹":folder,15,INK,true),17);
         k.add(storage,k.text(folder.isEmpty()?"建议在「文档」里新建独立文件夹。":failed?"备份未完成，请检查授权与剩余空间。":backup.isEmpty()?"正在准备首次备份":"上次备份  "+backup,13,failed?RED:MUTED,false),6);
-        if(folder.isEmpty())k.add(storage,k.btn("选择备份文件夹","folder",true),13);
+        TextView choose=k.btn(folder.isEmpty()?"选择备份文件夹":"更换文件夹",null,folder.isEmpty());link(choose,"folder");
+        if(folder.isEmpty())k.add(storage,choose,16);
         else{
-            LinearLayout buttons=k.row();k.flex(buttons,k.btn("立即备份","backup",true));k.gap(buttons,8);k.flex(buttons,k.btn("更换文件夹","folder",false));k.add(storage,buttons,13);
-            k.add(storage,line("lock","解除备份授权","","unlink"),7);
+            TextView save=k.btn("立即备份",null,true);link(save,"backup");
+            LinearLayout buttons=k.row();k.flex(buttons,save);k.gap(buttons,8);k.flex(buttons,choose);k.add(storage,buttons,16);
+            k.add(storage,line("lock","解除备份授权","","unlink"),8);
         }
-        k.add(root,storage,10);
-        LinearLayout files=k.card();k.pad(files,14,6);
-        k.add(files,line("archive","恢复整库备份","先核对旅行和聊天数量，再确认替换","restore"));
-        k.add(files,line("import","导入旅行","JSON、ZIP、离线 HTML 或旧版南澳备份","import"));
-        k.add(files,line("book","体验示例攻略","两天一夜 · 晴雨两种走法","example"));
-        if(!d.optBoolean("hasIsland"))k.add(files,line("sunrise","恢复内置南澳攻略","","restoreIsland"));
-        k.add(files,line("info","关于旅行手记","3.7.0 · 使用说明与图片来源","about"));k.add(root,files,12);
+        k.add(storage,line("archive","恢复整库备份","核对旅行和聊天数量后再替换","restore"),5);
+    }
+    private View settings(JSONObject d){
+        LinearLayout root=k.col();MainActivity activity=(MainActivity)k.ctx;
+        AccountStore account=activity.sharing().account;
+        boolean online=activity.online();
+        k.add(root,profile(account,d,online));
+        LinearLayout sharing=group(root,"");
+        entry(sharing,"cloud","账号与云端",online?"旅行同步、云端备份与换机恢复":"离线使用中，联网后可同步","account");
+        entry(sharing,"companions","同行同步","邀请旅伴、管理共享权限","sync");
+        boolean failed=d.optBoolean("failed");
+        String backup=d.optString("backup");
+        String status=d.optString("folder").isEmpty()?"选择文件夹，备份到本机":failed?"备份未完成，请检查授权和空间":
+                backup.isEmpty()?"正在准备首次备份":"上次备份  "+backup;
+        boolean warn=failed&&!d.optString("folder").isEmpty();
+        LinearLayout folder=entry(sharing,warn?"folder-error":"folder","文件夹备份",status,null);
+        k.touch(folder);folder.setOnClickListener(v->backupOptions(d));
+
+        LinearLayout security=group(root,"账号管理");
+        entry(security,"lock","账号安全","修改密码、更新恢复码","account:security");
+        entry(security,"devices","登录设备","查看设备、撤销登录","account:devices");
+        entry(security,"server","账号服务器",account.builtIn()?"默认服务 · 扫码或粘贴地址":"已配置私人服务","account:server");
+        if(account.admin())entry(security,"ticket","注册邀请码","生成或撤销注册码","account:register");
+
+        LinearLayout tools=group(root,"旅行工具");
+        entry(tools,"spark","DeepSeek 设置",d.optBoolean("hasKey")?d.optString("model")+" · 密钥已保存":"密钥、模型与连接测试","aiSetup");
+        LinearLayout maps=entry(tools,"weather","高德地图与天气","接口设置",null);
+        k.touch(maps);maps.setOnClickListener(v->TravelTools.settings(k));
+        entry(tools,"import","导入旅行","JSON、ZIP、离线 HTML 或旧版南澳备份","import");
+        entry(tools,"archive","恢复整库备份","先核对旅行和聊天数量，再确认替换","restore");
+
+        LinearLayout info=group(root,"了解旅行手记");
+        entry(info,"book","体验示例攻略","两天一夜 · 晴雨两种走法","example");
+        if(!d.optBoolean("hasIsland"))entry(info,"sunrise","恢复内置南澳攻略","","restoreIsland");
+        entry(info,"info","关于旅行手记","3.7.1 · 使用说明与图片来源","about");
         LinearLayout actions=k.row();
-        k.flex(actions,k.btn("切换账号","account:switch",false));k.gap(actions,10);
-        TextView logout=k.btn("退出登录","account:logout",false);k.bg(logout,WHITE,14);logout.setTextColor(RED);
-        k.flex(actions,logout);k.add(root,actions,18);return root;
+        k.flex(actions,sessionAction("swap","切换账号","account:switch",BLUE));k.gap(actions,10);
+        k.flex(actions,sessionAction("logout","退出登录","account:logout",RED));
+        k.add(root,actions,18);return root;
+    }
+    private View sessionAction(String icon,String label,String action,int color){
+        LinearLayout button=k.row();button.setGravity(Gravity.CENTER);k.pad(button,6,10);
+        button.setMinimumHeight(dp(48));k.bg(button,color==RED?WHITE:SKY,14);
+        if(!compact()){k.add(button,k.icon(icon,18,color));k.gap(button,7);}
+        k.add(button,k.text(label,14,color,true));k.tap(button,action);return button;
     }
 }
