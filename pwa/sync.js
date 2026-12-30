@@ -429,15 +429,61 @@
    const b=node('button',parent,title,cls);b.type='button';
    b.onclick=()=>run(fn);return b;
  };
+ // Presentation-only line icons, with the action text as the accessible name.
+ function glyph(name){
+   const d={
+     waves:'M3 13q2.2-2.4 4.5 0t4.5 0 4.5 0 4.5 0M3 18q2.2-2.4 4.5 0t4.5 0 4.5 0 4.5 0M7 8a5 5 0 0 1 10 0',
+     person:'M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM4 20a8 6 0 0 1 16 0',
+     lock:'M7 10V8a5 5 0 0 1 10 0v2M6 10h12q2 0 2 2v7q0 2-2 2H6q-2 0-2-2v-7q0-2 2-2ZM12 14v3',
+     eye:'M2 12q10-15 20 0-10 15-20 0ZM15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0Z',
+     hidden:'M3 3l18 18M9 5.2Q16 3 22 12q-1 2-3 3.8M5.3 8Q3 10 2 12q6 9 14 6.9M9 10a3.5 3.5 0 0 0 5 5',
+     device:'M8 2h8q2 0 2 2v16q0 2-2 2H8q-2 0-2-2V4q0-2 2-2ZM11 18h2',
+     ticket:'M3 5h18v5a2 2 0 0 0 0 4v5H3v-5a2 2 0 0 0 0-4ZM15 6v2m0 3v2m0 3v2',
+     cloud:'M7 19a5 5 0 0 1-1-10 6.5 6.5 0 0 1 12.5 1A4.5 4.5 0 0 1 18 19ZM12 15V9m-3 3 3-3 3 3',
+     key:'M10 15a6 6 0 1 1 2.5 2.5L9 21H4v-4ZM18 7h.01',
+     network:'M2 9q10-9 20 0M5 12.5q7-6.5 14 0M8.5 16q3.5-3.5 7 0M12 19.5v.1'
+   };
+   const ns='http://www.w3.org/2000/svg';
+   const svg=document.createElementNS(ns,'svg'),path=document.createElementNS(ns,'path');
+   svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');
+   svg.classList.add('ts-icon');path.setAttribute('d',d[name]);svg.append(path);return svg;
+ }
+ function menuItem(parent,icon,title,fn){
+   const item=button(parent,undefined,fn);
+   item.append(glyph(icon));
+   return node('span',item,title);
+ }
  function announce(value,bad=false){
    if(!panel)return;
    const note=panel.querySelector('[role="status"]');
    note.textContent=value;note.hidden=!value;note.classList.toggle('ts-error',bad);
-   if(value)panel.querySelector('.ts-sheet').scrollTop=0;
+   const sheet=panel.querySelector('.ts-sheet');
+   if(value&&sheet.classList.contains('ts-welcome')){
+     const invalid=sheet.querySelector('[aria-invalid="true"]');
+     const target=bad&&invalid?(invalid.closest('.ts-password')||invalid.closest('label')):sheet.querySelector('.ts-switch');
+     target.after(note);
+     note.scrollIntoView({block:'nearest'});
+   }else if(value)sheet.scrollTop=0;
  }
+ // iOS can keep the layout viewport full-height while the keyboard covers
+ // a fixed sheet. Give the focused field enough room to scroll above it.
+ function revealField(){
+   const sheet=panel?.querySelector('.ts-sheet'),view=window.visualViewport;
+   if(!sheet||!view)return;
+   const field=sheet.querySelector('input:focus');
+   const inset=window.innerHeight-view.height;
+   if(view.scale!==1||inset<100){sheet.style.removeProperty('--ts-keyboard');return}
+   if(!field)return;
+   sheet.style.setProperty('--ts-keyboard',Math.ceil(inset)+'px');
+   const bottom=field.getBoundingClientRect().bottom;
+   const overflow=bottom+36-(view.offsetTop+view.height);
+   if(overflow>0)sheet.scrollTop+=overflow;
+ }
+ window.visualViewport?.addEventListener('resize',revealField);
  function layout(label,back){
    panel.replaceChildren();
    const sheet=node('div',panel,undefined,'sheet');
+   sheet.onfocusin=revealField;
    const heading=node('div',sheet,undefined,'heading');
    if(back)button(heading,'‹ 返回',typeof back==='function'?back:()=>home(),'plain');
    node('strong',heading,label);
@@ -499,7 +545,7 @@
    const empty=visible().length===0;
    const main=layout('同行同步',false);
    const banner=node('div',main,undefined,'hero');
-   node('small',banner,navigator.onLine?location.host:'已离线 · 本机仍可编辑');
+   if(!navigator.onLine)node('small',banner,'已离线 · 本机仍可编辑');
    node('h2',banner,empty?'和旅伴一起出发':'共享中的旅行 · '+visible().length);
    hint(banner,empty?'行程、清单、账本、修改历史和回收站会共享。照片、私聊和密钥留在本机。':'关闭此面板后，前台约每 10 秒同步一次。离线编辑会在联网后重试。');
    const row=group(banner);
@@ -553,9 +599,10 @@
      }
    }
    if(sea&&empty)hint(main,'需要加入其他旅行？请返回旅行库，选择「同行同步」。');
-   if(!sea&&cloud)button(main,'账号与云端',()=>cloud.open());
-   const tools=group(main);
-   button(tools,'测试连接',async()=>{announce('正在连接…');await health();announce('已连接 TripBook 服务 · 协议 1')},'plain');
+   const tools=node('div',main,undefined,'menu');
+   if(!sea&&cloud)menuItem(tools,'person','账号与云端',()=>cloud.open());
+   const test=menuItem(tools,'network','测试连接',async()=>{announce('正在连接…');await health();announce('已连接 TripBook 服务 · 协议 1')});
+   node('small',test.parentNode,location.host).setAttribute('aria-hidden','true');
    if(!launch&&await localSetting('creator').catch(()=>null)){
      button(tools,'忘记创建密钥',()=>confirm('忘记创建密钥',
        '仅删除这个浏览器或主屏幕应用里保存的创建密钥。现有共享和设备权限保持不变。',async()=>{

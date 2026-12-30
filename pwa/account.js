@@ -99,11 +99,31 @@ function accountClient(){
    el.autocapitalize='none';el.spellcheck=false;el.autocomplete=autofill;
    return el;
  }
- function enter(input,submit){
-   input.enterKeyHint='done';
-   input.onkeydown=e=>{
-     if(e.key==='Enter'&&!e.isComposing){e.preventDefault();submit.click()}
-   };
+ function enter(card,submit){
+   const fields=[...card.querySelectorAll('input')];
+   fields.forEach((input,index)=>{
+     const next=fields[index+1]?.closest('details')?null:fields[index+1];
+     input.enterKeyHint=next?'next':'done';
+     input.onkeydown=e=>{
+       if(e.key!=='Enter'||e.isComposing)return;
+       e.preventDefault();
+       if(next)next.focus();
+       else submit.click();
+     };
+   });
+ }
+ function checkField(input,ok,message){
+   if(!ok&&input.closest('.ts-welcome')){
+     const fold=input.closest('details');
+     if(fold)fold.open=true;
+     input.setAttribute('aria-invalid','true');
+     input.focus({preventScroll:true});
+   }
+   ensure(ok,message);
+ }
+ function decorate(input,icon){
+   input.parentElement.classList.add('ts-field');
+   input.before(glyph(icon));
  }
  function prompt(title,copy,yes,action,back,danger=false){
    const main=layout(title,back);
@@ -114,30 +134,35 @@ function accountClient(){
  }
  const codeValid=value=>typeof value==='string'&&/^[A-Z0-9]{4}(?:-[A-Z0-9]{4}){7}$/.test(value);
  function nameField(parent,value,creating){
-   const input=field(parent,'用户名','text',creating?'3–24 位，可用汉字':'输入用户名',0,'username');
+   const input=field(parent,'用户名','text',creating?'3–24 位字符':'输入用户名',0,'username');
    input.value=value;input.autocorrect='off';input.name='username';
-   if(creating)hint(parent,'支持汉字、字母、数字、_ 和 -，英文不区分大小写。');
+   decorate(input,'person');
+   if(creating)hint(parent,'可用汉字、字母、数字、_ 和 -，英文不分大小写。');
    return input;
  }
  function passwordField(parent,title,placeholder,autofill='new-password'){
    const item=node('div',parent,undefined,'password');
    const input=field(item,title,'password',placeholder,0,autofill);
    input.autocorrect='off';input.name=autofill==='off'?'recovery-code':autofill;
-   const toggle=button(item,'显示',()=>{
+   decorate(input,autofill==='off'?'key':'lock');
+   const toggle=button(item,undefined,()=>{
      const hide=input.type==='text';
-     input.type=hide?'password':'text';toggle.textContent=hide?'显示':'隐藏';
-     toggle.setAttribute('aria-label',toggle.textContent+title);
+     input.type=hide?'password':'text';
+     toggle.replaceChildren(glyph(hide?'eye':'hidden'));
+     toggle.setAttribute('aria-label',(hide?'显示':'隐藏')+title);
    },'plain');
+   toggle.append(glyph('eye'));
    toggle.setAttribute('aria-label','显示'+title);
+   toggle.onpointerdown=e=>{if(document.activeElement===input)e.preventDefault()};
    return input;
  }
  function pair(parent,first='新密码'){
    const one=passwordField(parent,first,'10–128 个字符');
    const two=passwordField(parent,'确认密码','再次输入'+first);
-   return {last:two,read(){
+   return {read(){
      const value=one.value,n=[...value].length;
-     ensure(n>=10&&n<=128&&value.trim(),'密码需要 10–128 个字符，不能全为空白。');
-     ensure(value===two.value,'两次输入的密码不一致。');
+     checkField(one,n>=10&&n<=128&&value.trim(),'密码需要 10–128 个字符，不能全为空白。');
+     checkField(two,value===two.value,'两次输入的密码不一致。');
      return value;
    }};
  }
@@ -148,7 +173,7 @@ function accountClient(){
    for(const input of panel?.querySelectorAll('.ts-password input')||[]){
      input.type='password';
      const toggle=input.closest('.ts-password').querySelector('button');
-     toggle.textContent='显示';
+     toggle.replaceChildren(glyph('eye'));
      toggle.setAttribute('aria-label',toggle.getAttribute('aria-label').replace(/^隐藏/,'显示'));
    }
  }
@@ -218,16 +243,17 @@ function accountClient(){
    const main=layout(register?'注册':'登录',false);
    const sheet=main.closest('.ts-sheet');sheet.classList.add('ts-welcome');
    const hero=node('div',main,undefined,'scenery');
-   const image=document.getElementById('program')?.textContent.match(/const pics=\["[^"]+","[^"]+","(data:image\/jpeg;base64,[A-Za-z0-9+/=]+)"/);
-   if(image)hero.style.backgroundImage='linear-gradient(95deg,#062c3dc7,#07283218),url("'+image[1]+'")';
-   node('small',hero,'TRIPBOOK   /   旅行手记');
-   node('h2',hero,register?'一起，去远方':'下一站，去哪里？');
-   hint(hero,pending?'有一份同行邀请，登录后可确认加入。':register?'凭管理员发放的注册邀请码创建账号。':'登录后，行程和账本随时可用。');
+   if(register)sheet.classList.add('ts-register');
+   const brand=node('small',hero,'TripBook');
+   brand.prepend(glyph('waves'));
+   node('h2',hero,'旅行手记');
    const card=node('section',main,undefined,'card');
+   if(pending)hint(card,'有一份同行邀请，登录后可确认加入。').className='ts-info';
    if(window.tripSetupRequested&&!register){
-     hint(card,'请核对新地址 '+location.host+'。已有账号请直接登录，旧地址的本机资料不会自动转入。');
+     const notice=node('div',card,undefined,'info');
+     hint(notice,'请核对新地址 '+location.host+'。已有账号请直接登录，旧地址的本机资料不会自动转入。');
      if(!navigator.standalone&&!matchMedia('(display-mode: standalone)').matches)
-       hint(card,'iPhone 建议先用 Safari 分享到主屏幕，再从新图标登录。请保留旧图标。');
+       hint(notice,'iPhone 建议先用 Safari 分享到主屏幕，再从新图标登录。请保留旧图标。');
    }
    const tabs=node('div',card,undefined,'switch');
    const user=nameField(card,value,register);
@@ -238,38 +264,49 @@ function accountClient(){
    const password=register?null:passwordField(card,'密码','输入密码','current-password');
    const fresh=register?pair(card,'密码'):null;
    const invite=register?field(card,'注册邀请码','text','管理员提供的 20 位注册码',64):null;
-   if(invite){invite.autocorrect='off';invite.name='registration';invite.autocomplete='off'}
-   const details=node('details',card,undefined,'device');
-   const label=node('summary',details,'本机名称 · '+deviceName());
+   if(invite){
+     invite.autocorrect='off';invite.name='registration';
+     decorate(invite,'ticket');
+     hint(card,'管理员码也填在这里，用户名可自选。');
+   }
+   const options=node('div',card,undefined,'options');
+   const details=node('details',options,undefined,'device');
+   const summary=node('summary',details);
+   summary.append(glyph('device'));
+   const label=node('span',summary,'本机名称 · '+deviceName());
    const device=field(details,'本机名称','text','例如 小林的手机',64);
    device.oninput=()=>label.textContent='本机名称 · '+device.value;
    device.value=deviceName();
+   if(!register)button(options,'忘记密码',()=>credentials('reset',null,user.value,next),'plain');
+   card.oninput=()=>{
+     const invalid=card.querySelector('[aria-invalid="true"]');
+     if(invalid){invalid.removeAttribute('aria-invalid');announce('')}
+   };
    const submit=button(card,register?'注册并登录':'登录账号',async()=>{
+     card.querySelector('[aria-invalid="true"]')?.removeAttribute('aria-invalid');
      const username=user.value.trim(),name=device.value.trim();
-     ensure(namePattern.test(username),nameGuide);
+     checkField(user,namePattern.test(username),username?nameGuide:'请输入用户名。');
      const secret=register?fresh.read():password.value;
      const inviteCode=invite?.value.replace(/[\s-]/g,'').toUpperCase();
-     if(register)ensure(/^[A-Z0-9]{20}$/.test(inviteCode),'请输入 20 位注册邀请码。旅行邀请链接用于登录后加入行程。');
-     ensure(secret&&[...secret].length<=128,'请输入密码。');
-     ensure(name&&[...name].length<=64,'请填写设备名称。');
+     if(register)checkField(invite,/^[A-Z0-9]{20}$/.test(inviteCode),'请输入 20 位注册邀请码。旅行邀请链接用于登录后加入行程。');
+     else checkField(password,secret&&[...secret].length<=128,'请输入密码。');
+     checkField(device,name&&[...name].length<=64,'请填写设备名称。');
      ensure(!await localSetting('account'),changedUser);
      announce(register?'正在注册…':'正在登录…');
      const reply=await api(register?'auth/register':'auth/login','',{username,password:secret,device:name,...(register?{inviteCode}:{})});
      if(invite)invite.value='';scrub(card);await signedIn(reply,name,next,register);
    },'primary');
-   enter(password||invite,submit);enter(device,submit);
-   if(!register)button(card,'忘记密码',()=>credentials('reset',null,user.value,next),'plain');
-   else {
-     hint(card,'管理员码也填在注册邀请码栏，用户名可自选。');
+   enter(card,submit);
+   if(register){
      button(card,'检查注册连接',async()=>{
        announce('正在检查注册服务…');
        const result=await api('auth/register','',{probe:'connection'});
        ensure(result?.service==='tripbook'&&result.registration==='invite','未收到预期结果，请切换网络再试。');
        announce('注册服务连接正常。检查未提交表单，也没有使用邀请码。');
      },'plain');
-     hint(card,'只检查网络，不发送账号、密码或邀请码。');
+     hint(card,'只检查网络，不发送账号、密码或邀请码。').className='ts-center';
    }
-   hint(main,'首次登录需联网。登录有效期内，离线也能编辑和记账。');
+   if(!register)hint(main,'首次登录需联网。登录有效期内可离线编辑和记账。');
    if(!navigator.onLine)announce('已离线。请联网后登录。');
  }
  function legacy(user,notice=''){
@@ -328,7 +365,7 @@ function accountClient(){
          else await open();
        });
    },'primary');
-   enter(fresh?.last||current,submit);
+   enter(card,submit);
  }
  function logout(user,local=false,switching=false){
    const back=()=>open(),onlyLocal=local||!navigator.onLine;
@@ -499,9 +536,10 @@ function accountClient(){
    const hero=node('section',main,undefined,'hero');
    node('small',hero,'登录账号');node('h2',hero,user.username);
    hint(hero,'登录有效期至 '+time(user.expires));
-   button(main,'修改密码',()=>credentials('change',user));
-   button(main,'更新恢复码',()=>credentials('recovery',user));
-   button(main,'登录设备',()=>sessions(user));
+   const security=node('div',main,undefined,'menu');
+   menuItem(security,'lock','修改密码',()=>credentials('change',user));
+   menuItem(security,'key','更新恢复码',()=>credentials('recovery',user));
+   menuItem(security,'device','登录设备',()=>sessions(user));
    hint(main,'密码或恢复码更新后，请保留最新的恢复码。');
  }
  function profileEditor(user){
@@ -519,7 +557,7 @@ function accountClient(){
      });
      b.prepend(avatarIcon(id));b.setAttribute('aria-pressed',String(id===selected));
    }
-   button(main,'保存资料',async()=>{
+   const save=button(main,'保存资料',async()=>{
      const name=nickname.value.trim();
      ensure(name&&[...name].length<=24,'昵称需要 1–24 个字符。');
      const data=await request(user,'auth/profile',{nickname:name,avatar:selected});
@@ -530,6 +568,7 @@ function accountClient(){
      window.dispatchEvent(new Event('tripprofile'));
      close();
    },'primary');
+   enter(card,save);
    hint(main,'昵称和头像会在已登录的设备间同步，登录用户名保持不变。');
  }
  async function manageInvites(user,notice=''){
@@ -613,17 +652,19 @@ function accountClient(){
    }
    const back=()=>open(),main=layout('账号与云端',false);
    const hero=node('section',main,undefined,'hero');
-   node('small',hero,'已登录 · '+user.device);
-   node('h2',hero,displayName(user),'identity');
+   const profile=node('div',hero,undefined,'profile');
+   profile.append(avatarIcon(user.avatar));
+   const text=node('div',profile);
+   node('h2',text,displayName(user),'identity');
+   node('small',text,'已登录 · '+user.device);
    const actions=group(hero);
    button(actions,'开启云同步',()=>createOrBackup(user,false,back),'light');
    button(actions,'立即备份',()=>createOrBackup(user,true,back),'ghost');
-   const tools=group(main);
-   const history=button(tools,'云端备份',()=>backups(user));
-   button(tools,'登录设备',()=>sessions(user));
-   const security=group(main);
-   button(security,'修改密码',()=>credentials('change',user));
-   button(security,'更新恢复码',()=>credentials('recovery',user));
+   const tools=node('div',main,undefined,'menu');
+   const history=menuItem(tools,'cloud','云端备份',()=>backups(user));
+   menuItem(tools,'device','登录设备',()=>sessions(user));
+   menuItem(tools,'lock','修改密码',()=>credentials('change',user));
+   menuItem(tools,'key','更新恢复码',()=>credentials('recovery',user));
    const heading=node('div',main,undefined,'strip');
    const title=node('h3',heading,'云端旅行');
    button(heading,'刷新',back,'plain');
