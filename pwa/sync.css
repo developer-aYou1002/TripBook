@@ -60,7 +60,6 @@ html.ts-active,html.ts-active body{overflow:hidden}
 #tb-sync button.ts-primary{background:var(--sea);color:white}
 #tb-sync button.ts-danger{background:#fcece3;color:var(--clay)}
 #tb-sync button.ts-light{background:white;color:#1555c8}
-#tb-sync button.ts-ghost{background:#ffffff1c;color:#fff;border:1px solid #ffffff52}
 #tb-sync button.ts-plain{background:none;width:auto;padding:6px;color:#1555c8}
 #tb-sync[aria-busy=true] button{pointer-events:none}
 #tb-sync[aria-busy=true] button.ts-primary{opacity:.75}
@@ -98,7 +97,47 @@ html.ts-active,html.ts-active body{overflow:hidden}
 /* Account overview, backup history and role controls share the sync sheet. */
 #tb-sync .ts-stack{display:grid;gap:10px;min-width:0;grid-template-columns:minmax(0,1fr)}
 #tb-sync .ts-strip>.ts-tag,#tb-sync .ts-strip>.ts-attention{flex:none}
-#tb-sync .ts-identity{overflow-wrap:anywhere;font-size:18px;letter-spacing:-.02em}
+#tb-sync .ts-heading strong{display:flex;align-items:baseline;min-width:0;gap:9px}
+#tb-sync .ts-identity{
+  font-size:13px;font-weight:450;min-width:0;max-width:clamp(82px,31vw,168px);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+#tb-sync .ts-heading button.ts-plain{flex:none}
+#tb-sync .ts-stack:empty,#tb-sync .ts-menu:empty{display:none}
+#tb-sync .ts-record{
+  display:flex;align-items:center;gap:12px;padding:12px 14px;
+  background:white;border:1px solid #e1e8f0;border-radius:17px;
+}
+#tb-sync .ts-record>:first-child{flex:1;min-width:0}
+#tb-sync .ts-record .ts-buttons{margin:0;gap:4px}
+#tb-sync .ts-record .ts-buttons button.ts-plain{color:var(--clay);min-width:44px}
+#tb-sync .ts-record summary{cursor:pointer;min-height:44px;list-style:none}
+#tb-sync .ts-record summary::-webkit-details-marker{display:none}
+#tb-sync .ts-record summary small:after{
+  content:"";display:inline-block;width:5px;height:5px;border:solid #8fa2ba;
+  border-width:1.5px 1.5px 0 0;transform:rotate(135deg);margin:0 0 3px 7px;
+}
+#tb-sync .ts-record details[open] summary small:after{transform:rotate(-45deg);margin-bottom:0}
+#tb-sync .ts-record small{display:block;margin-top:3px}
+#tb-sync .ts-record button{width:auto;flex:none;font-size:14px;min-height:44px}
+#tb-sync .ts-help{font-size:14px;color:#526b86}
+#tb-sync .ts-help summary{
+  display:flex;align-items:center;gap:8px;list-style:none;cursor:pointer;min-height:44px;font-weight:550;
+}
+#tb-sync .ts-help summary::-webkit-details-marker{display:none}
+#tb-sync .ts-help summary .ts-icon{width:18px;height:18px}
+#tb-sync .ts-help p{padding:0 8px 8px 26px}
+#tb-sync .ts-help summary:after{
+  content:"";width:6px;height:6px;border:solid #8fa2ba;border-width:1.5px 1.5px 0 0;
+  transform:rotate(135deg);margin:0 4px 3px;
+}
+#tb-sync .ts-help[open] summary:after{transform:rotate(-45deg);margin-top:5px}
+#tb-sync .ts-buttons button .ts-icon{width:18px;height:18px;margin-right:7px}
+@media(max-width:360px){
+  #tb-sync .ts-record{gap:8px}
+  #tb-sync .ts-record .ts-buttons button{padding:9px 6px}
+  #tb-sync .ts-buttons button:has(.ts-icon){padding:10px 5px;font-size:14px}
+}
 #tb-sync button:disabled{opacity:.56;cursor:default}
 #tb-sync .ts-card>label select,#tb-sync .ts-sheet,#tb-sync .ts-card{min-width:0;max-width:100%}
 #tb-sync .ts-card>label select{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -119,7 +158,7 @@ html.ts-active,html.ts-active body{overflow:hidden}
   border-radius:20px;background:white;border:1px solid #e1e8f0;padding:0 16px;min-width:0;
 }
 #tb-sync .ts-menu button{
-  justify-content:flex-start;gap:13px;min-height:54px;padding:10px 0;border-radius:0;
+  justify-content:flex-start;gap:13px;min-height:50px;padding:10px 0;border-radius:0;
   width:100%;background:transparent;font-weight:550;color:var(--deep);text-align:left;
 }
 #tb-sync .ts-menu .ts-icon{color:var(--sea)}
@@ -128,11 +167,6 @@ html.ts-active,html.ts-active body{overflow:hidden}
   content:"";display:block;flex:none;width:7px;height:7px;border:solid #8fa2ba;
   margin:0 4px 0 auto;border-width:1.6px 1.6px 0 0;transform:rotate(45deg);
 }
-#tb-sync .ts-menu button>small{margin-left:auto;min-width:0;max-width:55%;font-size:12px;font-weight:450;text-align:right}
-#tb-sync .ts-menu button:has(>small):after{margin-left:0}
-#tb-sync .ts-profile{display:flex;align-items:center;gap:13px}
-#tb-sync .ts-profile>div{min-width:0}
-#tb-sync .ts-profile .ts-avatar{width:48px;height:48px;padding:10px}
 #tb-sync .ts-switch{display:flex;align-items:center;gap:24px;margin-bottom:6px}
 #tb-sync .ts-switch button{
   position:relative;background:transparent;color:#607188;font-size:18px;width:auto;
@@ -185,8 +219,6 @@ html.ts-active,html.ts-active body{overflow:hidden}
   border:none;background:white;border-radius:28px 28px 0 0;
 }
 #tb-sync .ts-welcome label{font-size:14px;gap:8px;color:#273f5c}
-#tb-sync .ts-welcome .ts-card>p:not(.ts-info){margin-top:-10px;font-size:12px}
-#tb-sync .ts-welcome .ts-main>p,#tb-sync .ts-center{text-align:center;font-size:12px;padding:0 20px}
 #tb-sync .ts-welcome .ts-info{background:#e8f1ff;border-radius:15px;padding:12px}
 #tb-sync .ts-options{display:flex;align-items:flex-start;justify-content:space-between;gap:4px;margin:-8px 0}
 #tb-sync .ts-options .ts-plain{min-height:44px;flex:none;padding:0 2px;font-size:14px}
@@ -208,7 +240,6 @@ html.ts-active,html.ts-active body{overflow:hidden}
 #tb-sync .ts-register .ts-scenery h2{font-size:33px}
 #tb-sync .ts-register .ts-card{gap:13px;padding:18px 28px 8px}
 #tb-sync .ts-register .ts-switch{margin-bottom:1px}
-#tb-sync .ts-register .ts-card>button.ts-plain{margin-top:-6px;font-size:14px}
 #tb-sync .ts-register label{gap:6px}
 #tb-sync .ts-avatars{display:grid;grid-template-columns:repeat(3,1fr);gap:9px}
 #tb-sync .ts-avatars button{display:grid;justify-items:center;gap:6px;padding:9px 3px;font-size:13px;background:#f5f7f9;border:2px solid transparent}

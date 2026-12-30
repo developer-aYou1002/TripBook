@@ -2,7 +2,7 @@
 // and the local-only edition never initialize an account or contact an API.
 function accountClient(){
  const changedUser='当前账号已切换，请重新打开账号页面。';
- const privateScope='包含这趟旅行的方案、清单、同行人称呼和账本，也包括带昵称的近期修改和账目回收站。照片、聊天、密钥与设备授权不上传。';
+ const privateScope='含所有方案、清单、同行人称呼、账本、带昵称的近期修改和账目回收站。照片、聊天、密钥与设备授权留在本机。';
  const restored='已另存到本机，原有旅行未改变。';
  const deviceName=()=>/Android/i.test(navigator.userAgent)?'我的安卓手机':/iPad/i.test(navigator.userAgent)?'我的 iPad':'我的 iPhone';
  const channel=typeof BroadcastChannel==='function'?new BroadcastChannel('tripbook-account-v1'):null;
@@ -134,10 +134,10 @@ function accountClient(){
  }
  const codeValid=value=>typeof value==='string'&&/^[A-Z0-9]{4}(?:-[A-Z0-9]{4}){7}$/.test(value);
  function nameField(parent,value,creating){
-   const input=field(parent,'用户名','text',creating?'3–24 位字符':'输入用户名',0,'username');
+   const input=field(parent,'用户名','text',creating?'3–24 个字符':'',0,'username');
    input.value=value;input.autocorrect='off';input.name='username';
    decorate(input,'person');
-   if(creating)hint(parent,'可用汉字、字母、数字、_ 和 -，英文不分大小写。');
+   if(creating)input.title='可用汉字、字母、数字、_ 和 -，英文不分大小写。';
    return input;
  }
  function passwordField(parent,title,placeholder,autofill='new-password'){
@@ -158,7 +158,7 @@ function accountClient(){
  }
  function pair(parent,first='新密码'){
    const one=passwordField(parent,first,'10–128 个字符');
-   const two=passwordField(parent,'确认密码','再次输入'+first);
+   const two=passwordField(parent,'确认密码','');
    return {read(){
      const value=one.value,n=[...value].length;
      checkField(one,n>=10&&n<=128&&value.trim(),'密码需要 10–128 个字符，不能全为空白。');
@@ -215,7 +215,7 @@ function accountClient(){
        announce('已复制，请粘贴到自己的密码管理器。');
      }catch{show(true);announce('浏览器未允许复制。请长按恢复码手动复制。',true)}
    });
-   hint(main,'忘记密码时，需要用户名和恢复码。请将两者一起存到安全的地方，不要发给同行人。');
+   hint(main,'请妥善保存用户名和恢复码，用于找回密码。勿发给他人。');
    button(main,'我已保存，继续',async()=>{
      dispose();
      if(panel)layout('账号与云端',false);
@@ -248,7 +248,7 @@ function accountClient(){
    brand.prepend(glyph('waves'));
    node('h2',hero,'旅行手记');
    const card=node('section',main,undefined,'card');
-   if(pending)hint(card,'有一份同行邀请，登录后可确认加入。').className='ts-info';
+   if(pending)hint(card,'登录后确认同行邀请。').className='ts-info';
    if(window.tripSetupRequested&&!register){
      const notice=node('div',card,undefined,'info');
      hint(notice,'请核对新地址 '+location.host+'。已有账号请直接登录，旧地址的本机资料不会自动转入。');
@@ -261,22 +261,25 @@ function accountClient(){
      const tab=button(tabs,title,()=>{if(mode!==register)login(user.value,next,mode)});
      tab.setAttribute('aria-pressed',String(mode===register));
    }
-   const password=register?null:passwordField(card,'密码','输入密码','current-password');
+   const password=register?null:passwordField(card,'密码','','current-password');
    const fresh=register?pair(card,'密码'):null;
-   const invite=register?field(card,'注册邀请码','text','管理员提供的 20 位注册码',64):null;
+   const invite=register?field(card,'注册邀请码','text','20 位，可用管理员码',64):null;
    if(invite){
      invite.autocorrect='off';invite.name='registration';
      decorate(invite,'ticket');
-     hint(card,'管理员码也填在这里，用户名可自选。');
    }
    const options=node('div',card,undefined,'options');
    const details=node('details',options,undefined,'device');
    const summary=node('summary',details);
    summary.append(glyph('device'));
-   const label=node('span',summary,'本机名称 · '+deviceName());
+   const label=node('span',summary);
    const device=field(details,'本机名称','text','例如 小林的手机',64);
-   device.oninput=()=>label.textContent='本机名称 · '+device.value;
-   device.value=deviceName();
+   const refreshName=()=>{
+     label.textContent=device.value.trim()||'本机名称';
+     summary.setAttribute('aria-label','本机名称 · '+device.value.trim());
+   };
+   device.oninput=refreshName;
+   device.value=deviceName();refreshName();
    if(!register)button(options,'忘记密码',()=>credentials('reset',null,user.value,next),'plain');
    card.oninput=()=>{
      const invalid=card.querySelector('[aria-invalid="true"]');
@@ -298,15 +301,13 @@ function accountClient(){
    },'primary');
    enter(card,submit);
    if(register){
-     button(card,'检查注册连接',async()=>{
-       announce('正在检查注册服务…');
+     button(options,'检查注册连接',async()=>{
+       announce('仅检查网络，不发送账号、密码或邀请码。');
        const result=await api('auth/register','',{probe:'connection'});
        ensure(result?.service==='tripbook'&&result.registration==='invite','未收到预期结果，请切换网络再试。');
-       announce('注册服务连接正常。检查未提交表单，也没有使用邀请码。');
+       announce('注册服务连接正常，未提交账号、密码或邀请码。');
      },'plain');
-     hint(card,'只检查网络，不发送账号、密码或邀请码。').className='ts-center';
    }
-   if(!register)hint(main,'首次登录需联网。登录有效期内可离线编辑和记账。');
    if(!navigator.onLine)announce('已离线。请联网后登录。');
  }
  function legacy(user,notice=''){
@@ -324,15 +325,15 @@ function accountClient(){
    const title=reset?'找回密码':setup?'设置用户名和密码':rotate?'更新恢复码':'修改密码';
    const back=reset?()=>login(value,next):()=>open();
    const main=layout(title,back),card=node('section',main,undefined,'card');
-   if(user)node('h3',card,displayName(user));
-   const notice=reset?'用用户名和恢复码设置新密码。重置后所有设备将退出，旧恢复码失效。':
+   if(user)identify(main,user);
+   const notice=reset?'重置后所有设备将退出，旧恢复码失效。':
      setup?'原账号的旅行和备份都会保留。其他设备需要重新登录。':
-     rotate?'新码生成后旧码立即失效，不影响已登录的设备。':
-       '修改后本机继续登录，其他设备将退出。请保存新的恢复码，旧码将失效。';
+     rotate?'生成新码后旧码立即失效，已登录设备不受影响。':
+       '修改后其他设备将退出。请保存新恢复码，旧码失效。';
    hint(card,notice);
    const name=reset||setup?nameField(card,value,setup):null;
    const current=setup?null:reset?passwordField(card,'恢复码','输入或粘贴恢复码','off'):
-     passwordField(card,'当前密码','输入当前密码','current-password');
+     passwordField(card,'当前密码','','current-password');
    const fresh=rotate?null:pair(card,setup?'密码':'新密码');
    const submit=button(card,reset?'重置密码':setup?'保存并继续':rotate?'生成新恢复码':'确认修改',async()=>{
      const username=name?name.value.trim():user.username;
@@ -388,15 +389,14 @@ function accountClient(){
    announce('正在读取登录设备…');
    const data=await request(user,'auth/me');
    ensure(data?.account===user.account&&Array.isArray(data.sessions));
-   hint(main,'远程退出将停止对方访问你的云端旅行，不能删除已下载的本机资料。');
+   identify(main,user);
    for(const s of data.sessions){
-     const card=node('section',main,undefined,'card');
-     const row=node('div',card,undefined,'strip');
-     node('strong',row,s.device);
-     if(s.current)node('span',row,'本机','tag');
-     hint(card,'登录于 '+time(s.added));
+     const card=node('section',main,undefined,'record');
+     const info=node('div',card);
+     node('strong',info,s.device);
+     node('small',info,(s.current?'本机 · ':'')+time(s.added));
      if(s.current)button(card,'退出登录',()=>logout(user),'plain');
-     else button(card,'远程退出',()=>prompt('远程退出','停止「'+s.device+'」上的登录和该会话的旅行同步。','确认退出',async()=>{
+     else button(card,'远程退出',()=>prompt('远程退出','停止「'+s.device+'」上的登录和旅行同步。已下载的本机资料仍会保留。','确认退出',async()=>{
        ensure((await request(user,'auth/revoke',{id:s.id}))?.ok);
        await sessions(user,'该设备已退出。');
      },()=>sessions(user),true),'danger');
@@ -453,14 +453,14 @@ function accountClient(){
  function createOrBackup(user,backup,back){
    const main=layout(backup?'备份旅行':'开启云同步',back);
    const card=node('section',main,undefined,'card');
-   node('small',card,displayName(user));
+   identify(main,user);
    const items=backup?books():available();
    if(!items.length){
-     hint(card,backup?'旅行库还是空的。':'本机旅行均已关联，可在账号页查看和绑定已有共享。');
+     hint(card,backup?'暂无旅行。':'暂无可开启的旅行。已有共享可在账号页绑定。');
      button(card,'返回',back);return;
    }
    const select=choose(card,items);
-   hint(card,backup?'保存当前版本，之后的修改不会自动写入这份备份。':'开启后，这趟旅行会持续同步，可在另一台设备登录后恢复。');
+   hint(card,backup?'只备份当前版本，之后的修改不会写入。':'开启后持续同步，其他设备可登录恢复。');
    hint(card,privateScope);
    button(card,backup?'确认备份':'确认开启',async()=>{
      const id=select.value;await flush();
@@ -510,20 +510,22 @@ function accountClient(){
    announce('正在读取备份…');
    const data=await request(user,'cloud/list');
    ensure(Array.isArray(data?.backups));
-   hint(main,'账号保留最近 30 份自动与手动备份。恢复会新增独立的本机副本，不会覆盖已有旅行或改变云端版本。');
+   hint(main,'保留最近 30 份。恢复为副本，不覆盖已有旅行。');
    button(main,'备份本机旅行',()=>createOrBackup(user,true,()=>backups(user)),'primary');
-   if(!data.backups.length)hint(main,'还没有备份。开启云同步后，你管理的旅行更新时会自动保存历史版本。');
+   if(!data.backups.length)hint(main,'暂无备份。云同步会自动备份你管理的旅行。');
    for(const b of data.backups){
-     const card=node('section',main,undefined,'card');
-     node('small',card,(b.revision?'自动 · 版本 '+b.revision:'手动')+' · '+time(b.created));
-     node('h3',card,b.title);
+     const card=node('section',main,undefined,'record');
+     const info=node('div',card);
+     node('strong',info,b.title);
+     node('small',info,(b.revision?'自动 · 版本 '+b.revision:'手动'));
+     node('small',info,time(b.created));
      const row=group(card);
      button(row,'恢复副本',()=>prompt('恢复备份','将「'+b.title+'」在 '+time(b.created)+' 的备份另存为本机旅行，不自动关联共享。','确认恢复',async()=>{
        announce('正在恢复备份…');
        const result=await request(user,'cloud/read',{id:b.id});
        engine.apply('','',size(json(result.trip)),false);
        await flush();await open(restored);
-     },()=>backups(user)),'primary');
+     },()=>backups(user)));
      button(row,'删除',()=>prompt('删除备份','永久删除「'+b.title+'」在 '+time(b.created)+' 的这一份备份，不影响本机与其他版本。','确认删除',async()=>{
        ensure((await request(user,'cloud/delete',{id:b.id}))?.ok);
        await backups(user,'已删除这一份备份。');
@@ -533,14 +535,12 @@ function accountClient(){
  }
  function securityPanel(user){
    const main=layout('账号与安全',()=>open());
-   const hero=node('section',main,undefined,'hero');
-   node('small',hero,'登录账号');node('h2',hero,user.username);
-   hint(hero,'登录有效期至 '+time(user.expires));
+   identify(main,user);
+   hint(main,'登录有效期至 '+time(user.expires));
    const security=node('div',main,undefined,'menu');
    menuItem(security,'lock','修改密码',()=>credentials('change',user));
    menuItem(security,'key','更新恢复码',()=>credentials('recovery',user));
    menuItem(security,'device','登录设备',()=>sessions(user));
-   hint(main,'密码或恢复码更新后，请保留最新的恢复码。');
  }
  function profileEditor(user){
    const main=layout('个人资料',()=>open());
@@ -569,13 +569,12 @@ function accountClient(){
      close();
    },'primary');
    enter(card,save);
-   hint(main,'昵称和头像会在已登录的设备间同步，登录用户名保持不变。');
+   hint(main,'昵称与头像会同步，登录用户名不变。');
  }
  async function manageInvites(user,notice=''){
    const main=layout('注册邀请码',()=>open());
    const intro=node('section',main,undefined,'card');
-   node('h3',intro,'邀请新用户');
-   hint(intro,'此码仅用于注册账号。共享某趟旅行时，请另发同行邀请。');
+   hint(intro,'仅用于注册。共享旅行请发同行邀请。');
    const row=group(intro);
    const number=(title,maximum,value)=>{
      const el=field(row,title,'number','');
@@ -612,6 +611,10 @@ function accountClient(){
    announce(notice);
  }
 
+ function identify(main,user){
+   const heading=main.parentNode.querySelector('.ts-heading strong');
+   node('small',heading,displayName(user),'identity');
+ }
  async function open(notice='',action=''){
    let user;
    try{user=await identity()}
@@ -651,15 +654,10 @@ function accountClient(){
      if(!user.username)return legacy(user);
    }
    const back=()=>open(),main=layout('账号与云端',false);
-   const hero=node('section',main,undefined,'hero');
-   const profile=node('div',hero,undefined,'profile');
-   profile.append(avatarIcon(user.avatar));
-   const text=node('div',profile);
-   node('h2',text,displayName(user),'identity');
-   node('small',text,'已登录 · '+user.device);
-   const actions=group(hero);
-   button(actions,'开启云同步',()=>createOrBackup(user,false,back),'light');
-   button(actions,'立即备份',()=>createOrBackup(user,true,back),'ghost');
+   identify(main,user);
+   const actions=group(main);
+   button(actions,'开启云同步',()=>createOrBackup(user,false,back),'primary').prepend(glyph('sync'));
+   button(actions,'立即备份',()=>createOrBackup(user,true,back)).prepend(glyph('cloud'));
    const tools=node('div',main,undefined,'menu');
    const history=menuItem(tools,'cloud','云端备份',()=>backups(user));
    menuItem(tools,'device','登录设备',()=>sessions(user));
@@ -671,15 +669,16 @@ function accountClient(){
    const trips=node('div',main,undefined,'stack');
    const old=[...links.values()].filter(m=>!m.accountTag&&!m.revoked);
    if(old.length){
-     node('h3',main,'已有共享');
-     hint(main,'单独绑定你想在其他设备上恢复的旅行。没有绑定的旅行仍按原方式同步。');
+     node('h3',main,'待绑定的共享旅行');
      for(const m of old){
        const row=node('div',main,undefined,'strip');
        node('strong',row,m.title);
        button(row,'绑定到账号',()=>bind(m));
      }
    }
-   hint(main,'同步与云端备份不含照片、聊天和密钥。请另外导出本机旅行库。');
+   explain(main,'同步与备份说明',
+     '云端旅行可在其他设备登录后恢复。已有共享可单独绑定，未绑定的旅行仍按原方式同步。',
+     '同步与云端备份不含照片、聊天和密钥。请另外导出本机旅行库。');
    const signout=group(main);
    button(signout,'切换账号',()=>logout(user,false,true),'plain');
    button(signout,'退出登录',()=>logout(user),'plain');
@@ -687,16 +686,16 @@ function accountClient(){
    announce('正在读取云端旅行…');
    const data=await request(user,'cloud/list');
    ensure(Array.isArray(data.rooms)&&Array.isArray(data.backups));
-   title.textContent='云端旅行 · '+data.rooms.length;
+   title.textContent=data.rooms.length?'云端旅行 · '+data.rooms.length:'暂无云端旅行';
    history.textContent='云端备份 · '+data.backups.length;
-   if(!data.rooms.length)hint(trips,'这里会显示你选择同步或已绑定的旅行。新设备登录后，可逐趟恢复到本机。');
    for(const r of data.rooms){
      const m=localTrip(r.room);
-     const card=node('section',trips,undefined,'card');
-     const top=node('div',card,undefined,'strip');
-     node('small',top,roleName(r)+' · 版本 '+r.revision);
-     node('span',top,m?'本机已关联':'可恢复',m?'tag':'attention');
-     node('h3',card,r.title);
+     const card=node('section',trips,undefined,'record');
+     const info=node('details',card);
+     const summary=node('summary',info);
+     node('strong',summary,r.title);
+     node('small',summary,roleName(r)+(m?' · 已关联':' · 可恢复'));
+     node('small',info,'云端版本 '+r.revision);
      if(!m)button(card,'恢复到本机',()=>restore(user,r),'primary');
      else button(card,'管理共享',()=>settings(m,'',back));
    }

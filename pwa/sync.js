@@ -432,6 +432,9 @@
  // Presentation-only line icons, with the action text as the accessible name.
  function glyph(name){
    const d={
+     sync:'M3 10a9 9 0 0 1 15-4l2 2M20 3v5h-5M21 14a9 9 0 0 1-15 4l-2-2M4 21v-5h5',
+     share:'M16 6a3 3 0 1 0 6 0 3 3 0 1 0-6 0M16 18a3 3 0 1 0 6 0 3 3 0 1 0-6 0M2 12a3 3 0 1 0 6 0 3 3 0 1 0-6 0M8 11l8-4M8 13l8 4',
+     info:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM12 11v5M12 7.5v.25',
      waves:'M3 13q2.2-2.4 4.5 0t4.5 0 4.5 0 4.5 0M3 18q2.2-2.4 4.5 0t4.5 0 4.5 0 4.5 0M7 8a5 5 0 0 1 10 0',
      person:'M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM4 20a8 6 0 0 1 16 0',
      lock:'M7 10V8a5 5 0 0 1 10 0v2M6 10h12q2 0 2 2v7q0 2-2 2H6q-2 0-2-2v-7q0-2 2-2ZM12 14v3',
@@ -452,6 +455,12 @@
    const item=button(parent,undefined,fn);
    item.append(glyph(icon));
    return node('span',item,title);
+ }
+ function explain(parent,title,...lines){
+   const details=node('details',parent,undefined,'help');
+   node('summary',details,title).prepend(glyph('info'));
+   for(const line of lines)hint(details,line);
+   details.ontoggle=()=>{if(details.open)details.scrollIntoView({block:'nearest'})};
  }
  function announce(value,bad=false){
    if(!panel)return;
@@ -544,14 +553,11 @@
  async function home(notice=''){
    const empty=visible().length===0;
    const main=layout('同行同步',false);
-   const banner=node('div',main,undefined,'hero');
-   if(!navigator.onLine)node('small',banner,'已离线 · 本机仍可编辑');
-   node('h2',banner,empty?'和旅伴一起出发':'共享中的旅行 · '+visible().length);
-   hint(banner,empty?'行程、清单、账本、修改历史和回收站会共享。照片、私聊和密钥留在本机。':'关闭此面板后，前台约每 10 秒同步一次。离线编辑会在联网后重试。');
-   const row=group(banner);
-   if(!sea)button(row,'凭码加入',()=>form(false),'light');
-   if(books().some(t=>!links.has(t.id)))button(row,'发起共享',()=>form(true),'ghost');
-   else if(sea)button(row,'返回旅行库',()=>IslandHost.exit(),'ghost');
+   if(!navigator.onLine)node('small',main,'已离线 · 本机仍可编辑');
+   const actions=group(main);
+   if(!sea)button(actions,'凭码加入',()=>form(false),'primary').prepend(glyph('ticket'));
+   if(books().some(t=>!links.has(t.id)))button(actions,'发起共享',()=>form(true),sea?'primary':'').prepend(glyph('share'));
+   else if(sea)button(actions,'返回旅行库',()=>IslandHost.exit(),'primary');
    for(const m of visible()){
      const card=node('section',main,undefined,'card');
      const hold=m.revoked?'授权失效':m.conflict?'待处理冲突':!m.auto?'已暂停':readOnly(m)?'只读':unsent(m)?'待上传':'自动同步';
@@ -601,15 +607,18 @@
    if(sea&&empty)hint(main,'需要加入其他旅行？请返回旅行库，选择「同行同步」。');
    const tools=node('div',main,undefined,'menu');
    if(!sea&&cloud)menuItem(tools,'person','账号与云端',()=>cloud.open());
-   const test=menuItem(tools,'network','测试连接',async()=>{announce('正在连接…');await health();announce('已连接 TripBook 服务 · 协议 1')});
-   node('small',test.parentNode,location.host).setAttribute('aria-hidden','true');
+   menuItem(tools,'network','测试连接',async()=>{announce('正在连接…');await health();announce('已连接 TripBook 服务 · 协议 1')});
    if(!launch&&await localSetting('creator').catch(()=>null)){
      button(tools,'忘记创建密钥',()=>confirm('忘记创建密钥',
        '仅删除这个浏览器或主屏幕应用里保存的创建密钥。现有共享和设备权限保持不变。',async()=>{
          await vault('readwrite',s=>s.delete('creator'));await home('已从本机移除创建密钥。');
        },'确认忘记'),'plain');
    }
-   hint(main,'清除网站数据会移除本机资料。换机前请先绑定需要恢复的旅行并导出备份。');
+   explain(main,'同步说明',
+     '共享行程、清单、账本、修改历史和回收站。照片、私聊和密钥留在本机。',
+     '关闭此面板后，前台约每 10 秒同步一次。离线编辑会在联网后重试。',
+     '服务地址 · '+location.host);
+   hint(main,'清除网站数据会删除本机资料。换机前请绑定旅行并备份。');
    announce(notice);
  }
  async function copy(value,notice='已复制，请私下发给旅伴。'){
@@ -655,7 +664,7 @@
    let secret;
    if(account){
      node('small',card,'同步到 '+account.username);
-     hint(card,'会同步所有方案、清单、同行人称呼和账本，包括带昵称的近期修改与账目回收站。只有受邀者可加入。');
+     hint(card,'仅受邀者可加入。共享所有方案、清单、称呼、账本、带昵称的近期修改及账目回收站。');
      if(!launch)button(card,'改用创建密钥',()=>form(true,'',target,true),'plain');
    }else if(owner){
      const prompt=()=>{
@@ -673,7 +682,7 @@
      const source=node('details',card,undefined,'source');
      node('summary',source,'已识别一次性邀请 · 查看来源');
      node('small',source,location.origin);
-     hint(card,'请确认邀请来自你的旅伴。可用权限由发起人设置，已有旅行会保留。');
+     hint(card,'请核对邀请来源。权限由发起人设置，本机旅行保留。');
    }else{
      node('small',card,'将加入 '+location.host+' 的共享旅行');
      secret=input('邀请链接或一次性邀请码','粘贴本站链接或 22 位邀请码','text',512);
@@ -689,7 +698,7 @@
        secret.value=parseInvite(value);
        announce('已填入邀请，请确认是否加入。');
      });
-     hint(card,'仅接受可信旅伴的邀请。可用权限由发起人设置，本机原有旅行不变。');
+     hint(card,'仅接受可信邀请。权限由发起人设置，本机旅行保留。');
 
    }
    button(main,owner?'确认并共享':'加入旅行',async()=>{
@@ -730,15 +739,16 @@
    const main=layout('管理共享',back);
    node('h2',main,m.title);
    hint(main,m.device+' · '+roleName(m)+(m.accountTag?' · 已绑定账号':''));
-   if(readOnly(m))hint(main,'只读旅行可保留本机修改，但不会上传。需要一起编辑时，请联系管理员。');
+   if(readOnly(m))hint(main,'只读修改仅存本机。需共同编辑时请联系管理员。');
+   const tasks=node('div',main,undefined,'menu');
    if(m.owner&&!m.revoked&&(!launch||m.accountTag)){
-     button(main,'邀请同行人',()=>invite(m),'primary');
-     if(!legacyServer)button(main,'邀请只读同行人',()=>invite(m,true));
-     button(main,'管理设备',()=>devices(m));
+     menuItem(tasks,'share','邀请同行人',()=>invite(m));
+     if(!legacyServer)menuItem(tasks,'eye','邀请只读同行人',()=>invite(m,true));
+     menuItem(tasks,'device','管理设备',()=>devices(m));
    }
-   if(launch&&!m.accountTag&&!sea)button(main,'绑定到账号',()=>cloud.bind(m));
+   if(launch&&!m.accountTag&&!sea)menuItem(tasks,'person','绑定到账号',()=>cloud.bind(m));
    if(!m.revoked&&(!launch||m.accountTag)){
-     button(main,m.auto?'暂停自动同步':'恢复自动同步',async()=>{
+     menuItem(tasks,'sync',m.auto?'暂停自动同步':'恢复自动同步',async()=>{
        await writeState({...m,auto:!m.auto},generation);await home();
      });
      const action=m.owner?'结束共享':'退出共享';
