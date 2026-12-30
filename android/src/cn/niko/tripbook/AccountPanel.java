@@ -130,24 +130,40 @@ final class AccountPanel {
             k.add(c,p.button("换个账号登录",false,()->leave(true)),12);
         }
     }
-    private void hero(){
+    private FrameLayout settings(boolean onPhoto){
+        FrameLayout button=new FrameLayout(ctx);
+        button.setContentDescription("账号服务器");
+        button.setTooltipText("账号服务器");
+        button.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
+        ImageView icon=k.icon("gear",23,onPhoto?WHITE:INK);
+        k.bg(button,onPhoto?0x88051f45:SKY,24);
+        button.addView(icon,new FrameLayout.LayoutParams(k.dp(23),k.dp(23),Gravity.CENTER));
+        return button;
+    }
+    private FrameLayout hero(){
         FrameLayout banner=new FrameLayout(ctx);
         k.bg(banner,INK,22);banner.setClipToOutline(true);
-        ImageView photo=k.photoFrame(149);
+        ImageView photo=k.photoFrame(155);
         photo.setImageResource(R.drawable.welcome_bay);banner.addView(photo,MATCH,MATCH);
         LinearLayout overlay=k.col();
         overlay.setBackground(new GradientDrawable(GradientDrawable.Orientation.BL_TR,
-                new int[]{0xed081e42,0x9c0c376c,0x190c4687}));
-        overlay.setMinimumHeight(k.dp(149));k.pad(overlay,20,18);
+                new int[]{0xe7081e42,0x780c376c,0x140c4687}));
+        overlay.setMinimumHeight(k.dp(155));overlay.setGravity(Gravity.BOTTOM);
+        overlay.setPadding(k.dp(20),k.dp(64),k.dp(16),k.dp(21));
         LinearLayout brand=k.row();
-        brand.addView(k.icon("book",20,WHITE),k.dp(20),k.dp(20));k.gap(brand,7);
-        k.add(brand,k.text("TripBook",17,WHITE,true));
-        k.add(overlay,brand);
-        k.gap(overlay,22);
-        k.add(overlay,k.text("欢迎回来",27,WHITE,true));
-        k.add(overlay,k.text(ctx.invited()?"先登录，再确认这份旅行邀请":"登录旅行手记，继续规划下一程",14,WHITE,false),5);
+        brand.addView(k.icon("book",29,WHITE),k.dp(29),k.dp(29));k.gap(brand,10);
+        k.flex(brand,k.text("TripBook",29,WHITE,true));k.add(overlay,brand);
+        if(ctx.invited())k.add(overlay,k.text("登录后确认旅行邀请",14,WHITE,false),6);
         banner.addView(overlay,MATCH,WRAP);
-        k.add(body,banner);
+        FrameLayout button=settings(true);
+        FrameLayout.LayoutParams corner=new FrameLayout.LayoutParams(k.dp(48),k.dp(48),Gravity.TOP|Gravity.END);
+        corner.topMargin=k.dp(10);corner.setMarginEnd(k.dp(10));banner.addView(button,corner);
+        k.add(body,banner);return button;
+    }
+    private void privateAddress(LinearLayout form){
+        if(account.builtIn())return;
+        LinearLayout row=k.row();k.add(row,k.icon("server",17,LINK));k.gap(row,8);
+        k.flex(row,k.text(account.origin,13,LINK,true));k.add(form,row,9);
     }
     private void connectionCheck(LinearLayout card){
         k.add(card,p.button("检查注册连接",false,()->p.task("正在检查注册服务…",()->{
@@ -165,7 +181,7 @@ final class AccountPanel {
         p.note(card,"只检查网络，不发送账号、密码或邀请码。");
     }
     private String serverName(){
-        return account.builtIn()?"默认服务 · 可扫码切换":"私人服务 · "+account.origin;
+        return account.builtIn()?"默认":"私人";
     }
     private void serverEntry(LinearLayout c,Runnable back){
         p.option(c,"server","账号服务器",serverName(),()->server(back));
@@ -173,10 +189,9 @@ final class AccountPanel {
     private void server(Runnable back){
         p.section("账号服务器",false);
         p.back=back;
-        LinearLayout c=card(account.builtIn()?"当前使用默认服务":"当前使用私人服务");
+        LinearLayout c=card(account.builtIn()?"默认服务":"私人服务");
         k.add(c,k.text(account.origin,14,BLUE,true),7);
-        LinearLayout form=card("连接私人服务");
-        p.note(form,"扫描管理员的配置二维码，或粘贴 HTTPS 地址。请勿输入密码、连接串或邀请码。");
+        LinearLayout form=group();k.pad(form,15,11);
         EditText field=p.field(form,"服务地址或配置链接","","https://域名:端口",0,false);
         Runnable test=()->checkService(field.getText().toString());
         AccountFields.actions(test,field);
@@ -185,11 +200,10 @@ final class AccountPanel {
             field.setText(value);
             p.message("已填入地址，请核对域名和端口，再点「检测连接」。",false);
         })),p.button("检测连接",true,test));
-        p.note(form,"仅检测服务和注册接口，不发送登录凭据。切换前会再次确认。");
+        p.note(form,"只填可信地址，勿填密码或邀请码。检测不发送登录凭据，切换前会再次确认。");
         String previous=account.previous();
         if(!previous.isEmpty()&&!previous.equals(account.origin)&&!previous.equals(TripInvite.ORIGIN)){
-            p.note(c,"上次使用  "+previous);
-            k.add(c,p.button("检测上次使用的服务",false,()->checkService(previous)),9);
+            p.option(c,"clock","检测上次使用的服务",previous,()->checkService(previous));
         }
         if(!account.builtIn())k.add(c,p.button("恢复默认服务",false,()->confirmService(TripInvite.ORIGIN,false)),9);
     }
@@ -220,10 +234,15 @@ final class AccountPanel {
         if(!ctx.locked()){ctx.relock("");return;}
         p.section("旅行手记",true);
         p.landing();
-        hero();
-        LinearLayout c=group();
-        EditText name=username(c,user);
-        EditText pass=password(c,"密码","输入密码");
+        FrameLayout settings=hero();
+        LinearLayout c=group();k.pad(c,16,8);
+        privateAddress(c);
+        EditText name=p.field(c,"用户名",user,"用户名",0,false);
+        EditText pass=password(c,"密码","密码");
+        p.hit(settings,()->{
+            String draft=name.getText().toString();
+            server(()->login(draft));
+        });
         Runnable submit=()->{
             String username=AccountInput.trim(name.getText().toString());
             String password=pass.getText().toString();
@@ -238,28 +257,21 @@ final class AccountPanel {
         View rule=new View(ctx);rule.setBackgroundColor(LINE);links.addView(rule,k.dp(1),k.dp(15));
         k.flex(links,link("忘记密码",()->reset(name.getText().toString())));
         k.add(c,links,2);
-        LinearLayout service=group();k.pad(service,15,1);
-        p.option(service,"server","账号服务器",serverName(),()->{
-            String draft=name.getText().toString();
-            server(()->login(draft));
-        });
-        TextView offline=k.text("首次登录需联网，有效期内可离线编辑旅行。",12,MUTED,false);
-        offline.setGravity(Gravity.CENTER);k.add(body,offline,8);
     }
     private void register(boolean setup,String initial){register(setup,initial,account.device());}
     private void register(boolean setup,String initial,String deviceName){
         p.section(setup?"设置登录信息":"注册账号",false);
-        LinearLayout service=group();
+        FrameLayout settings=settings(false);p.topAction(settings);
         LinearLayout c=group();k.pad(c,15,9);
+        privateAddress(c);
         if(setup)p.note(c,"保留原账号的旅行、权限和本次登录，其他设备需重新登录。");
         EditText name=p.field(c,"用户名",initial,"3–24 个字，支持中文",0,false);
         p.back=()->{if(setup&&ctx.locked())ctx.finish();else if(setup)open("");else login(name.getText().toString());};
         EditText pass=password(c,"密码","10–128 个字符");
         EditText repeat=password(c,"确认密码","再次输入密码");
         EditText invitation=setup?null:p.field(c,"注册邀请码","","20 位邀请码或管理员码",0,false);
-        if(!setup)p.note(c,"管理员码也填在这里。旅行邀请不能用于注册。");
         EditText phone=setup?null:p.field(c,"设备名称",deviceName,"例如 我的手机",64,false);
-        p.option(service,"server","账号服务器",serverName(),()->{
+        p.hit(settings,()->{
             String draft=name.getText().toString();
             String device=setup?deviceName:phone.getText().toString();
             server(()->register(setup,draft,device));
@@ -283,15 +295,24 @@ final class AccountPanel {
             TextView action=p.button("注册并登录",true,submit);
             action.setMinHeight(k.dp(48));action.setTextSize(16);p.pinAction(c,action);
         }
-        p.note(c,"请记住用户名，并在下一步保存一次性恢复码。");
-        if(!setup)connectionCheck(c);
+        if(!setup){
+            LinearLayout help=p.details(c,"info","注册帮助");
+            p.note(help,"向管理员索取注册码。管理员码也填在「注册邀请码」，旅行邀请不能用于注册。");
+            p.note(help,"请记住用户名，并在注册后保存一次性恢复码。");
+            connectionCheck(help);
+        }
     }
     private void reset(String initial){
         p.section("找回密码",false);
-        LinearLayout c=card("使用恢复码重置密码");
-        if(!account.builtIn())p.note(c,"当前账号服务器  "+account.origin);
-        p.note(c,(account.builtIn()?"当前使用默认服务。":"")+"请输入最新恢复码。重置后所有设备退出登录，旧恢复码失效。");
+        LinearLayout c=group();k.pad(c,15,9);
+        privateAddress(c);
+        p.note(c,"重置后所有设备退出登录，旧恢复码失效。");
         EditText name=username(c,initial);
+        FrameLayout settings=settings(false);p.topAction(settings);
+        p.hit(settings,()->{
+            String draft=name.getText().toString();
+            server(()->reset(draft));
+        });
         p.back=()->login(name.getText().toString());
         EditText code=p.field(c,"恢复码","","粘贴 32 位恢复码",0,true);
         EditText next=password(c,"新密码","10–128 个字符");
@@ -308,20 +329,19 @@ final class AccountPanel {
             });
         };
         primary(c,"重置密码",submit,name,code,next,repeat);
-        p.note(c,"如果仍记得密码，可先登录，在「账号安全」里重新生成恢复码。密码和恢复码都遗失时，无法自助恢复。");
+        p.note(p.details(c,"info","找不到恢复码？"),"记得密码可登录后在「账号安全」生成新码。密码和恢复码都遗失时，无法自助恢复。");
     }
     private void security(){
         nested("账号安全");
         LinearLayout c=group();
-        p.option(c,"lock","修改密码","本机保持登录，其他设备退出",()->passwordAction(false));
-        p.option(c,"ticket","重新生成恢复码","需验证当前密码，旧恢复码立即失效",()->passwordAction(true));
-        p.note(body,"恢复码只显示一次。忘记密码时，可用用户名和最近一次保存的恢复码重置密码。");
+        p.option(c,"lock","修改密码","",()->passwordAction(false));
+        p.option(c,"ticket","重新生成恢复码","",()->passwordAction(true));
     }
     private void passwordAction(boolean rotate){
         String title=rotate?"重新生成恢复码":"修改密码";
         p.section(title,false);p.back=this::security;
         LinearLayout c=card(account.name());
-        p.note(c,rotate?"生成后旧恢复码立即失效，设备登录不变。":"确认后其他设备退出登录，旧恢复码失效。当前设备保持登录。");
+        p.note(c,rotate?"新码仅显示一次，旧码立即失效。设备登录不变。":"修改后其他设备退出登录，旧恢复码失效。本机保持登录。");
         EditText current=password(c,"当前密码","输入当前密码");
         EditText next=rotate?null:password(c,"新密码","10–128 个字符");
         EditText repeat=rotate?null:password(c,"确认新密码","再次输入新密码");

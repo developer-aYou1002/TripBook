@@ -24,7 +24,7 @@ final class SyncPanel {
     final Kit k;
     private Dialog dialog;
     private LinearLayout body,bar,footer;
-    private FrameLayout up;
+    private FrameLayout up,endTool;
     private ProgressBar progress;
     private TextView status,title,close;
     private ScrollView scroll;
@@ -46,6 +46,7 @@ final class SyncPanel {
         bar=k.row();k.pad(bar,12,4);
         up=k.tool("back","返回",null);hit(up,this::nav);k.add(bar,up);
         title=k.text("",19,INK,true);k.flex(bar,title);
+        endTool=new FrameLayout(ctx);k.add(bar,endTool);
         close=k.text("完成",15,BLUE,true);k.pad(close,12,12);close.setMinHeight(k.dp(48));
         close.setGravity(Gravity.CENTER);hit(close,this::nav);k.add(bar,close);k.add(frame,bar);
         progress=new ProgressBar(ctx,null,android.R.attr.progressBarStyleHorizontal);
@@ -69,6 +70,7 @@ final class SyncPanel {
         new AccountPanel(this,sync,body,ctx).welcome();
     }
     void landing(){if(embedded)bar.setVisibility(View.GONE);}
+    void topAction(View action){endTool.addView(action,k.dp(48),k.dp(48));}
     void pinAction(LinearLayout fallback,TextView action){
         // Long sign-up forms should still offer a reachable action above the keyboard.
         if(ctx.getResources().getConfiguration().screenHeightDp<500){
@@ -182,6 +184,29 @@ final class SyncPanel {
         row.addView(k.icon("next",17,MUTED),k.dp(17),k.dp(17));
         hit(row,action);k.add(parent,row);
     }
+    LinearLayout details(LinearLayout parent,String icon,String title){
+        if(parent.getChildCount()>0)k.add(parent,k.divider(),8);
+        LinearLayout toggle=k.row();
+        toggle.setMinimumHeight(k.dp(50));k.pad(toggle,0,7);
+        k.add(toggle,k.tintIcon(icon,LINK,SKY));k.gap(toggle,12);
+        k.flex(toggle,k.text(title,15,INK,true));k.gap(toggle,5);
+        ImageView arrow=k.icon("chevrondown",18,MUTED);
+        toggle.addView(arrow,k.dp(18),k.dp(18));k.add(parent,toggle);
+        LinearLayout more=k.col();more.setVisibility(View.GONE);k.add(parent,more);
+        toggle.setContentDescription("展开"+title);
+        hit(toggle,()->{
+            boolean expand=more.getVisibility()!=View.VISIBLE;
+            more.setVisibility(expand?View.VISIBLE:View.GONE);
+            arrow.setRotation(expand?180:0);
+            toggle.setContentDescription((expand?"收起":"展开")+title);
+            if(expand)more.post(()->{
+                if(!more.isShown())return;
+                int height=Math.max(0,scroll.getHeight()-toggle.getHeight());
+                more.requestRectangleOnScreen(new android.graphics.Rect(0,0,more.getWidth(),Math.min(height,more.getHeight())),false);
+            });
+        });
+        return more;
+    }
     void note(LinearLayout group,String text){k.add(group,k.text(text,13,MUTED,false),7);}
     void message(String text,boolean error){
         status.setVisibility(text.isEmpty()?View.GONE:View.VISIBLE);status.setText(text);
@@ -198,6 +223,7 @@ final class SyncPanel {
             ctx.getSystemService(InputMethodManager.class).hideSoftInputFromWindow(focus.getWindowToken(),0);
             focus.clearFocus();
         }
+        endTool.removeAllViews();
         footer.removeAllViews();footer.setVisibility(View.GONE);
         body.removeAllViews();scroll.scrollTo(0,0);
         bar.setVisibility(View.VISIBLE);

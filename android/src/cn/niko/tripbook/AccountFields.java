@@ -41,10 +41,11 @@ final class AccountFields {
 
     static EditText add(SyncPanel panel,LinearLayout group,String name,String value,String hint,int length,boolean secret){
         Kit k=panel.k;
-        TextView label=k.text(name,13,INK,true);
-        k.add(group,label,12);
+        boolean compact=name.equals(hint);
+        TextView label=compact?null:k.text(name,13,INK,true);
+        if(label!=null)k.add(group,label,12);
         LinearLayout box=k.row();
-        box.setMinimumHeight(k.dp(48));
+        box.setMinimumHeight(k.dp(compact?54:48));
         box.setPadding(k.dp(14),0,k.dp(4),0);
         ImageView mark=k.icon(icon(name),19,MUTED);
         box.addView(mark,k.dp(19),k.dp(19));
@@ -53,7 +54,7 @@ final class AccountFields {
         error.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         EditText field=new EditText(k.ctx);
         field.setId(View.generateViewId());
-        label.setLabelFor(field.getId());
+        if(label!=null)label.setLabelFor(field.getId());
         field.setTextColor(INK);field.setTextSize(16);field.setHintTextColor(MUTED);
         field.setSingleLine();field.setSaveEnabled(false);
         field.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
@@ -73,7 +74,7 @@ final class AccountFields {
             GradientDrawable outline=k.shape(invalid?0xfffff6f2:focus?WHITE:BG,13);
             outline.setStroke(k.dp(1),invalid||focus?color:LINE);
             box.setBackground(outline);mark.setColorFilter(color);
-            label.setTextColor(invalid||focus?color:INK);
+            if(label!=null)label.setTextColor(invalid||focus?color:INK);
         };
         field.setTag(new Validation(error,paint));
         field.setOnFocusChangeListener((v,on)->paint.run());
@@ -106,7 +107,7 @@ final class AccountFields {
             });
             box.addView(eye,k.dp(48),k.dp(48));
         }
-        k.add(group,box,5);k.add(group,error,4);
+        k.add(group,box,compact?12:5);k.add(group,error,4);
         paint.run();
         return field;
     }
