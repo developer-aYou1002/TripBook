@@ -24,7 +24,8 @@ final class SyncPanel {
     final Kit k;
     private Dialog dialog;
     private LinearLayout body,bar,footer;
-    private FrameLayout up,endTool;
+    private FrameLayout up;
+    private LinearLayout endTool;
     private ProgressBar progress;
     private TextView status,title,close;
     private ScrollView scroll;
@@ -46,7 +47,7 @@ final class SyncPanel {
         bar=k.row();k.pad(bar,12,4);
         up=k.tool("back","返回",null);hit(up,this::nav);k.add(bar,up);
         title=k.text("",19,INK,true);k.flex(bar,title);
-        endTool=new FrameLayout(ctx);k.add(bar,endTool);
+        endTool=k.row();k.add(bar,endTool);
         close=k.text("完成",15,BLUE,true);k.pad(close,12,12);close.setMinHeight(k.dp(48));
         close.setGravity(Gravity.CENTER);hit(close,this::nav);k.add(bar,close);k.add(frame,bar);
         progress=new ProgressBar(ctx,null,android.R.attr.progressBarStyleHorizontal);
@@ -173,32 +174,48 @@ final class SyncPanel {
         }
         LinearLayout row=k.row();k.flex(row,left);k.gap(row,8);k.flex(row,right);k.add(group,row,11);
     }
-    void option(LinearLayout parent,String icon,String title,String detail,Runnable action){
-        if(parent.getChildCount()>0)k.add(parent,k.divider());
-        LinearLayout row=k.row();k.pad(row,0,11);row.setMinimumHeight(k.dp(55));
-        k.add(row,k.tintIcon(icon,BLUE,SKY));k.gap(row,12);
+    private LinearLayout optionRow(LinearLayout parent,String icon,String title,String detail,String badge){
+        if(parent.getChildCount()>0){
+            View rule=k.divider();k.add(parent,rule);
+            ((LinearLayout.LayoutParams)rule.getLayoutParams()).setMarginStart(k.dp(44));
+        }
+        LinearLayout row=k.row();row.setMinimumHeight(k.dp(50));k.pad(row,0,8);
+        row.addView(k.tintIcon(icon,LINK,SKY),k.dp(32),k.dp(32));k.gap(row,12);
         LinearLayout labels=k.col();
         k.add(labels,k.text(title,15,INK,true));
         if(!detail.isEmpty())k.add(labels,k.text(detail,13,MUTED,false),3);
         k.flex(row,labels);k.gap(row,5);
-        row.addView(k.icon("next",17,MUTED),k.dp(17),k.dp(17));
-        hit(row,action);k.add(parent,row);
+        if(!badge.isEmpty()){
+            k.add(row,k.text(badge,13,MUTED,false));k.gap(row,6);
+        }
+        return row;
+    }
+    void option(LinearLayout parent,String icon,String title,String detail,Runnable action){
+        option(parent,icon,title,detail,"",action);
+    }
+    void option(LinearLayout parent,String icon,String title,String detail,String badge,Runnable action){
+        LinearLayout row=optionRow(parent,icon,title,detail,badge);
+        if(action!=null){
+            row.addView(k.icon("next",17,MUTED),k.dp(17),k.dp(17));
+            hit(row,action);
+        }
+        k.add(parent,row);
     }
     LinearLayout details(LinearLayout parent,String icon,String title){
-        if(parent.getChildCount()>0)k.add(parent,k.divider(),8);
-        LinearLayout toggle=k.row();
-        toggle.setMinimumHeight(k.dp(50));k.pad(toggle,0,7);
-        k.add(toggle,k.tintIcon(icon,LINK,SKY));k.gap(toggle,12);
-        k.flex(toggle,k.text(title,15,INK,true));k.gap(toggle,5);
+        return details(parent,icon,title,"");
+    }
+    LinearLayout details(LinearLayout parent,String icon,String title,String detail){
+        LinearLayout toggle=optionRow(parent,icon,title,detail,"");
         ImageView arrow=k.icon("chevrondown",18,MUTED);
         toggle.addView(arrow,k.dp(18),k.dp(18));k.add(parent,toggle);
         LinearLayout more=k.col();more.setVisibility(View.GONE);k.add(parent,more);
-        toggle.setContentDescription("展开"+title);
+        String accessible=title+(detail.isEmpty()?"":"，"+detail);
+        toggle.setContentDescription("展开"+accessible);
         hit(toggle,()->{
             boolean expand=more.getVisibility()!=View.VISIBLE;
             more.setVisibility(expand?View.VISIBLE:View.GONE);
             arrow.setRotation(expand?180:0);
-            toggle.setContentDescription((expand?"收起":"展开")+title);
+            toggle.setContentDescription((expand?"收起":"展开")+accessible);
             if(expand)more.post(()->{
                 if(!more.isShown())return;
                 int height=Math.max(0,scroll.getHeight()-toggle.getHeight());
