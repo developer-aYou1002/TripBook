@@ -59,6 +59,11 @@ final class SyncPanel {
         launch(trips);
         new AccountPanel(this,sync,body,ctx).openTarget(target);
     }
+    void openReview(ShareTarget target,int tab){
+        if(showing()||busy||!ctx.readyForSharing(true))return;
+        launch(new JSONArray().put(target.row));
+        new LedgerReview.Panel(target,sync,this,body).start(tab);
+    }
     private void nav(){if(!busy)back.run();}
     void open(JSONArray trips){
         if(showing()||busy||trips==null)return;
@@ -237,6 +242,13 @@ final class SyncPanel {
             long time=m.optLong("time");
             String date=new SimpleDateFormat("MM-dd HH:mm",Locale.CHINA).format(new Date(time));
             note(c,"最近同步版本  "+m.optLong("revision")+"  ·  "+date);
+            if(m.has("partialRevision"))note(c,"账本已先核对到版本 "+m.optLong("partialRevision"));
+            TextView summary=k.text("正在核对待上传账目…",13,MUTED,true);
+            k.add(c,summary,6);
+            sync.submit(()->sync.review(new ShareTarget(m)),report->{
+                summary.setText(report.optString("status"));
+                summary.setTextColor(report.optBoolean("attention")?RED:GREEN);
+            },error->summary.setText("暂时无法核对本机账目，可返回旅行账本查看。"));
             String issue=sync.notice(uid);
             boolean conflict=m.optBoolean("conflict");
             if(conflict)note(c,auto?"有冲突待核对。无冲突的账目继续同步。":"有冲突待核对，当前为手动同步。");

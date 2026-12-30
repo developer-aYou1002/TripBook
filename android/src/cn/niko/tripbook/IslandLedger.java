@@ -27,8 +27,8 @@ final class IslandLedger {
     private final LinearLayout root;
     private final String[] dates={"01-01","01-02","pre"},payers={"both","me","other"};
 
-    static View build(Kit k,JSONObject data){
-        return new IslandLedger(k,data).content();
+    static View build(Kit k,JSONObject data,JSONObject sharing){
+        return new IslandLedger(k,data).content(sharing);
     }
     private IslandLedger(Kit k,JSONObject data){
         this.k=k;this.data=data;root=k.col();
@@ -54,7 +54,7 @@ final class IslandLedger {
         row.setMinimumHeight(k.dp(42));k.add(root,row,11);
         return row;
     }
-    private View content(){
+    private View content(JSONObject sharing){
         LinearLayout hero=k.card();
         GradientDrawable bg=new GradientDrawable(GradientDrawable.Orientation.TL_BR,
             new int[]{INK,0xff164276,0xff1354a4});
@@ -74,6 +74,7 @@ final class IslandLedger {
         LinearLayout buttons=k.row();
         k.flex(buttons,add("记一笔",null,true));k.gap(buttons,9);
         k.add(buttons,k.btn("账本工具","ledgerTools",false));k.add(root,buttons,12);
+        LedgerReview.add(k,root,sharing);
         LinearLayout tabs=k.row();k.bg(tabs,0xffe7edf4,16);k.pad(tabs,4);
         String[] keys={"entries","budget","aa"},titles={"实付明细","预算对照","双人 AA"};
         for(int i=0;i<keys.length;i++){

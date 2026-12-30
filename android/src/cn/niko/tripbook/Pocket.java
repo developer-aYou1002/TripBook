@@ -146,7 +146,7 @@ final class Pocket {
                     if(page.equals("recovery")){content=recovery();nav.setVisibility(View.GONE);}
                     else if(d.optBoolean("advanced"))content=AdvancedSchedule.build(k,d.getJSONObject("detail"));
                     else if(page.equals("islandReturn"))content=IslandReturn.build(k,d.getJSONObject("detail"));
-                    else if(page.equals("islandBudget"))content=IslandLedger.build(k,d.getJSONObject("detail"));
+                    else if(page.equals("islandBudget"))content=IslandLedger.build(k,d.getJSONObject("detail"),d.optJSONObject("sharing"));
                     else if(page.equals("islandChecklist"))content=IslandChecklist.build(k,d.getJSONObject("detail"));
                     else if(page.startsWith("island"))content=IslandScreens.build(k,page,d);
                     else if(page.equals("ai"))content=PlannerScreens.build(k,page,d);

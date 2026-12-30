@@ -198,7 +198,7 @@ final class Deck {
         k.add(summary,k.text("累计实付  ·  全部旅行",14,0xffeaf2ff,false));
         k.add(summary,k.text(d.optString("total"),32,WHITE,true),8);
         k.add(summary,k.text(rows.length()+" 趟旅行    /    "+d.optInt("records")+" 笔支出",13,WHITE,false),16);k.add(root,summary);
-        k.add(root,h("按旅行查看"),19);k.add(root,k.text("含已归档旅行，每趟只计入当前方案。",13,MUTED,false),4);
+        k.add(root,h("按旅行查看"),19);k.add(root,k.text("每趟只计当前方案。含已归档旅行，排除新版自动保留的同步归档副本。",13,MUTED,false),4);
         for(int i=0;i<rows.length();i++){
             JSONObject t=rows.optJSONObject(i);LinearLayout cell=k.card(),top=k.row();
             k.flex(top,k.one(t.optString("title"),16,INK,true));k.gap(top,6);
@@ -273,7 +273,7 @@ final class Deck {
         k.add(files,line("import","导入旅行","JSON、ZIP、离线 HTML 或旧版南澳备份","import"));
         k.add(files,line("book","体验示例攻略","两天一夜 · 晴雨两种走法","example"));
         if(!d.optBoolean("hasIsland"))k.add(files,line("sunrise","恢复内置南澳攻略","","restoreIsland"));
-        k.add(files,line("info","关于旅行手记","3.6.2 · 使用说明与图片来源","about"));k.add(root,files,12);
+        k.add(files,line("info","关于旅行手记","3.7.0 · 使用说明与图片来源","about"));k.add(root,files,12);
         LinearLayout actions=k.row();
         k.flex(actions,k.btn("切换账号","account:switch",false));k.gap(actions,10);
         TextView logout=k.btn("退出登录","account:logout",false);k.bg(logout,WHITE,14);logout.setTextColor(RED);

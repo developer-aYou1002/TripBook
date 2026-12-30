@@ -154,6 +154,18 @@ final class SyncManager {
         return "未能完成同步，请检查设备存储或授权。";
     }
     String notice(String uid){return notices.get(uid);}
+    // A ledger can be opened offline or before sharing. Read only the selected
+    // trip's local baseline. Never renew credentials or fetch in this path.
+    JSONObject review(ShareTarget target)throws Exception{
+        JSONObject link=target.match(links.list());
+        boolean queued=link==null&&links.pending().contains(target.id);
+        boolean detached=link!=null&&(account.foreign(link)||account.unbound(link));
+        String uid=link==null?"":link.getString("uid");
+        String base=link==null||detached?"":links.load(uid).getString("base");
+        JSONObject report=new JSONObject(engine("",false).call("review",target.id,base));
+        boolean retry=link!=null&&!link.optBoolean("conflict")&&notices.containsKey(uid);
+        return ShareTarget.status(report,link,queued,detached,activity.online(),retry);
+    }
     <T> void submit(Task<T> task,Consumer<T> success,Consumer<Exception> fail){
         worker.execute(()->{
             try{

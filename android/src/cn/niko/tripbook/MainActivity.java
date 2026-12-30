@@ -401,8 +401,9 @@ public final class MainActivity extends Activity {
         for(Object a:args)list.put(a);
         String payload=list.toString();
         inbox.put(token,payload);syncResults.put(token,"");
+        boolean archive=method.equals("apply")&&args.length==4&&"".equals(args[0])&&Boolean.TRUE.equals(args[3]);
         String js="(()=>{try{const s=window.tripSync;if(!s)return;let a=[];for(let i=0;i<"+payload.length()+
-            ";i+=131072)a.push(Native.part("+token+",i));const args=JSON.parse(a.join(''));if(!s.safe(args[0]))return;"+
+            ";i+=131072)a.push(Native.part("+token+",i));const args=JSON.parse(a.join(''));if(!s.safe("+(archive?"undefined":"args[0]")+"))return;"+
             "Native.syncResult("+token+",s."+method+"(...args));}catch(e){Native.syncResult("+token+
             ",'!'+String(e.message||'无法应用共享数据').slice(0,110))}})()";
         web.evaluateJavascript(js,result->{inbox.remove(token);callback.accept(syncResults.remove(token));});

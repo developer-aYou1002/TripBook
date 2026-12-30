@@ -23,6 +23,20 @@ public final class ShareTargetTest {
         check(ShareTarget.action(mine.put("revoked",true))==REVOKED);
         check(ShareTarget.action(other)==INVITE);
         try{new ShareTarget(new JSONObject());throw new AssertionError();}catch(IllegalArgumentException expected){}
+        JSONObject report=new JSONObject().put("pending",2).put("dirty",true);
+        check(ShareTarget.status(report,null,false,false,false,false).getString("status").equals("仅保存在本机"));
+        check(ShareTarget.status(report,null,true,false,false,false).getString("status").contains("首次云同步"));
+        check(ShareTarget.status(report,mine,false,false,false,false).getString("status").contains("授权失效"));
+        mine.put("revoked",false).put("owner",false).put("auto",true);
+        check(ShareTarget.status(report,mine,false,false,false,false).getString("status").equals("2 笔账目待上传 · 有冲突待核对 · 手机离线"));
+        check(ShareTarget.status(report,mine.put("role","viewer"),false,false,true,false).getBoolean("viewer"));
+        check(!report.getString("status").contains("待上传"));
+        mine.put("role","editor");
+        check(ShareTarget.status(report.put("pending",0),mine,false,false,true,false).getString("status").contains("账目已对齐"));
+        check(ShareTarget.status(report,mine.put("conflict",false),false,false,true,true).getString("status").contains("等待重试"));
+        check(ShareTarget.status(report,mine,false,true,true,false).getString("status").contains("待接续共享"));
+        check(ShareTarget.status(report.put("dirty",false),mine,false,false,true,false).getString("status").equals("账目已同步"));
+        System.out.println("OK pending bill status distinguishes conflict, offline, retry, no link and read-only");
         System.out.println("OK sharing actions follow local IDs, current membership, conflicts and revocation");
     }
 }

@@ -454,6 +454,7 @@ final class TripScreens {
         if(pct>=0)progress(hero,pct,yes("over")?0xFFFFAE85:0xFF6EE8CD,0x44FFFFFF,9);
         k.add(hero,label(str("balance"),13,yes("over")?0xFFFFCEBA:WHITE,true),9);
         k.add(root,hero);k.add(root,k.btn("记一笔","bill",true),11);
+        LedgerReview.add(k,root,d);
         LinearLayout tabs=k.row();k.pad(tabs,4);k.bg(tabs,0xFFE7EDF4,16);
         String[] keys={"entries","budget","aa"},names={"实付明细","预算对照","AA 分摊"};
         for(int i=0;i<keys.length;i++){
