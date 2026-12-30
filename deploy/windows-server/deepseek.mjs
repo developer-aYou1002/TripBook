@@ -4,6 +4,7 @@ import {isIP} from 'node:net';
 
 const models=['deepseek-flash','deepseek-v4-pro'];
 const allowedTools=['amap_weather','amap_places','amap_route'];
+const continuationLimit=80000;
 const webSearch='deepseek_web_search';
 const base='https://api.deepseek.com/';
 const headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'};
@@ -11,8 +12,10 @@ const failure=status=>Response.json({error:'ai_unavailable'},{status,headers});
 const text=(s,max)=>typeof s==='string'&&s.length<=max;
 const only=(obj,fields)=>obj&&typeof obj==='object'&&!Array.isArray(obj)&&Object.keys(obj).every(k=>fields.includes(k));
 
-function message(m){
-  if(!only(m,['role','content','tool_calls','tool_call_id'])||!text(m.content,100000))return false;
+function message(m,continuation){
+  if(!only(m,['role','content','tool_calls','tool_call_id','reasoning_content'])||!text(m.content,100000))return false;
+  if(Object.hasOwn(m,'reasoning_content')&&(!continuation||m.role!=='assistant'||
+     !Object.hasOwn(m,'tool_calls')||!text(m.reasoning_content,continuationLimit)))return false;
   if(m.role==='tool')return text(m.tool_call_id,256)&&m.tool_call_id.length>0&&!Object.hasOwn(m,'tool_calls');
   if(Object.hasOwn(m,'tool_call_id')||!['user','assistant','system'].includes(m.role))return false;
   if(!Object.hasOwn(m,'tool_calls'))return m.content.length>0;
@@ -41,10 +44,15 @@ function prepare(body){
   const {model,messages,stream,max_tokens,thinking,response_format,tools}=body;
   if(!models.includes(model)||typeof stream!=='boolean'||!Number.isInteger(max_tokens)||
      max_tokens<1||max_tokens>(stream?8192:24576))return null;
-  if(!Array.isArray(messages)||!messages.length||messages.length>64||!messages.every(message)||
-     !messages.some(m=>m.role==='user')||messages.reduce((sum,m)=>sum+m.content.length,0)>100000)return null;
-  if(thinking!==undefined&&(!only(thinking,['type'])||thinking.type!=='disabled'))return null;
-  const data={model,messages,stream,max_tokens,thinking:{type:'disabled'}};
+  if(thinking!==undefined&&(!only(thinking,['type'])||!['disabled','enabled'].includes(thinking.type)))return null;
+  const mode=thinking?.type??'disabled';
+  if(!Array.isArray(messages)||!messages.length||messages.length>64)return null;
+  // AMap follow-ups can carry a transient tool continuation only for this
+  // user turn. The last streaming request may omit tools to force an answer.
+  const turn=messages.findLastIndex(m=>m?.role==='user');
+  if(turn<0||!messages.every((m,i)=>message(m,stream&&mode==='enabled'&&i>turn))||
+     messages.reduce((sum,m)=>sum+m.content.length+(m.reasoning_content?.length||0),0)>100000)return null;
+  const data={model,messages,stream,max_tokens,thinking:{type:mode}};
   if(response_format!==undefined){
     if(stream||!only(response_format,['type'])||response_format.type!=='json_object')return null;
     data.response_format={type:'json_object'};
@@ -52,7 +60,7 @@ function prepare(body){
   if(tools!==undefined&&!stream){
     // Search precedes the separate chat or JSON planner call. Authorize one
     // exact Flash request, never arbitrary URLs, tool histories or schemas.
-    if(model!=='deepseek-flash'||!thinking||max_tokens!==1200||response_format!==undefined||
+    if(model!=='deepseek-flash'||thinking?.type!=='disabled'||max_tokens!==1200||response_format!==undefined||
        !Array.isArray(tools)||tools.length!==1||!only(tools[0],['type'])||tools[0].type!==webSearch||
        messages.length!==2||messages[0].role!=='system'||messages[1].role!=='user'||
        !messages.every(m=>only(m,['role','content'])&&m.content.trim()&&m.content.length<=8192))return null;
@@ -148,8 +156,10 @@ async function* chunks(reader,max,authorized){
 
 // Re-encode only fields consumed by DeepSeekTransport. Withhold a possible
 // key prefix across separate JSON events until the next fragment disambiguates it.
-async function* events(reader,key,authorized){
-  let pending='';
+async function* events(reader,key,authorized,toolNames){
+  let pending='',continuation='',toolFinish;
+  const calls=new Map();
+  const frame=choice=>Buffer.from('data: '+JSON.stringify({choices:[choice]})+'\n\n');
   const tails=new Map();
   function fragment(channel,part,max){
     check(text(part,max));
@@ -179,6 +189,12 @@ async function* events(reader,key,authorized){
       }
       if(args!=null)out.function.arguments=fragment('args'+index,args,16000);
     }
+    if(toolNames){
+      const call=calls.get(index)||{};
+      if(out.id)call.id=out.id;
+      if(out.function?.name)call.name=out.function.name;
+      calls.set(index,call);
+    }
     return out;
   }
   for await(const part of chunks(reader,6000000,authorized)){
@@ -189,11 +205,30 @@ async function* events(reader,key,authorized){
       const line=pending.slice(0,end);pending=pending.slice(end+1);
       if(!line.startsWith('data:'))continue;
       const payload=line.slice(5).trim();
-      if(payload==='[DONE]'){yield Buffer.from('data: [DONE]\n\n');return}
+      if(payload==='[DONE]'){
+        // Hold the continuation until a complete, authorized AMap tool call.
+        // Ordinary answers, truncated streams and revoked grants discard it.
+        if(toolFinish){
+          check(authorized()&&calls.size>0);
+          for(let i=0;i<calls.size;i++){
+            const call=calls.get(i);
+            check(call?.id&&toolNames.has(call.name));
+          }
+          check(!continuation.includes(key));
+          if(continuation)toolFinish.delta.reasoning_content=continuation;
+          yield frame(toolFinish);
+        }
+        yield Buffer.from('data: [DONE]\n\n');return;
+      }
       const event=JSON.parse(payload);
       check(!event.error&&Array.isArray(event.choices));
       if(!event.choices.length)continue;
+      check(!toolFinish);
       const choice=event.choices[0],src=choice.delta,delta={};
+      if(toolNames&&src?.reasoning_content!=null){
+        check(text(src.reasoning_content,continuationLimit-continuation.length));
+        continuation+=src.reasoning_content;
+      }
       if(src?.content!=null)delta.content=fragment('content',src.content,64000);
       if(src?.tool_calls!=null){
         check(Array.isArray(src.tool_calls)&&src.tool_calls.length<=10);
@@ -204,7 +239,8 @@ async function* events(reader,key,authorized){
         delta.content=(delta.content||'')+tails.get('content');
         tails.delete('content');
       }
-      yield Buffer.from('data: '+JSON.stringify({choices:[{delta,finish_reason}]})+'\n\n');
+      if(toolNames&&finish_reason==='tool_calls')toolFinish={delta,finish_reason};
+      else yield frame({delta,finish_reason});
     }
     check(pending.length<=300000);
   }
@@ -266,7 +302,8 @@ export function createRelay({fetchImpl=globalThis.fetch,timeoutMs=240000}={}){
         return Response.json(cleanReply(JSON.parse(raw),probe,key,!!body?.tools),{headers});
       }
       check(reader&&/^text\/event-stream(?:;|$)/i.test(res.headers.get('content-type')||''));
-      const frames=events(reader,key,live);
+      const toolNames=body.thinking?.type==='enabled'&&body.tools&&new Set(body.tools.map(t=>t.function.name));
+      const frames=events(reader,key,live,toolNames);
       const stream=new ReadableStream({
         start(out){closeStream=()=>out.close()},
         async pull(out){

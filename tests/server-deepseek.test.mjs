@@ -13,6 +13,12 @@ const {response_format,...chat}=body;
 chat.stream=true;chat.max_tokens=8192;
 const webTool={type:'deepseek_web_search'};
 const search={...chat,stream:false,max_tokens:1200,tools:[webTool]};
+const thinking={type:'enabled'};
+const weather={type:'function',function:{name:'amap_weather',description:'天气'}};
+const deepChat={...chat,thinking,tools:[weather]};
+const call={type:'function',id:'request0',function:{name:'amap_weather',arguments:'{"city":"深圳"}'}};
+const toolTurn={role:'assistant',content:'',tool_calls:[call],reasoning_content:'temporary'};
+const result={role:'tool',tool_call_id:'request0',content:'晴'};
 const send=(relay,options={})=>relay({account:'guest',key,body,valid:()=>true,...options});
 const reply=()=>Response.json({choices:[{finish_reason:'stop',message:{content:'好的'}}]});
 const data=(delta,finish_reason=null)=>'data: '+JSON.stringify({choices:[{delta,finish_reason}]})+'\r\n\r\n';
@@ -57,7 +63,8 @@ test('reject unauthorized, unknown parameters, excessive limits and foreign tool
   assert.equal((await send(relay,{key:''})).status,503);
   for(const invalid of [
     {},{...body,url:'https://example.org/'},{...body,key:'mine'},{...body,headers:{}},
-    {...body,stream:'true'},{...body,thinking:{type:'enabled'}},{...body,n:10},
+    {...body,stream:'true'},{...body,thinking:{type:'auto'}},{...body,n:10},
+    {...chat,thinking:{type:'enabled',extra:1}},{...chat,thinking:null},{...chat,thinking:true},
     {...body,model:'arbitrary'},{...body,max_tokens:24577},{...chat,max_tokens:8193},
     {...body,messages:[{role:'user',content:'x'.repeat(100001)}]},
     {...body,messages:[{role:'user',content:'bad',file:{}}]},
@@ -65,6 +72,97 @@ test('reject unauthorized, unknown parameters, excessive limits and foreign tool
     {...chat,response_format:{type:'json_object'}},
   ])assert.equal((await send(relay,{body:invalid})).status,400);
   assert.equal(calls,0);
+});
+
+test('thinking is opt-in for chat and JSON planning, ordinary answers discard private deltas',async()=>{
+  const seen=[];
+  const relay=wrap(async(url,options)=>{
+    const req=JSON.parse(options.body);
+    seen.push(req.thinking.type);
+    if(req.stream)return sse(data({reasoning_content:'temporary'})+data({content:'晴'},'stop')+end);
+    return Response.json({choices:[{finish_reason:'stop',message:{content:'{}',reasoning_content:'temporary'}}]});
+  });
+  for(const req of [{...body,thinking:undefined},{...body,thinking},{...chat,thinking},deepChat]){
+    const res=await send(relay,{body:req});
+    assert.equal(res.status,200);
+    const wire=await res.text();
+    assert.doesNotMatch(wire,/reasoning_content|temporary/);
+    if(req.stream)assert.ok(wire.includes('晴')&&wire.endsWith(end));
+    else assert.equal(JSON.parse(wire).choices[0].message.content,'{}');
+  }
+  assert.deepEqual(seen,['disabled','enabled','enabled','enabled']);
+});
+
+test('a completed thinking tool call carries only the current AMap turn, including a final no-tools request',async()=>{
+  const seen=[];
+  const relay=wrap(async(url,options)=>{
+    const req=JSON.parse(options.body);
+    seen.push(req);
+    if(seen.length===1)return sse(data({reasoning_content:'temp'})+data({reasoning_content:'orary'})+
+      data({tool_calls:[{index:0,id:call.id}]})+data({tool_calls:[{index:0,function:call.function}]},'tool_calls')+
+      'data: {"choices":[]}\n\n'+end);
+    return sse(data({reasoning_content:'discard'})+data({content:'晴'},'stop')+end);
+  });
+  const res=await send(relay,{body:deepChat});
+  const wire=await res.text();
+  assert.ok(wire.endsWith(end));
+  const frames=wire.slice(0,-end.length).trim().split('\n\n').map(row=>JSON.parse(row.slice(5)).choices[0]);
+  assert.equal(frames.at(-1).finish_reason,'tool_calls');
+  assert.equal(frames.at(-1).delta.reasoning_content,toolTurn.reasoning_content);
+  assert.equal(frames.at(-1).delta.tool_calls[0].function.name,'amap_weather');
+  assert.ok(frames.slice(0,-1).every(frame=>!Object.hasOwn(frame.delta,'reasoning_content')));
+  for(const v of ['temporary','','a'.repeat(80000)]){
+    const messages=[...chat.messages,{...toolTurn,reasoning_content:v},result];
+    const reply=await send(relay,{body:{...chat,thinking,messages,tools:v?[weather]:undefined}});
+    assert.equal(reply.status,200);
+    assert.deepEqual(seen.at(-1).messages,messages);
+    assert.doesNotMatch(await reply.text(),/reasoning_content|temporary|discard/);
+  }
+});
+
+test('reject stale, excessive, malformed and non-tool continuations before contacting the provider',async()=>{
+  let called=0;
+  const relay=wrap(async()=>{called++;return reply()});
+  const follow=[...chat.messages,toolTurn,result];
+  for(const req of [
+    {...chat,messages:follow},{...body,thinking,messages:follow},
+    {...deepChat,messages:[...follow,{role:'user',content:'下一条'}]},
+    {...deepChat,messages:[...chat.messages,{role:'assistant',content:'回答',reasoning_content:''}]},
+    {...deepChat,messages:[...chat.messages,{...result,reasoning_content:'temporary'}]},
+    {...deepChat,messages:[...chat.messages,{...toolTurn,reasoning_content:'x'.repeat(80001)},result]},
+    {...deepChat,messages:[...chat.messages,{...toolTurn,reasoning_content:[]},result]},
+    {...deepChat,messages:[...chat.messages,{...toolTurn,reasoning_content:'x'.repeat(80000)},
+      {...result,content:'y'.repeat(20000)}]},
+    {...deepChat,messages:[...chat.messages,{role:'user',content:'下一条',reasoning_content:'temporary'}]},
+  ])assert.equal((await send(relay,{body:req})).status,400);
+  assert.equal(called,0);
+});
+
+test('drop continuations on disabled, truncated, oversized, secret-bearing, unrequested or revoked tool streams',async()=>{
+  const fragment=data({reasoning_content:'temporary'});
+  const finish=data({tool_calls:[{...call,index:0}]},'tool_calls');
+  const off=await send(wrap(async()=>sse(fragment+finish+end)),{body:{...chat,tools:[weather]}});
+  const plain=await off.text();
+  assert.ok(plain.endsWith(end));
+  assert.doesNotMatch(plain,/reasoning_content|temporary/);
+  for(const wire of [
+    fragment+finish,
+    fragment+data({reasoning_content:key.slice(0,10)})+data({reasoning_content:key.slice(10)})+finish+end,
+    fragment+data({reasoning_content:'a'.repeat(80000)})+finish+end,
+    fragment+data({},'tool_calls')+end,
+    fragment+finish.replace('amap_weather','amap_route')+end
+  ]){
+    const r=await send(wrap(async()=>sse(wire)),{body:deepChat});
+    const text=await r.text();
+    assert.ok(!text.includes(key.slice(0,10))&&!text.includes(end));
+    assert.doesNotMatch(text,/reasoning_content|temporary/);
+  }
+  let allowed=true;
+  const relay=wrap(async()=>sse(fragment+finish+end));
+  const reader=(await send(relay,{body:deepChat,valid:()=>allowed})).body.getReader();
+  assert.doesNotMatch((await reader.read()).value.toString(),/reasoning_content|temporary/);
+  allowed=false;
+  assert.equal((await reader.read()).done,true);
 });
 
 test('web search accepts only one Flash preflight and preserves safe source metadata only for that request',async()=>{
