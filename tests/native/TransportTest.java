@@ -38,6 +38,7 @@ public final class TransportTest {
         public String getCipherSuite(){return "test";}
         public OutputStream getOutputStream(){return sent;}
         public int getResponseCode() throws IOException{if(failure!=null)throw failure;return code;}
+        public InputStream getErrorStream(){return new ByteArrayInputStream(response.getBytes(StandardCharsets.UTF_8));}
         public InputStream getInputStream()throws IOException{
             if(code!=200)throw new AssertionError("Error body should not be read or shown");
             if(block){
@@ -447,6 +448,10 @@ public final class TransportTest {
         check(toolRelay.assist(null,model,relayTurns,t->{},tools).ok&&calls==sentBefore+2,"shared tool round trip");
         check(stub.getURL().toString().equals(origin+"/v1/ai/chat")&&relayTurns.getJSONObject(2).getString("content").equals("晴"),"shared tool result and continuation");
         check(!stub.sent.toString("UTF-8").contains(bearer),"no session inside tool response");
+        code=429;response="{\"error\":\"quota_exceeded\",\"message\":\"PRIVATE\"}";
+        fail(proxy.run(null,model,SYS,USER,1200,false),"额度已用完");
+        response="{\"error\":\"rate_limited\"}";
+        fail(proxy.run(null,model,SYS,USER,1200,false),"调用过于频繁");
         code=403;sentBefore=calls;
         check(!proxy.run(null,model,SYS,USER,1200,false).ok&&calls==sentBefore+1&&stub.getURL().getHost().equals("account.invalid"),"no fallback after revoke");
         code=200;

@@ -13,12 +13,55 @@ import javax.net.ssl.HttpsURLConnection;
 final class AmapClient {
     static final class Problem extends Exception { Problem(String s){super(s);} }
     private final String key;
-    AmapClient(String key){this.key=key;}
+    private final AiPolicy policy;
+    private final AiPolicy.State expected;
+    private String stopReason="";
+    String warning(){return stopReason;}
+    // One source for the entire request, including subsequent route legs.
+    // A revoked grant can never fall through to personal billing.
+    AmapClient(AiPolicy policy,DeepSeekVault vault,AiPolicy.State expected)throws Exception{
+        this.policy=policy;this.expected=expected;
+        verify();
+        if(expected.mapShared){
+            if(!expected.mapReady)throw new Problem("管理员高德密钥未就绪。");
+            key=null;
+        }else{
+            if(!vault.hasKey())throw new Problem("请在接口设置添加个人高德 Web 服务 Key。");
+            key=vault.read();
+        }
+    }
+    static AmapClient manual(AiPolicy policy,DeepSeekVault vault,AiPolicy.State displayed)throws Exception{
+        AiPolicy.State latest;
+        try{latest=policy.refresh();}
+        catch(java.net.ConnectException|java.net.SocketTimeoutException|java.net.UnknownHostException down){
+            if(displayed.mapShared||!displayed.known)throw new Problem("账号服务未连接，暂时无法核对高德授权。");
+            latest=displayed;
+        }
+        if(!latest.sameMapSource(displayed))throw changed();
+        return new AmapClient(policy,vault,latest);
+    }
+    boolean containsKey(String value){return key!=null&&value.contains(key);}
+    private static Problem changed(){return new Problem("高德授权已变化，请核对使用方式后重试。");}
+    private void verify()throws Problem{
+        if(!policy.current()||!expected.sameMapSource(policy.cached()))throw changed();
+    }
     interface Meter { void before() throws Exception; }
     Meter meter;
     private byte[] fetch(String path,String... params)throws Exception{
+        verify();
+        if(!stopReason.isEmpty())throw new Problem(stopReason);
         if(meter!=null)meter.before();
-        Uri.Builder url=Uri.parse("https://restapi.amap.com/"+(path.startsWith("direction/")?"v5/":"v3/")+path).buildUpon();
+        String operation=(path.startsWith("direction/")?"v5/":"v3/")+path;
+        if(expected.mapShared){
+            JSONObject fields=new JSONObject();
+            for(int i=0;i<params.length;i+=2)if(!params[i+1].isEmpty())fields.put(params[i],params[i+1]);
+            try{return policy.map(operation,fields);}
+            catch(SyncTransport.Failure f){
+                if(f.status==401||f.status==403||f.status==409||f.status==429)stopReason=f.getMessage();
+                throw new Problem(f.getMessage());
+            }
+        }
+        Uri.Builder url=Uri.parse("https://restapi.amap.com/"+operation).buildUpon();
         for(int i=0;i<params.length;i+=2)if(!params[i+1].isEmpty())url.appendQueryParameter(params[i],params[i+1]);
         HttpsURLConnection connection=(HttpsURLConnection)new URL(url.appendQueryParameter("key",key).build().toString()).openConnection();
         connection.setConnectTimeout(8000);connection.setReadTimeout(12000);
@@ -26,7 +69,7 @@ final class AmapClient {
         try{
             if(connection.getResponseCode()!=200)throw new Problem("高德服务暂不可用，请检查网络和接口权限。");
             try(InputStream in=connection.getInputStream();ByteArrayOutputStream b=new ByteArrayOutputStream()){
-                TripFiles.copy(in,b,2*1024*1024);return b.toByteArray();
+                TripFiles.copy(in,b,2*1024*1024);verify();return b.toByteArray();
             }
         }finally{connection.disconnect();}
     }
@@ -44,7 +87,7 @@ final class AmapClient {
     }
     private JSONObject get(String path,String... params)throws Exception{
         String raw=new String(fetch(path,params),StandardCharsets.UTF_8);
-        if(raw.contains(key))throw new IOException();
+        if(containsKey(raw))throw new IOException();
         return parse(raw);
     }
     private static JSONObject first(JSONObject r,String field)throws Exception{

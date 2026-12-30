@@ -614,6 +614,105 @@ public final class AccountTest {
         login.logout(true);
     }
 
+    private static void unifiedApi()throws Exception{
+        android.content.Context phone=new android.content.Context();
+        AccountStore account=new AccountStore(phone,new SyncLinks());
+        String rev="U".repeat(22),next="V".repeat(22);
+        JSONObject profile=new JSONObject().put("account","api-owner").put("username","Owner")
+            .put("profileId","11001").put("token",AUTH).put("isAdmin",true)
+            .put("expires",System.currentTimeMillis()+60000);
+        expect("POST","auth/login",null,200,profile.toString());
+        account.signIn("Owner","test-pass","手机",null);
+        AiPolicy policy=AiPolicy.forSession(phone);
+        JSONObject counts=new JSONObject().put("day","2027-01-01").put("month","2027-01")
+            .put("todayDeepseek",2).put("todayAmap",8).put("deepseek",5).put("amap",17)
+            .put("weather",4).put("places",6).put("lbs",7).put("tokens",11006);
+        JSONObject limits=new JSONObject().put("deepseek",0).put("amap",10).put("threshold",80);
+        JSONObject state=new JSONObject().put("revision",rev).put("usage",counts).put("limits",limits)
+            .put("warnings",new JSONArray().put("高德共享接近上限").put(AUTH)).put("key","PRIVATE");
+        String weather="v3/weather/weatherInfo";
+        JSONObject query=new JSONObject().put("city","440523").put("extensions","base");
+        for(int mask=0;mask<4;mask++){
+            boolean ai=(mask&1)!=0,map=(mask&2)!=0;
+            state.put("mode",ai?"shared":"personal").put("ready",ai)
+                .put("mapMode",map?"shared":"personal").put("mapReady",map);
+            expect("POST","ai/policy",AUTH,200,state.toString());
+            AiPolicy.Route route=policy.route();AiPolicy.Usage stats=route.state.usage;
+            check(route.state.unified&&route.state.mapShared==map&&route.state.mapReady==map);
+            check(route.state.shared==ai&&route.bearer.equals(ai?AUTH:"")&&route.origin.equals(ai?TripInvite.ORIGIN:""));
+            check(stats.todayDeepseek==2&&stats.todayAmap==8&&stats.weather==4&&stats.places==6&&stats.lbs==7
+                &&stats.tokens==11006&&stats.dailyAmap==10&&stats.warnings.equals("高德共享接近上限"));
+            String cache=phone.prefs.values.toString();
+            check(!cache.contains("PRIVATE")&&!cache.contains(AUTH)&&!cache.contains("11006")&&!cache.contains("接近"));
+            check(AiPolicy.forSession(phone).cached().mapShared==map&&policy.cached().usage==null);
+            if(map){
+                expect("POST","ai/amap",AUTH,200,"{\"status\":\"1\"}");
+                check(new String(policy.map(weather,query),"UTF-8").contains("status"));
+                check(sent().length()==2&&sent().getString("path").equals(weather)&&sent().getJSONObject("params").length()==2);
+            }else rejected(403,()->policy.map(weather,query));
+        }
+        // Forbidden operations, credentials and redirects never reach an arbitrary host.
+        rejected(400,()->policy.map("https://foreign.invalid/path",query));
+        rejected(400,()->policy.map("v3/place/text",new JSONObject().put("key","PRIVATE")));
+        rejected(400,()->policy.map(weather,new JSONObject().put("city",AUTH)));
+        rejected(0,()->new SyncTransport("https://foreign.invalid").map(AUTH,weather,query));
+        rejected(0,()->SyncTransport.forAccount("https://restapi.amap.com").map(AUTH,weather,query));
+        expect("POST","ai/amap",AUTH,200,"TEST_IMAGE_BYTES");
+        check(new String(policy.map("v3/staticmap",new JSONObject().put("size","800*620")),"UTF-8").equals("TEST_IMAGE_BYTES"));
+        check(last.getRequestProperty("Accept").contains("image/png"));
+        expect("POST","ai/amap",AUTH,302,"{}");
+        rejected(302,()->policy.map(weather,query));
+        expect("POST","ai/amap",AUTH,200,new JSONObject().put("unexpected",AUTH).toString());
+        rejected(0,()->policy.map(weather,query));
+        for(String reason:new String[]{"rate_limited","quota_exceeded"}){
+            expect("POST","ai/amap",AUTH,429,new JSONObject().put("error",reason).put("message","PRIVATE").toString());
+            try{policy.map(weather,query);throw new AssertionError();}
+            catch(SyncTransport.Failure f){
+                check(f.status==429&&!f.getMessage().contains("PRIVATE")&&
+                    f.getMessage().contains(reason.equals("quota_exceeded")?"额度":"频繁"));
+            }
+        }
+        // Revoke the map source while a request is running.
+        String lastGrant=account.aiCache();
+        expect("POST","ai/amap",AUTH,200,"{}");
+        beforeReply=()->{try{account.cacheAi(new JSONObject(lastGrant).put("mapMode","personal").put("mapReady",false).toString());}
+            catch(Exception e){throw new AssertionError(e);}};
+        rejected(403,()->policy.map(weather,query));
+        check(policy.cached().ready&&!policy.cached().mapShared);
+        expect("POST","ai/policy",AUTH,200,state.put("mapMode","unknown").toString());
+        rejected(0,policy::refresh);
+        check(policy.cached().ready&&!policy.cached().mapShared);
+        JSONObject me=new JSONObject().put("profileId","11001").put("username","Owner")
+            .put("mode","shared").put("mapMode","personal").put("usage",counts).put("limits",limits);
+        JSONObject list=new JSONObject().put("configured",true).put("mapConfigured",true)
+            .put("users",new JSONArray().put(me)).put("usage",counts).put("limits",limits).put("revision",rev);
+        expect("POST","ai/users",AUTH,200,list.toString());
+        AiPolicy.Users members=policy.users();
+        check(members.unified&&members.mapConfigured&&members.usage.todayAmap==8&&members.list.get(0).usage.dailyAmap==10);
+        expect("POST","ai/assign",AUTH,200,list.put("revision",next).toString());
+        rejected(0,()->policy.update("11001",rev,null,true,null,null)); // inconsistent server acknowledgement
+        me.put("mapMode","shared");
+        expect("POST","ai/assign",AUTH,200,list.toString());
+        policy.update("11001",rev,null,true,null,null);
+        check(sent().length()==3&&sent().getString("mapMode").equals("shared")&&!sent().has("mode"));
+        check(policy.cached().mapReady&&policy.cached().shared);
+        rejected(0,()->policy.update("11001",next,null,null,null,null));
+        rejected(0,()->policy.update("11001",next,null,null,0,1000001));
+        rejected(0,()->policy.update("11001",next,null,null,-1,0));
+        expect("POST","ai/assign",AUTH,409,"{}");
+        rejected(409,()->policy.update("11001",next,null,null,7,40));
+        me.put("mode","personal");limits.put("deepseek",7).put("amap",40);
+        expect("POST","ai/assign",AUTH,200,list.put("revision",rev).toString());
+        policy.update("11001",next,false,null,7,40);
+        check(sent().getJSONObject("limits").length()==2&&sent().getJSONObject("limits").getInt("amap")==40&&
+             sent().getString("mode").equals("personal")&&!sent().has("mapMode"));
+        check(!policy.cached().shared&&policy.cached().mapReady);
+        account.logout(true);
+        rejected(401,()->policy.map(weather,query));
+        rejected(401,()->policy.update("11001",rev,null,true,5,5));
+        check(expectedPath==null);
+    }
+
     public static void main(String[] args)throws Exception{
         URL.setURLStreamHandlerFactory(protocol->new URLStreamHandler(){
             protected URLConnection openConnection(URL url){return last=new Stub(url);}
@@ -636,6 +735,8 @@ public final class AccountTest {
         }
         rejected(401,()->api.account("auth/change",null,new JSONObject()));
         rejected(401,()->api.account("auth/reset",AUTH,new JSONObject()));
+        unifiedApi();
+        System.out.println("OK Android API management: independent grants, per-member limits, usage, warnings, protected AMap requests and revocation");
         aiPolicy();
         System.out.println("OK Android AI policy: shared vs personal routes, admin grants, stale versions, outage, session and host isolation");
         credentials();

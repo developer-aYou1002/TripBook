@@ -36,6 +36,7 @@ final class AccountFields {
         if(label.contains("设备"))return "devices";
         if(label.contains("天数"))return "calendar";
         if(label.contains("人数"))return "companions";
+        if(label.contains("每日次数"))return label.contains("高德")?"weather":"spark";
         return "person";
     }
 

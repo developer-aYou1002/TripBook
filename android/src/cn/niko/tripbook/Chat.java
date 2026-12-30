@@ -33,20 +33,27 @@ final class Chat {
     private DeepSeekTransport request;
     private final android.content.SharedPreferences settings;
     private final DeepSeekVault amap;
+    private final AiPolicy policy;
     private TextView services;
     private JSONObject proposal;
     private int reserve;
-    private boolean connected(){return settings.getBoolean("enabled",false)&&amap.hasKey();}
     private void updateService(){
-        if(services!=null){
-            services.setText(connected()?"高德联查 ✓":"高德联查");
-            services.setTextColor(connected()?GREEN:BLUE);
-        }
+        if(services==null)return;
+        boolean enabled=access.mapEnabled(),ready=enabled&&access.mapAvailable();
+        String label=ready?"✓ 高德联查 · 已开":enabled?"高德 · "+access.mapStatus():"高德联查 · 关";
+        services.setText(label);
+        services.setContentDescription("高德联查，"+access.mapStatus()+"。点按调整");
+        services.setTextColor(ready?WHITE:enabled?0xff8d4a0c:MUTED);
+        k.bg(services,ready?BLUE:enabled?0xffffefd8:LINE,20);
+        k.pad(services,10,8);
+        services.setTextSize(13);
+        services.setMinHeight(k.dp(39));
     }
     private void configure(){
         if(!idle())return;
         LinearLayout panel=k.col();
-        k.add(panel,k.text("天气、地点与路线",19,INK,true));
+        k.add(panel,k.text("高德联查  ·  "+access.mapStatus(),18,access.mapEnabled()&&access.mapAvailable()?LINK:INK,true));
+        k.add(panel,k.text(access.mapShared()?"管理员提供，查询条件会经过账号服务器。":"高德由本机直连。未配置时可单独使用联网搜索。",14,LINK,true),7);
         k.add(panel,k.text("开启后，助手按问题自动查询。公共地名、城市和线路坐标会发送给高德，查询结果会返回给 DeepSeek。请勿输入私人地址。两个平台均可能计费。",14,MUTED,false),8);
         k.add(panel,k.text("每条消息最多 3 轮工具查询、24 次高德请求。同一条消息内复用相同结果。地图预览另计。",13,MUTED,false),10);
         k.add(panel,k.text("本次打开助手期间的到站预留下限",15,INK,true),18);
@@ -57,30 +64,34 @@ final class Chat {
             if(mins[i]==reserve)group.check(101+i);
         }
         k.add(panel,group,5);k.add(panel,k.text("始终保留原行程中更长的缓冲时间。",13,GREEN,false),4);
-        k.add(panel,button(amap.hasKey()?"管理高德 Web 服务 Key":"先配置高德 Web 服务 Key",()->TravelTools.settings(k)),5);
+        TextView manage=button("高德密钥与来源",()->{});k.add(panel,manage,5);
         LinearLayout footer=k.row();
         TextView off=k.btn("关闭联查",null,false),on=k.btn("同意并开启",null,true);
         k.flex(footer,off);k.gap(footer,8);k.flex(footer,on);
         Dialog dlg=NativePanels.local(k,"智能规划设置",panel,footer);
+        manage.setOnClickListener(v->{dlg.dismiss();TravelTools.settings(k,this::updateService);});
         for(TextView b:new TextView[]{on,off})b.setOnClickListener(v->{
-            if(b==on&&!amap.hasKey()){TravelTools.settings(k);return;}
             reserve=mins[group.getCheckedRadioButtonId()-101];
             settings.edit().putBoolean("enabled",b==on).apply();updateService();dlg.dismiss();
+            if(b==on&&!access.mapAvailable()){TravelTools.settings(k,this::updateService);return;}
             toast(b==on?"已开启，发送问题时按需查询":"已关闭自动查询");
         });
     }
     private void map(SmartTools.Trace trace){
         LinearLayout body=k.col();
-        TextView status=k.text("正在加载高德地图…",14,MUTED,false);k.add(body,status);
+        AiPolicy.State displayed=policy.cached();
+        TextView status=k.text("正在加载高德地图 · "+displayed.mapLabel(),14,MUTED,false);k.add(body,status);
         ImageView image=new ImageView(ctx);image.setAdjustViewBounds(true);image.setContentDescription(trace.title);k.add(body,image);
         k.add(body,k.text(trace.legend,15,INK,true),12);
         k.add(body,k.text("标记按查询顺序排列，实际路线以导航为准。",13,MUTED,false),8);
         Dialog dlg=NativePanels.local(k,trace.title,body,null);
         new Thread(()->{
             try{
-                Bitmap bitmap=new AmapClient(amap.read()).overview(trace.markers);
+                Bitmap bitmap=AmapClient.manual(policy,amap,displayed).overview(trace.markers);
                 ctx.runOnUiThread(()->{if(dlg.isShowing()){status.setVisibility(View.GONE);image.setImageBitmap(bitmap);}});
-            }catch(Exception ex){ctx.runOnUiThread(()->status.setText("地图不可用，请核对高德权限或配额。"));}
+            }catch(Exception ex){ctx.runOnUiThread(()->{
+                access.publish();status.setText(ex instanceof AmapClient.Problem?ex.getMessage():"地图不可用，请核对高德权限或配额。");
+            });}
         },"route-map").start();
     }
     private void facts(SmartTools tools){
@@ -90,6 +101,7 @@ final class Chat {
         TextView toggle=button(summary+"  ▾",()->{});toggle.setOnClickListener(v->{boolean expanded=text.getVisibility()==View.VISIBLE;text.setVisibility(expanded?View.GONE:View.VISIBLE);toggle.setText(summary+(expanded?"  ▾":"  ▴"));});
         k.add(card,toggle);k.add(card,text);
         for(SmartTools.Trace trace:tools.traces)k.add(card,button(trace.title+" · 查看点位图",()->map(trace)),4);
+        if(!tools.api.warning().isEmpty())k.add(card,k.text(tools.api.warning(),13,RED,true),4);
         if(tools.missing)k.add(card,k.text("部分路线未查到，请核对后再出发。",13,RED,true),4);
         k.add(feed,card,12);append("note",summary+"\n"+tools.details.toString().trim());
     }
@@ -97,7 +109,7 @@ final class Chat {
     Chat(Kit kit,WebView w,FrameLayout h){
         k=kit;ctx=k.ctx;web=w;host=h;
         settings=UserSpace.of(ctx).getSharedPreferences("smart.planner",0);amap=new DeepSeekVault(UserSpace.of(ctx),true);
-        access=((MainActivity)ctx).aiAccess();
+        access=((MainActivity)ctx).aiAccess();policy=AiPolicy.forSession(ctx);
         db=new ChatBook(UserSpace.of(ctx));vault=new DeepSeekVault(UserSpace.of(ctx));
     }
     interface Reply{void receive(JSONObject data)throws Exception;}
@@ -140,7 +152,8 @@ final class Chat {
         k.add(bar,button("历史",this::history));k.add(bar,button("新对话",()->select(0)));
         k.add(screen,bar);
         LinearLayout tools=k.row();k.pad(tools,14,0);
-        TextView context=k.one((general()?"":"关联  ")+label,13,GREEN,true);
+        TextView context=k.one(label,12,GREEN,true);
+        context.setEllipsize(TextUtils.TruncateAt.MIDDLE);
         context.setOnClickListener(v->privacy());k.flex(tools,context);
         services=button("高德联查",this::configure);updateService();k.add(tools,services);
         k.add(tools,button(general()?"表单规划":"查看行程",()->{if(idle()){close();if(general())k.act("ai");}}));
@@ -161,7 +174,12 @@ final class Chat {
         display();
     }
     void sourceChanged(){
-        if(source!=null)source.setText((model.contains("pro")?"V4 Pro":"Flash")+"  ·  "+access.label()+"  /  数据与费用");
+        updateService();
+        if(source!=null){
+            boolean warn=!access.warning().isEmpty();
+            source.setText((model.contains("pro")?"V4 Pro":"Flash")+"  ·  "+access.label()+"  /  "+(warn?"额度提醒":"数据与费用"));
+            source.setTextColor(warn?RED:MUTED);
+        }
         if(keyButton!=null)keyButton.setVisibility(access.available()||access.shared()?View.GONE:View.VISIBLE);
     }
     private void privacy(){
@@ -173,7 +191,7 @@ final class Chat {
         b.show();
     }
     private String disclosure(){
-        return (access.shared()?"管理员付费，内容经过账号服务器转发。":"个人密钥直连，费用由你承担。")+"发送时将问题和最近最多 16 条对话"+(general()?"":"、本方案的行程标题、时间、交通选项、预算及分类支出汇总")+"提交给 DeepSeek，可能产生 API 费用。"+(access.thinking()?"深度思考可能增加耗时和用量。":"")+(access.webSearch()?"开启联网搜索后，会额外用 Flash 查询当前问题、目的地和日期，可能增加用量。":"")+"开启联查时，高德会接收查询条件，DeepSeek 会接收查询结果。照片、账目备注及同行人姓名字段不发送。";
+        return (access.warning().isEmpty()?"":"共享额度提醒\n"+access.warning()+"\n\n")+(access.shared()?"管理员付费，内容经过账号服务器转发。":"个人密钥直连，费用由你承担。")+"发送时将问题和最近最多 16 条对话"+(general()?"":"、本方案的行程标题、时间、交通选项、预算及分类支出汇总")+"提交给 DeepSeek，可能产生 API 费用。"+(access.thinking()?"深度思考可能增加耗时和用量。":"")+(access.webSearch()?"开启联网搜索后，会额外用 Flash 查询当前问题、目的地和日期，可能增加用量。":"")+"开启联查时，高德会接收查询条件，DeepSeek 会接收查询结果。照片、账目备注及同行人姓名字段不发送。";
     }
     private void display(){
         feed.removeAllViews();editor.setText("");
@@ -293,9 +311,6 @@ final class Chat {
     private void submit(){
         String question=editor.getText().toString().trim();if(question.isEmpty()||!idle())return;
         if(!access.available()){privacy();return;}
-        if(!access.webSearch()&&amap.hasKey()&&!settings.contains("enabled")){
-            configure();toast("首次使用，请先选择是否开启高德联查，再发送问题");return;
-        }
         if(question.matches("(?s).*[0-9A-Fa-f]{32}.*")||question.matches("(?s).*sk-[a-zA-Z0-9_-]{16,}.*")){toast("请勿在对话中发送密钥");return;}
         if(thread==0)new AlertDialog.Builder(ctx).setTitle("在此会话中使用 DeepSeek？").setMessage(disclosure()).setNegativeButton("取消",null).setPositiveButton("同意并发送",(d,i)->start(question)).show();
         else start(question);
@@ -307,18 +322,23 @@ final class Chat {
         port("read","{}",data->{
             if(!scope.equals(data.getString("scope"))){fail("方案已变化，请重新打开助手。");return;}
             model=data.getString("model");
-            boolean enabled=connected();
             JSONObject place=data.optJSONObject("context");
-            JSONArray prompt=ChatPrompt.compose(place,q,db.rows(thread,0),search,enabled,reserve);
+            List<String[]> history=db.rows(thread,0);
+            int buffer=reserve;
             if(thread==0){feed.removeAllViews();heading.setText(q);}
             append("user",q);bubble("user",q);editor.setText("");
             TextView live=bubble("assistant",search?(thinking?"正在联网检索并思考…":"正在核对联网资料…"):thinking?"正在深度思考…":"正在连接…");bottom();
             DeepSeekTransport job=new DeepSeekTransport(thinking);request=job;
-            access.authorize(job,()->new Thread(()->{
+            access.authorize(job,access.mapEnabled(),mapSource->new Thread(()->{
                 DeepSeekTransport.Result result;
                 SmartTools session=null;
                 try{
-                    if(enabled)session=new SmartTools(amap.read(),job,step->ctx.runOnUiThread(()->{if(request==job){live.setText(step);bottom();}}));
+                    if(mapSource!=null)try{
+                        session=new SmartTools(new AmapClient(policy,amap,mapSource),job,step->ctx.runOnUiThread(()->{if(request==job){live.setText(step);bottom();}}));
+                    }catch(Exception unavailable){
+                        ctx.runOnUiThread(()->{if(request==job)toast("高德暂不可用，本次继续对话。");});
+                    }
+                    JSONArray prompt=ChatPrompt.compose(place,q,history,search,session!=null,buffer);
                     result=job.assistant(job.relayed()?null:vault.read(),model,prompt,text->ctx.runOnUiThread(()->{
                         if(request!=job)return;
                         boolean follow=feed.getHeight()-scroll.getHeight()-scroll.getScrollY()<k.dp(70);

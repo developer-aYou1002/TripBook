@@ -15,9 +15,8 @@ final class SmartTools implements DeepSeekTransport.Tools {
     final StringBuilder details=new StringBuilder();
     final JSONArray legs=new JSONArray();
     int count,hits,tools;boolean missing;
-    private final String key;
-    SmartTools(String secret,DeepSeekTransport job,Consumer<String> progress){
-        this.key=secret;this.api=new AmapClient(secret);this.job=job;this.progress=progress;
+    SmartTools(AmapClient client,DeepSeekTransport job,Consumer<String> progress){
+        this.api=client;this.job=job;this.progress=progress;
         api.meter=()->{check();if(count>=24)throw new AmapClient.Problem("本次高德查询已达上限");count++;};
     }
     void check()throws AmapClient.Problem{
@@ -54,7 +53,7 @@ final class SmartTools implements DeepSeekTransport.Tools {
     }
     private String clean(String value)throws Exception{
         String v=value.trim();
-        if(v.isEmpty()||v.length()>48||v.contains(key)||v.matches("(?is).*(sk-|[0-9]{7}|[a-z0-9]{28}|[\\p{Cntrl}@:/?=&]).*"))throw new AmapClient.Problem("请仅提供简短公共地名");
+        if(v.isEmpty()||v.length()>48||api.containsKey(v)||v.matches("(?is).*(sk-|[0-9]{7}|[a-z0-9]{28}|[\\p{Cntrl}@:/?=&]).*"))throw new AmapClient.Problem("请仅提供简短公共地名");
         return v;
     }
     private void report(String s){progress.accept("高德  ·  "+s+"\n已请求 "+count+" / 24 次   ·   复用 "+hits+" 次");}

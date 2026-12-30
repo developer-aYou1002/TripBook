@@ -122,16 +122,25 @@ final class SyncTransport {
     }
     static Failure error(int code,String route) {return error(code,route,"");}
     private static Failure error(int code,String route,String reason) {
+        if(route.equals("ai/amap")){
+            switch(code){
+                case 400:return new Failure(code,"高德查询参数不完整，请核对地点和交通方式。");
+                case 401:return new Failure(code,"登录已失效，请重新登录。");
+                case 403:case 409:return new Failure(code,"高德共享授权已变化，请到「API 授权管理」刷新。");
+                case 429:return new Failure(code,"quota_exceeded".equals(reason)?"高德共享额度已用完，请在「API 授权管理」查看用量。":"高德调用过于频繁，请稍后重试。");
+                default:return new Failure(code,"高德共享暂不可用，请联系管理员核对密钥、权限和服务版本。");
+            }
+        }
         if(route.startsWith("ai/")){
             switch(code){
-                case 400:return new Failure(code,"请刷新 AI 使用方式后再试。");
+                case 400:return new Failure(code,"请刷新 API 授权后再试。");
                 case 401:return new Failure(code,"登录已失效，请重新登录。");
-                case 403:return new Failure(code,"当前账号无权管理 AI 使用方式。");
+                case 403:return new Failure(code,"当前账号无权管理 API 授权。");
                 case 404:return new Failure(code,"请更新 Windows 服务或刷新账号列表。");
                 case 409:return new Failure(code,"设置已变化，请刷新并核对后再操作。");
                 case 413:return new Failure(code,"账号列表过大，请联系管理员。");
                 case 429:return new Failure(code,"操作过于频繁，请稍后重试。");
-                default:return new Failure(code,"暂时无法确认 AI 使用方式，请稍后再试。");
+                default:return new Failure(code,"暂时无法确认 API 授权，请稍后再试。");
             }
         }
         if(route.startsWith("auth/")){
@@ -195,14 +204,30 @@ final class SyncTransport {
             return new JSONObject(new String(data,0,size,StandardCharsets.UTF_8)).optString("error","");
         }catch(Exception ignored){return "";}
     }
+    // Only allow the native map client to send a fixed API path and public
+    // query parameters to the selected account service. Never send its Key.
+    byte[] map(String token,String operation,JSONObject params)throws Exception{
+        if(!accountService||origin.matches("https://(?:restapi[.]amap[.]com|api[.]deepseek[.]com)(?::[0-9]+)?"))
+            throw new Failure(0,"请核对账号服务器。");
+        if(token==null||!token.matches("[a-zA-Z0-9_-]{43}"))throw error(401,"ai/amap");
+        if(!operation.matches("v3/(geocode/geo|weather/weatherInfo|place/text|staticmap)|v5/direction/(driving|walking|transit/integrated|bicycling|electrobike)")
+            ||params==null||params.has("key")||params.toString().contains(token))throw error(400,"ai/amap");
+        String body=new JSONObject().put("path",operation).put("params",params).toString();
+        if(body.length()>4096)throw error(400,"ai/amap");
+        return raw("POST","ai/amap",token,body,operation.equals("v3/staticmap"));
+    }
     private JSONObject request(String method,String route,String token,String body) throws Exception {
+        byte[] bytes=raw(method,route,token,body,false);
+        return bytes==null?null:new JSONObject(new String(bytes,StandardCharsets.UTF_8));
+    }
+    private byte[] raw(String method,String route,String token,String body,boolean image) throws Exception {
         String path=route.equals("manifest.webmanifest")?"/manifest.webmanifest":"/v1/"+route;
         HttpsURLConnection c=(HttpsURLConnection)new URL(origin+path).openConnection();
         try {
             boolean checking=route.equals("auth/me")||route.equals("ai/policy");
             c.setConnectTimeout(checking?2800:10000);c.setReadTimeout(checking?4000:20000);
             c.setInstanceFollowRedirects(false);c.setUseCaches(false);c.setRequestMethod(method);
-            c.setRequestProperty("Accept","application/json");
+            c.setRequestProperty("Accept",image?"image/png,image/jpeg":"application/json");
             c.setRequestProperty("Cache-Control","no-store");
             if(token!=null){
                 if(!token.matches("[A-Za-z0-9_-]{12,512}"))throw new Failure(0,"设备凭证格式异常。");
@@ -217,8 +242,8 @@ final class SyncTransport {
             }
             int status=c.getResponseCode();
             if(status==204&&route.startsWith("trip?"))return null;
-            if(status!=200&&status!=201)throw error(status,route,(route.startsWith("auth/")||route.equals("join"))?reason(c):"");
-            int limit=(route.equals("join")||route.startsWith("trip?")||route.equals("cloud/read")
+            if(status!=200&&status!=201)throw error(status,route,(route.startsWith("auth/")||route.equals("join")||route.equals("ai/amap"))?reason(c):"");
+            int limit=route.equals("ai/amap")?2*1024*1024:(route.equals("join")||route.startsWith("trip?")||route.equals("cloud/read")
                     ||route.equals("cloud/restore"))?MAX_WIRE:route.startsWith("ai/")?1024*1024:128*1024;
             if(c.getContentLengthLong()>limit)throw error(413,route);
             try(InputStream in=c.getInputStream();ByteArrayOutputStream data=new ByteArrayOutputStream()){
@@ -227,7 +252,7 @@ final class SyncTransport {
                     if(data.size()+n>limit)throw error(413,route);
                     data.write(buf,0,n);
                 }
-                return new JSONObject(data.toString("UTF-8"));
+                return data.toByteArray();
             }
         } finally { c.disconnect(); }
     }

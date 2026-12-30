@@ -16,6 +16,9 @@ final class TravelTools {
     private static final ExecutorService io=Executors.newFixedThreadPool(2);
     private final Kit k;
     private final DeepSeekVault vault;
+    private final AiPolicy policy;
+    private final TextView source;
+    private AiPolicy.State displayed;
     private final LinearLayout box,result;
     private final EditText city,query;
     private Dialog dialog;
@@ -46,10 +49,26 @@ final class TravelTools {
     private static TextView button(Kit k,String name,boolean blue,Runnable click){
         TextView b=k.btn(name,null,blue);b.setOnClickListener(v->click.run());return b;
     }
-    static void settings(Kit k){
+    static void settings(Kit k){settings(k,()->((MainActivity)k.ctx).refreshProfile());}
+    static void settings(Kit k,Runnable done){
+        AiAccess access=((MainActivity)k.ctx).aiAccess();
         DeepSeekVault keys=new DeepSeekVault(UserSpace.of(k.ctx),true);
         LinearLayout box=k.col();boolean has=keys.hasKey();
-        k.add(box,k.text(has?"已配置高德 Web 服务 Key":"高德 Web 服务 Key",17,INK,true));
+        android.content.SharedPreferences prefs=UserSpace.of(k.ctx).getSharedPreferences("smart.planner",0);
+        android.widget.Switch toggle=new android.widget.Switch(k.ctx);
+        toggle.setText("高德联查");toggle.setTextSize(17);toggle.setTextColor(INK);
+        toggle.setChecked(access.mapEnabled());toggle.setMinHeight(k.dp(46));
+        k.add(box,toggle);
+        TextView label=k.text("",14,LINK,true);k.add(box,label,4);
+        Runnable updateLabel=()->{
+            label.setText("联查 · "+access.mapStatus()+"   /   "+(access.mapShared()?"管理员提供":"自行配置"));
+            toggle.setThumbTintList(android.content.res.ColorStateList.valueOf(toggle.isChecked()?BLUE:MUTED));
+            toggle.setTrackTintList(android.content.res.ColorStateList.valueOf(toggle.isChecked()?0xffb3d1ff:LINE));
+        };
+        toggle.setOnCheckedChangeListener((button,on)->{prefs.edit().putBoolean("enabled",on).apply();updateLabel.run();done.run();});
+        updateLabel.run();
+        k.add(box,k.text(access.mapShared()?"查询经账号服务器转发，使用管理员额度。个人密钥保留，当前不会使用。":"联查仅控制 AI 自动查询。手动查询与联网搜索可独立使用。",13,MUTED,false),7);
+        k.add(box,k.text(has?"个人高德 Key · 已保存":"个人高德 Key",16,INK,true),20);
         k.add(box,k.text("在高德开放平台创建应用，添加「Web 服务」类型的 Key。天气、地点搜索和地图预览共用此密钥，调用会消耗高德配额。",14,MUTED,false),8);
         EditText secret=input(k,has?"输入新 Key 可替换":"粘贴高德 Web 服务 Key","");
         secret.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);
@@ -60,6 +79,7 @@ final class TravelTools {
         LinearLayout footer=k.row();TextView save=k.btn("保存密钥",null,true);
         TextView erase=k.btn("移除",null,false);if(has){k.add(footer,erase);k.gap(footer,8);}k.flex(footer,save);
         Dialog dialog=NativePanels.local(k,"天气与地图设置",box,footer);
+        dialog.setOnDismissListener(d->done.run());
         Consumer<String> update=value->{
             save.setEnabled(false);erase.setEnabled(false);
             io.execute(()->{
@@ -78,13 +98,15 @@ final class TravelTools {
     }
     private TravelTools(Kit kit,String region,String date,String place){
         k=kit;target=date;vault=new DeepSeekVault(UserSpace.of(k.ctx),true);
+        policy=AiPolicy.forSession(k.ctx);source=k.text("",13,MUTED,false);
+        showSource();
         boolean weather=place==null;
         box=k.col();result=k.col();
         city=input(k,"城市或区县，如南澳县",region);
         query=input(k,"输入景点、车站或餐厅名称",weather?"":place);
         k.add(box,k.text(weather?"查询地区":"搜索城市 · 可选",13,MUTED,true));k.add(box,city,6);
         if(!weather)k.add(box,query,8);
-        k.add(box,k.text(weather?"只向高德发送查询地区。请核对预报日期。":"只向高德发送查询条件或所选坐标。定位和导航由外部地图处理。",13,MUTED,false),9);
+        k.add(box,source,9);
         LinearLayout row=k.row();
         k.flex(row,button(k,weather?"查询天气":"搜索地点",true,()->{
             String c=city.getText().toString().trim(),q=query.getText().toString().trim();
@@ -93,7 +115,7 @@ final class TravelTools {
             if(weather)load(result,api->api.weather(c),this::weather);
             else load(result,api->api.places(c,q),this::places);
         }));
-        k.gap(row,8);k.add(row,button(k,"接口设置",false,()->settings(k)));k.add(box,row,12);
+        k.gap(row,8);k.add(row,button(k,"接口设置",false,()->settings(k,this::showSource)));k.add(box,row,12);
         if(!weather)k.add(box,button(k,"直接用高德搜索 · 无需 Key",false,()->{
             String q=query.getText().toString().trim();
             if(q.isEmpty()){query.setError("请输入地点");return;}
@@ -104,18 +126,28 @@ final class TravelTools {
         dialog=NativePanels.local(k,weather?"目的地天气":"地图与导航",box,null);
         dialog.setOnDismissListener(d->seq++);
     }
+    private void showSource(){
+        displayed=policy.cached();
+        source.setText(displayed.mapShared?"高德 · "+displayed.mapLabel()+"，查询条件和坐标会经过账号服务器。":
+            (vault.hasKey()?"高德 · 个人密钥，直接发送查询条件或坐标。":"高德 · 自行配置。请在接口设置中填写密钥。"));
+    }
     interface Task<T>{T run(AmapClient api)throws Exception;}
     private <T> void load(LinearLayout container,Task<T> task,Consumer<T> done){
-        if(!vault.hasKey()){settings(k);return;}
+        AiPolicy.State selected=displayed;
         int id=container==result?++seq:seq;
         container.removeAllViews();TextView loading=k.text("正在查询高德…",14,BLUE,false);k.add(container,loading,8);
         io.execute(()->{
             try{
-                T value=task.run(new AmapClient(vault.read()));
-                k.ctx.runOnUiThread(()->{if(id==seq&&dialog.isShowing()){container.removeAllViews();done.accept(value);}});
+                AmapClient api=AmapClient.manual(policy,vault,selected);
+                T value=task.run(api);
+                k.ctx.runOnUiThread(()->{
+                    if(id!=seq||!dialog.isShowing()||!policy.current())return;
+                    container.removeAllViews();done.accept(value);
+                    if(!api.warning().isEmpty())k.add(container,k.text(api.warning(),13,RED,true),8);
+                });
             }catch(Exception e){
                 String error=e instanceof AmapClient.Problem?e.getMessage():"查询失败，请检查网络、密钥或稍后重试。";
-                k.ctx.runOnUiThread(()->{if(id==seq&&dialog.isShowing()){loading.setTextColor(RED);loading.setText(error);}});
+                k.ctx.runOnUiThread(()->{if(id==seq&&dialog.isShowing()){showSource();loading.setTextColor(RED);loading.setText(error);}});
             }
         });
     }

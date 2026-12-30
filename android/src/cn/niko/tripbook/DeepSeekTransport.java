@@ -37,10 +37,18 @@ final class DeepSeekTransport {
         service=origin;session=token;return true;
     }
     boolean relayed(){return service!=null;}
+    private static boolean exhausted(HttpsURLConnection request){
+        try(InputStream error=request.getErrorStream()){
+            if(error==null)return false;
+            byte[] data=new byte[1024];int size=0,n;
+            while(size<data.length&&(n=error.read(data,size,data.length-size))>0)size+=n;
+            return "quota_exceeded".equals(new JSONObject(new String(data,0,size,StandardCharsets.UTF_8)).optString("error"));
+        }catch(Exception ignored){return false;}
+    }
     private Result failure(int code){
         if(relayed())switch(code){
             case 401:return Result.fail("账号登录已失效，请重新登录。");
-            case 403:case 409:return Result.fail("共享授权已变化，请到「我的 → AI 使用方式」核对。");
+            case 403:case 409:return Result.fail("共享授权已变化，请到「我的 → API 授权管理」核对。");
             case 402:return Result.fail("管理员的 DeepSeek 余额不足，请联系管理员。");
             case 429:return Result.fail("共享 AI 正忙或调用过于频繁，请稍后重试。");
             case 404:case 502:case 503:return Result.fail("共享 AI 暂不可用，请联系管理员核对服务和密钥。");
@@ -347,6 +355,7 @@ final class DeepSeekTransport {
             if(status!=200){
                 if(thinking&&!search&&!test&&status==400&&relayed())return Result.fail("深度思考请求未被接受，请核对 Windows 服务版本和输入，或关闭深度思考后重试。");
                 if(search&&status==400&&relayed())return Result.fail("请核对 Windows 服务版本是否支持联网搜索。");
+                if(status==429&&relayed()&&exhausted(connection))return Result.fail("DeepSeek 共享额度已用完，请在「API 授权管理」查看用量。");
                 return failure(status);
             }
             if(!search&&sink!=null)try(InputStream in=connection.getInputStream()){return stream(in,key,sink);}
