@@ -1,4 +1,5 @@
-// Account boundary, delayed edits and optional real 3.5 service worker upgrade.
+// Account boundary and real service worker replacement. Use --from-362 for
+// a 3.6.2 source with account-scoped data (the default old source is 3.5).
 // Run after node pwa/build.mjs. TRIPBOOK_PREVIOUS_WEB may point to the old
 // build folder containing pwa-assets.json. Uses loopback and synthetic data.
 const {webkit,chromium,devices}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
@@ -8,7 +9,7 @@ const fs=require('node:fs'),http=require('node:http'),path=require('node:path');
 const {invite}=require('./pwa-login.cjs');
 async function main(){
  const proc=spawn(process.execPath,['pwa/serve.mjs'],{env:{...process.env,PORT:0,TRIPBOOK_TEST_INVITE:invite,TRIPBOOK_ADMIN:randomBytes(32).toString('hex')}});
- const previous=process.env.TRIPBOOK_PREVIOUS_WEB;
+ const previous=process.env.TRIPBOOK_PREVIOUS_WEB,from362=!!previous&&process.argv.includes('--from-362');
  let browser,proxy,upgrading=!!previous;
  try{
    const [line]=await Promise.race([once(proc.stdout,'data'),once(proc,'exit').then(()=>{throw Error('Preview failed')})]);
@@ -58,7 +59,7 @@ async function main(){
      await click('files');await click('webswitch');await tap('退出并切换');await locked(p);
    };
    await p.goto(url);
-   if(!upgrading){await locked(p);await login('海浪甲')}
+   if(!upgrading||from362){await locked(p);await login('海浪甲')}
    else{
      await ready();await click('files');await click('webAccount');await login('海浪甲');
      await tap('关闭');
@@ -71,6 +72,37 @@ async function main(){
    await click('files');await click('webAccount');await tap('开启云同步');
    await p.locator('#tb-sync select').selectOption('weekend');await tap('确认开启');
    await p.locator('#tb-sync').getByText('管理共享',{exact:true}).waitFor();await tap('关闭');
+   if(from362){
+     assert.equal(await p.evaluate(()=>typeof window.tripSync.review),'undefined');
+     await click('home');
+     // Leave an unsynced legacy edit in the account's private database.
+     await p.locator('.web-sync').first().click();await tap('管理共享');await tap('暂停自动同步');await tap('关闭');
+     await ctx.setOffline(true);await p.goto(url);await ready();
+     await p.evaluate(async()=>{
+       const copy=normalize(allTrips.get('weekend'));copy.title='旧版离线修改';put(copy);await PWAStore.flush();
+     });
+     await ctx.setOffline(false);
+     upgrading=false;
+     await p.evaluate(async()=>await (await navigator.serviceWorker.getRegistration()).update());
+     await p.waitForFunction(async()=>!!(await navigator.serviceWorker.getRegistration())?.waiting);
+     await p.close();p=await ctx.newPage();await p.waitForTimeout(600);await p.goto(url);
+
+     await ready();
+     assert.equal(await p.evaluate(()=>typeof window.tripSync.review),'function');
+     assert.deepEqual(await p.evaluate(()=>{const t=allTrips.get('weekend'),x=t.plans[0].entries[0];return [allTrips.size,x.amount,x.memo,t.title,TripSync.status().count,TripSync.status().pending]}),[2,88.66,'旧版备注','旧版离线修改',1,1]);
+     await ctx.setOffline(true);await p.reload();await ready();await click('open:weekend');await click('ledger');
+     await click('billEdit:bill');await click('billRemove:bill');await click('confirm');
+     await p.click('[data-review="trash"]');await tap('恢复这笔');await tap('确认恢复');
+     await p.locator('#tb-sync').getByText(/已恢复这笔费用/).waitFor();await tap('关闭');
+     assert.deepEqual(await p.evaluate(()=>{const t=allTrips.get('weekend'),x=t.plans[0].entries[0];return [x.amount,x.memo,x.id,t.journal.events.map(e=>e.type)]}),[88.66,'旧版备注','bill',['restore','delete']]);
+     await click('overview');await click('home');await ctx.setOffline(false);
+     await p.locator('.web-sync').first().click();await tap('立即同步');
+     await p.locator('#tb-sync [role=status]').getByText(/已上传|双方已同步/).waitFor();
+     await tap('关闭');assert.equal(await p.evaluate(()=>TripSync.status().pending),0);
+     assert.deepEqual(failures,[]);
+     console.log('OK 3.6.2 -> 3.7 worker refresh, account, paused grant, unsynced title, old receipt + memo, offline restart, restore and resync');
+     return;
+   }
    if(upgrading){
      upgrading=false;
      await p.evaluate(async()=>await (await navigator.serviceWorker.getRegistration()).update());
