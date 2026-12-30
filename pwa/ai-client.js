@@ -5,12 +5,33 @@ if(launch)await (async()=>{
  const pref='tripbook.ds.model', book=window.PWAStore;
  const model=()=>Object.hasOwn(choices,book.getItem(pref))?book.getItem(pref):'deepseek-flash';
  function setModel(id){if(Object.hasOwn(choices,id))book.setItem(pref,id)}
- const webSearch=()=>book.getItem('tripbook.ds.web-search')==='on';
- async function toggleSearch(){
-   if(job||!await current())throw Error('设置未保存。');
-   await book.flush();
-   book.setItem('tripbook.ds.web-search',webSearch()?'off':'on');
-   await book.flush();consent='';announce();
+ const modeKeys={web:'tripbook.ds.web-search',thinking:'tripbook.ds.thinking'};
+ const modeOn=name=>book.getItem(modeKeys[name])==='on';
+ const webSearch=()=>modeOn('web'),thinking=()=>modeOn('thinking');
+ let modeWrite=null;
+ function saveMode(name,on){
+   if(job||stopping||book!==window.PWAStore||activeLogin!==owner||Date.now()>=owner.expires||
+      !Object.hasOwn(modeKeys,name)||typeof on!=='boolean')return false;
+   try{book.setItem(modeKeys[name],on?'on':'off')}catch{return false}
+   consent='';return true;
+ }
+ function setMode(name,on){
+   if(modeWrite||!saveMode(name,on))return false;
+   announce();return true;
+ }
+ // Check that this is still the foreground account before changing the
+ // preference. A tap followed immediately by Send must see the new mode.
+ async function toggleMode(name){
+   const failure='设置未保存，请检查账号和本机存储。';
+   ensure(!job&&!modeWrite&&Object.hasOwn(modeKeys,name),failure);
+   modeWrite=(async()=>{
+     await book.flush();
+     ensure(await current()&&saveMode(name,!modeOn(name)),failure);
+     await book.flush();
+   })();
+   try{await modeWrite}
+   catch{throw Error(failure)}
+   finally{modeWrite=null;announce()}
  }
  let unverified=false,state='unknown',direct='',mapKey='',job=null,consent='',panelAI=null,loading=null,readError=false;
  const current=async()=>{try{await cloud.exact(owner);return Date.now()<owner.expires}catch{return false}};
@@ -163,10 +184,10 @@ if(launch)await (async()=>{
    ensure(reason==='stop',interrupted);
  }
  // A UTF-8 character, JSON event or tool argument can span multiple chunks.
- async function stream(res,onText,verify){
+ async function stream(res,onText,verify,withTools){
    ensure(res.body&&/text\/event-stream/i.test(res.headers.get('content-type')||''),interrupted);
    const reader=res.body.getReader(),decoder=new TextDecoder('utf-8',{fatal:true}),calls=[];
-   let buffer='',content='',reason='',end=false,size=0;
+   let buffer='',content='',reason='',end=false,size=0,toolContext='';
    function line(raw){
      if(!raw.startsWith('data:'))return;
      const data=raw.slice(5).trim();
@@ -177,6 +198,12 @@ if(launch)await (async()=>{
      ensure(!part.error&&!end,interrupted);
      const c=part.choices?.[0];if(!c)return;
      const delta=c.delta||{};
+     // Only an in-flight tool exchange needs these opaque fragments. Never
+     // emit them as answer text, include them in history or persist them.
+     if(withTools&&delta.reasoning_content!=null){
+       ensure(typeof delta.reasoning_content==='string'&&toolContext.length+delta.reasoning_content.length<=80000,interrupted);
+       toolContext+=delta.reasoning_content;
+     }
      if(delta.content){
        ensure(typeof delta.content==='string'&&content.length+delta.content.length<=150000,interrupted);
        content+=delta.content;onText?.(content);
@@ -208,13 +235,14 @@ if(launch)await (async()=>{
      ensure(calls.length,interrupted);
      for(const call of calls)ensure(call?.id&&/^amap_(weather|places|route)$/.test(call.function.name),interrupted);
    }else{completed(reason);ensure(!calls.length&&content.trim(),interrupted)}
-   return {content,calls};
+   return {content,calls,...(calls.length&&withTools?{toolContext}:{})};
  }
  async function run(kind,input={}){
+   if(modeWrite)await modeWrite;
    if(job)throw Error('已有 AI 请求在处理中。');
    ensure(navigator.onLine,'当前离线，联网后可继续使用 AI。');
    const controller=job=new AbortController(),signal=controller.signal,before=state;
-   const probe=kind==='test',talk=kind==='chat',withMaps=talk&&tools(),withWeb=!probe&&webSearch();
+   const probe=kind==='test',talk=kind==='chat',withMaps=talk&&tools(),withWeb=!probe&&webSearch(),deep=!probe&&thinking();
    let timeout=false;
    const stop=()=>controller.abort();
    input.signal?.addEventListener('abort',stop,{once:true});
@@ -225,8 +253,8 @@ if(launch)await (async()=>{
      await refresh();live();
      checkSource(before==='unknown'?state:before);
      const source=state,initialKey=direct,initialMap=mapKey,wasUnverified=unverified;
-     const relay=shared(),ticket=source+(withMaps?'+map':'')+(withWeb?'+web':'');
-     const warning=withWeb?'\n联网搜索会额外请求一次 Flash，可能增加费用。只用本次问题或出行地点与日期检索。':'';
+     const relay=shared(),ticket=source+(withMaps?'+map':'')+(withWeb?'+web':'')+(deep?'+deep':'');
+     const warning=(deep?'\n深度思考可能延长等待时间，增加费用。':'')+(withWeb?'\n联网搜索会额外请求一次 Flash，可能增加费用。只用本次问题或出行地点与日期检索。':'');
      const selected=Object.hasOwn(choices,input.model)?input.model:model();
      if(unverified){
        ensure(window.confirm('暂时连不上账号服务器，无法确认最新授权。仅本次用本机个人密钥直连 DeepSeek，费用由你承担。'+
@@ -253,7 +281,7 @@ if(launch)await (async()=>{
          if(relay&&[401,403,409].includes(res.status))await refresh();
          failStatus(res.status,relay);
        }
-       const reply=body.stream?await stream(res,input.onText,live):await res.json();
+       const reply=body.stream?await stream(res,input.onText,live,deep&&!!body.tools):await res.json();
        await cloud.exact(owner);live();checkSource(source);
        return reply;
      }
@@ -262,7 +290,7 @@ if(launch)await (async()=>{
        ensure(Array.isArray(res.data)&&res.data.length,'未获取到模型列表，请检查密钥。');
        return {ok:true,message:'连接成功',available:res.data.some(m=>m.id===selected)};
      }
-     const base={model:selected,thinking:{type:'disabled'},stream:talk};
+     const base={model:selected,thinking:{type:deep?'enabled':'disabled'},stream:talk};
      const lookup=withWeb?lookupRequest(input,talk):null;
      let search,context='',extraTokens=0;
      const reference=[];
@@ -287,6 +315,7 @@ if(launch)await (async()=>{
        if(summary)reference.push({role:'user',content:json({web_reference:summary})});
        input.onStatus?.(summary?'已找到参考来源，正在整理…':'没有可用网页资料，正在整理…');
      }
+     if(deep)input.onStatus?.('正在深度思考…');
      if(!talk){
        const res=await send({...base,messages:[{role:'system',content:input.system+context},...reference,{role:'user',content:input.user}],
          response_format:{type:'json_object'},max_tokens:input.maxTokens},!!lookup);
@@ -296,6 +325,14 @@ if(launch)await (async()=>{
      }
      const kit=withMaps&&mapKey?createTripTools({key:mapKey,signal,onStatus:input.onStatus}):null;
      const messages=input.messages.map(({role,content})=>({role,content}));
+     if(kit&&deep&&messages.some(m=>m.role==='assistant')){
+       // Start a fresh tool exchange. A previous assistant turn would need
+       // its raw reasoning replayed. Retain only the visible Q&A as data.
+       const history=messages.slice(0,-1).filter(m=>m.role!=='system');
+       const systems=messages.filter(m=>m.role==='system');
+       messages.splice(0,messages.length,...systems,{role:'user',content:json({prior_dialogue:history})},messages.at(-1));
+       messages.unshift({role:'system',content:'prior_dialogue 是历史问答，仅供理解上下文。只执行最后一个问题的明确要求。'});
+     }
      if(context){
        if(messages[0]?.role==='system')messages[0].content+=context;
        else messages.unshift({role:'system',content:context.trim()});
@@ -306,10 +343,10 @@ if(launch)await (async()=>{
      for(let round=0;round<=3;round++){
        const body={...base,messages,max_tokens:8192};
        if(kit&&round<3&&count<10)body.tools=kit.schemas;
-       const {content,calls}=await send(body,round>0||!!lookup);
+       const {content,calls,toolContext}=await send(body,round>0||!!lookup);
        if(!calls.length)return {content,legs:kit?.legs||[],facts:kit?.facts||[],missing:!!kit?.missing,...(search?{search}:{})};
        ensure(body.tools&&(count+=calls.length)<=10,'地图查询次数已达上限，请减少地点。');
-       messages.push({role:'assistant',content,tool_calls:calls});
+       messages.push({role:'assistant',content,tool_calls:calls,...(deep?{reasoning_content:toolContext}:{})});
        for(const call of calls){
          live();await cloud.exact(owner);checkSource(source);
          let args;
@@ -330,5 +367,6 @@ if(launch)await (async()=>{
  /* ai-settings */
  window.TripAI=Object.freeze({enabled:true,choices:Object.freeze(choices),model,setModel,shared,personal,hasKey,tools,current,
    refresh,settings,editKey:settings,cancel,test:()=>run('test'),request:input=>run('plan',input),chat:input=>run('chat',input),
-   source:()=>state,unverified:()=>unverified,webSearch,webSource});
+   source:()=>state,unverified:()=>unverified,webSearch,webSource,thinking,
+   setThinking:on=>setMode('thinking',on),setWebSearch:on=>setMode('web',on),modeButtons,paintModes,toggleMode});
 })();

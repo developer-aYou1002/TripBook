@@ -91,11 +91,13 @@ html.tc-open,html.tc-open body{overflow:hidden;overscroll-behavior:none}
 #tb-chat .tc-primary{width:100%;min-height:46px;padding:8px}
 #tb-chat .tc-feed>.tc-primary{margin-top:17px}
 #tb-chat .tc-footer{flex:none;padding:10px 14px env(safe-area-inset-bottom);background:white;border-top:1px solid #e3ebf8}
-#tb-chat .tc-composer{display:flex;align-items:flex-end;gap:9px}
-#tb-chat textarea{flex:1;resize:none;min-height:46px;max-height:112px;font:400 16px/23px -apple-system,BlinkMacSystemFont,sans-serif;padding:10px 13px;border:1px solid #e1e8f1;border-radius:16px;background:#f5f7fb;color:var(--deep);outline:none;margin:0}
-#tb-chat textarea:focus{border-color:#8ab4f9}
-#tb-chat .tc-send{border-radius:50%;width:46px;height:46px;flex:none;font-size:14px}
+#tb-chat .tc-composer{border:1px solid #d5e1f0;border-radius:23px;background:white;padding:4px 10px 6px;box-shadow:0 2px 10px #11346e0a}
+#tb-chat .tc-composer:focus-within{border-color:#90b8f6;box-shadow:0 0 0 3px #1d69ef0d}
+#tb-chat textarea{display:block;width:100%;resize:none;min-height:44px;max-height:112px;font:400 16px/23px -apple-system,BlinkMacSystemFont,sans-serif;padding:10px 5px 5px;border:0;background:transparent;color:var(--deep);outline:none;margin:0;box-shadow:none}
+#tb-chat .tc-actions{display:flex;align-items:center;gap:6px;justify-content:space-between}
+#tb-chat .tc-send{border-radius:50%;width:44px;min-height:44px;height:44px;flex:none;font-size:14px}
+#tb-chat .tc-send:enabled:active{background:#124bac}
 #tb-chat .tc-send:disabled{background:#dce9fb;color:#4574b9;opacity:1}
 #tb-chat .tc-caption{width:100%;color:var(--sub);font-size:12px;min-height:37px;font-weight:520}
-@media(max-height:530px){#tb-chat .tc-footer{padding-bottom:6px}#tb-chat .tc-caption{display:none}#tb-chat .tc-head{padding-top:3px}}
-@media(max-width:355px){#tb-chat .tc-feed{padding-inline:11px}#tb-chat .tc-title{font-size:16px}#tb-chat .tc-context{padding-inline:12px}}
+@media(max-height:530px){#tb-chat textarea{max-height:68px}#tb-chat .tc-footer{padding-bottom:6px}#tb-chat .tc-caption{display:none}#tb-chat .tc-head{padding-top:3px}}
+@media(max-width:355px){#tb-chat .tc-footer{padding-inline:8px}#tb-chat .tc-feed{padding-inline:11px}#tb-chat .tc-title{font-size:16px}#tb-chat .tc-context{padding-inline:12px}}

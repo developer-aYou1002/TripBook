@@ -14,12 +14,13 @@
 #tb-ai-settings .tas-tabs button[aria-pressed=true]{background:#fff;box-shadow:0 2px 6px #163e7320}
 #tb-ai-settings .tas-tabs button[aria-pressed=false]{color:#58708c}
 #tb-ai-settings .tas-network{padding-top:6px}
-#tb-ai-settings [data-opt=web]{display:flex;gap:8px;align-items:center;width:100%;min-height:44px;padding:0;text-align:left;color:inherit;font-size:15px}
-#tb-ai-settings [data-opt=web] svg{width:21px;height:21px;flex:none;stroke:#1765cd;fill:none;stroke-width:1.6}
-#tb-ai-settings [data-opt=web] small{font-size:12px;font-weight:550;color:#526883;margin-left:3px;white-space:nowrap}
-#tb-ai-settings [data-opt=web] i{display:flex;align-items:center;margin-left:auto;width:48px;height:28px;border-radius:20px;padding:3px;box-sizing:border-box;background:#9aabc1;flex:none}
-#tb-ai-settings [data-opt=web] i:after{content:'';width:22px;height:22px;border-radius:50%;background:white;box-shadow:0 1px 4px #0b1a3930}
-#tb-ai-settings [data-opt=web][aria-checked=true] i{background:#1765cd;justify-content:flex-end}
+#tb-ai-settings .tas-network>div+div{border-top:1px solid #e6edf7;margin-top:12px;padding-top:5px}
+#tb-ai-settings [role=switch]{display:flex;gap:8px;align-items:center;width:100%;min-height:44px;padding:0;text-align:left;color:inherit;font-size:15px}
+#tb-ai-settings [role=switch] svg{width:21px;height:21px;flex:none;stroke:#1765cd;fill:none;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+#tb-ai-settings [role=switch] small{font-size:12px;font-weight:550;color:#526883;margin-left:3px;white-space:nowrap}
+#tb-ai-settings [role=switch] i{display:flex;align-items:center;margin-left:auto;width:48px;height:28px;border-radius:20px;padding:3px;box-sizing:border-box;background:#9aabc1;flex:none}
+#tb-ai-settings [role=switch] i:after{content:'';width:22px;height:22px;border-radius:50%;background:white;box-shadow:0 1px 4px #0b1a3930}
+#tb-ai-settings [role=switch][aria-checked=true] i{background:#1765cd;justify-content:flex-end}
 #tb-ai-settings p,#tb-ai-settings footer{font-size:13px;line-height:1.6;color:#526883;margin:1px 0 0}
 #tb-ai-settings input{width:0;min-width:0;flex:1;padding:11px 12px;font-size:16px;border-radius:12px;background:#f5f8fc;border:1px solid #dce6f1;color:#102a4b}
 #tb-ai-settings p+.tas-row{margin-top:10px}
@@ -41,3 +42,29 @@ body:has(#tb-ai-settings[open]){overflow:hidden}
 #screen[data-view=files] .web-identity{padding:14px 16px}
 #screen[data-view=files] .web-leave{margin:10px 0}
 #tb-ai-settings :focus-visible{outline:2px solid #4185df;outline-offset:1px;border-radius:10px}
+
+/* Keep the visible capsules compact, with 44px targets for touch. */
+.tb-ai-modes{display:flex;gap:8px;flex-wrap:wrap;align-items:center;max-width:100%}
+:is(#tb-chat,.dsRoot,body) .tb-ai-modes [data-ai-mode]{
+ display:inline-flex;align-items:center;justify-content:center;width:auto;height:auto;min-height:44px;
+ padding:0;margin:0;background:none;border:0;box-shadow:none;cursor:pointer;touch-action:manipulation;
+ -webkit-tap-highlight-color:transparent;border-radius:24px;letter-spacing:normal;color:#3d506c;
+ font:550 14px/1.3 -apple-system,BlinkMacSystemFont,"PingFang SC","Noto Sans SC",sans-serif
+}
+.tb-ai-modes [data-ai-mode] span{
+ box-sizing:border-box;display:inline-flex;align-items:center;gap:6px;padding:6px 12px;min-height:35px;
+ border-radius:24px;white-space:nowrap;border:1px solid #cfdae8;background:white;
+ transition:background-color .12s,border-color .12s,color .12s
+}
+:is(#tb-chat,.dsRoot,body) .tb-ai-modes [data-ai-mode] svg{
+ display:block;width:18px;height:18px;flex:none;stroke:currentColor;stroke-width:1.8;fill:none;
+ stroke-linecap:round;stroke-linejoin:round
+}
+.tb-ai-modes [data-ai-mode][aria-pressed=true] span{color:#1055c3;background:#e5f0ff;border-color:#94bcfa;font-weight:650}
+.tb-ai-modes [data-ai-mode]:enabled:active span{background:#d8e9ff}
+.tb-ai-modes [data-ai-mode]:focus-visible{outline:2px solid #4384eb;outline-offset:1px}
+.tb-ai-modes [data-ai-mode]:disabled{cursor:default;opacity:.58}
+@media(max-width:355px){
+ .tb-ai-modes{gap:5px}
+ .tb-ai-modes [data-ai-mode] span{padding-inline:8px;gap:4px;font-size:13px}
+}

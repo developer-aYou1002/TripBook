@@ -136,7 +136,21 @@
    const input=el(composer,'textarea');
    input.rows=1;input.maxLength=4000;input.placeholder=free?'说说你想去的地方…':'问行程、调时间、记一笔…';
    input.setAttribute('aria-label','输入问题');input.autocomplete='off';
-   const send=button(composer,'',()=>task?stop():submit(),'send');
+   const actions=el(composer,'div','actions');
+   actions.innerHTML=AI.modeButtons();
+   let switching=false;
+   actions.addEventListener('pointerdown',e=>{
+     if(document.activeElement===input&&e.target.closest('[data-ai-mode]'))e.preventDefault();
+   });
+   actions.addEventListener('click',async e=>{
+     const b=e.target.closest('[data-ai-mode]');
+     if(!b||b.disabled||switching||!alive())return;
+     switching=true;update();
+     try{await AI.toggleMode(b.dataset.aiMode)}
+     catch{if(alive())warn('设置未保存，请检查账号和本机存储。')}
+     finally{switching=false;if(alive())update()}
+   });
+   const send=button(actions,'',()=>task?stop():submit(),'send');
    const caption=button(footer,'',()=>panel('privacy'),'caption');
    const reserve=document.createElement('select');
    reserve.setAttribute('aria-label','到站预留');
@@ -145,7 +159,8 @@
    const follow=()=>feed.scrollTop+feed.clientHeight>=feed.scrollHeight-84;
    function bottom(){feed.scrollTop=feed.scrollHeight}
    function update(){
-     const busy=!!task||!!pending||applying;
+     const busy=!!task||!!pending||applying||switching;
+     AI.paintModes(actions,busy||diskError);
      history.disabled=fresh.disabled=settings.disabled=busy;
      info.disabled=caption.disabled=busy;
      const policy=AI.source(),self=policy==='personal'&&!AI.hasKey();
@@ -157,7 +172,7 @@
      caption.textContent=(AI.model().includes('pro')?'V4 Pro':'Flash')+'  ·  '+(reserve.value==='0'?'数据说明与返程保护':'预留 '+reserve.value+' 分钟')+'  ›';
      heading.textContent=view==='history'?'历史对话':view==='privacy'?'对话设置':thread?.title||'AI 旅行助手';
      footer.hidden=view!=='chat'||!!pending;
-     send.disabled=!!pending||applying||diskError||(!task&&!input.value.trim());
+     send.disabled=!!pending||applying||diskError||switching||(!task&&!input.value.trim());
      send.textContent=task?'停止':'';
      if(!task)icon(send,'send');
      send.setAttribute('aria-label',task?'停止生成':'发送');
@@ -215,9 +230,10 @@
    function fill(value){
      input.value=value;resize();input.focus({preventScroll:true});input.setSelectionRange(value.length,value.length);
    }
-   function resize(){
-     input.style.height='0px';input.style.height=Math.min(input.scrollHeight,112)+'px';update();
+   function sizeDraft(){
+     input.style.height='0px';input.style.height=Math.min(input.scrollHeight+2,112)+'px';
    }
+   function resize(){sizeDraft();update()}
    input.oninput=resize;
    input.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing&&(e.metaKey||e.ctrlKey)){e.preventDefault();submit()}};
    function welcome(){
@@ -237,12 +253,13 @@
      const row=el(config,'label','row','返程到站预留');row.append(reserve);
      reserve.onchange=update;
      el(config,'div','hint','仅影响本次打开助手期间的新建议，不会缩短已有预留。');
-     button(config,'模型、密钥、联网搜索与高德  ›',()=>settings.click());
+     button(config,'模型、密钥与工具  ›',()=>settings.click());
      el(feed,'div','section','哪些信息会被发送？');
      const b=el(feed,'div','card');
      el(b,'div','',AI.source()==='unknown'?'发送前会核对密钥使用方式。':AI.shared()?'管理员付费，内容由账号服务器转发。':'个人密钥直连，费用由你承担。');
      el(b,'div','hint','发送时，DeepSeek 会接收问题、最近最多 8 轮完整对话'+
        (free?'。自由对话不读取你的旅行。':'，以及此方案的行程标题、时间、交通选项、预算和分类支出汇总。照片、同行人姓名字段和账目备注不发送。'));
+     el(b,'div','hint','深度思考可能增加费用和等待时间，思考过程不会显示或保存在聊天中。');
      el(b,'div','hint','联网搜索开启后，Flash 先根据本次问题和目的地、日期判断是否检索网页。该步骤会额外使用额度。来源链接由你点击后才打开。');
      el(b,'div','hint','开启联查时，高德会接收查询条件，结果会返回给 DeepSeek。请勿填写密钥、证件号或私人地址。AI 建议仅供参考，车次与票价请另行核实。');
      el(b,'div','hint','聊天保存在本机，不会发给同行人。整库备份可选包含聊天，文件未加密，请妥善保管。单次攻略导出不含聊天。');
@@ -400,7 +417,7 @@
    }
    async function submit(){
      const q=input.value.trim();
-     if(!alive()||task||pending||diskError||applying||!q||view!=='chat')return;
+     if(!alive()||task||pending||diskError||applying||switching||!q||view!=='chat')return;
      if(clean(q)!==q){warn('输入里可能含有密钥，请删除后再发送。');return}
      warn();input.blur();
      const job=task={controller:new AbortController(),question:q,follow:true};
@@ -448,10 +465,12 @@
      if((task||pending)&&!confirm('退出后会停止生成并放弃未确认的建议。退出对话吗？'))return;
      if(task)stop();if(pending)discard();close();
    }
+   let priorWidth=0;
    function viewport(){
      const v=window.visualViewport,auto=!!thread&&view==='chat'&&follow();
      dialog.style.height=(v?.height||innerHeight)+'px';
      dialog.style.top=(v?.offsetTop||0)+'px';
+     if(!footer.hidden&&input.clientWidth!==priorWidth){priorWidth=input.clientWidth;sizeDraft()}
      if(auto)bottom();
    }
    const events=[[window.visualViewport,'resize',viewport],[window.visualViewport,'scroll',viewport],

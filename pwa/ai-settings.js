@@ -1,3 +1,27 @@
+// Same buttons on the chat composer, trip planner and revision screens.
+// Static labels only. No itinerary or model-provided text enters this markup.
+const modeOptions=[
+ {name:'thinking',label:'深度思考',en:'DeepThink',
+  icon:'<path d="M12 5a3 3 0 0 0-6-.2 4.2 4.2 0 0 0-2.5 6.5A4 4 0 0 0 5 18a3.5 3.5 0 0 0 7 .2V5zm0 0a3 3 0 0 1 6-.2 4.2 4.2 0 0 1 2.5 6.5A4 4 0 0 1 19 18a3.5 3.5 0 0 1-7 .2M6 5q0 3 2.6 3.4M18 5q0 3-2.6 3.4M5 18q0-3 3.2-3.5M19 18q0-3-3.2-3.5"/>',
+  hint:'适合比较路线、安排复杂行程。等待可能更久，用量也会增加。'},
+ {name:'web',label:'联网搜索',en:'Web Search',
+  icon:'<circle cx="12" cy="12" r="9.5"/><ellipse cx="12" cy="12" rx="4.2" ry="9.5"/><path d="M2.5 12h19"/>',
+  hint:'对话和规划前由 Flash 按需查资料，额外请求一次，可能增加费用。原模型负责回答。'}
+];
+function modeIcon(option){
+ return '<svg viewBox="0 0 24 24" aria-hidden="true">'+option.icon+'</svg>';
+}
+function modeButtons(){
+ return '<div class="tb-ai-modes" role="group" aria-label="AI 模式">'+modeOptions.map(o=>
+   '<button type="button" data-ai-mode="'+o.name+'" aria-pressed="'+modeOn(o.name)+'"><span>'+
+   modeIcon(o)+o.label+'</span></button>').join('')+'</div>';
+}
+function paintModes(root,busy=false){
+ for(const b of root.querySelectorAll('.tb-ai-modes [data-ai-mode]')){
+   b.setAttribute('aria-pressed',String(modeOn(b.dataset.aiMode)));
+   b.disabled=busy||!!modeWrite;
+ }
+}
 // Rendered in the top layer, including above an open planner or conversation.
 // Previously saved secrets never become markup, form values or placeholders.
 function settings(done){
@@ -9,10 +33,10 @@ function settings(done){
    '<fieldset><legend>默认模型</legend><div class="tas-tabs">'+
    Object.entries(choices).map(([id,name])=>'<button type="button" data-model="'+id+'">'+name+'</button>').join('')+
    '</div></fieldset>'+
-   '<section class="tas-network"><button type="button" role="switch" aria-checked="false" data-opt="web" aria-describedby="tas-web-info">'+
-     '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg>'+
-     '<span>联网搜索 <small>Web Search</small></span><i aria-hidden="true"></i></button>'+
-     '<p id="tas-web-info">对话和规划前由 Flash 按需查资料，额外请求一次，可能增加费用。原模型负责回答。</p></section>'+
+   '<section class="tas-network">'+modeOptions.map(o=>
+     '<div><button type="button" role="switch" aria-checked="false" data-opt="'+o.name+'" aria-describedby="tas-'+o.name+'-info">'+
+       modeIcon(o)+'<span>'+o.label+' <small>'+o.en+'</small></span><i aria-hidden="true"></i></button>'+
+       '<p id="tas-'+o.name+'-info">'+o.hint+'</p></div>').join('')+'</section>'+
    ['deepseek','amap'].map((id,i)=>'<section data-opt="'+id+'"><div class="tas-row"><strong>'+(i?'高德联查 · 可选':'个人 API Key')+'</strong>'+
      '<button data-reset="'+id+'">移除</button></div><p></p>'+
      '<div class="tas-row"><input type="password" spellcheck="false" autocorrect="off" autocapitalize="none" autocomplete="off" maxlength="512" aria-label="'+(i?'高德 Web 服务 Key':'个人 DeepSeek API Key')+'">'+
@@ -27,8 +51,10 @@ function settings(done){
    get('status').textContent=unverified?'个人密钥 · 待核对':({unknown:'待核对使用方式',shared:'管理员提供',personal:'自行配置',waiting:'等待管理员配置'})[state];
    get('hint').textContent=unverified?'账号服务器未连接。每次直连前会请你确认。':({unknown:'请联网核对授权后再使用 AI。',shared:'经旅行手记服务器调用，费用由管理员承担。',waiting:'已获授权，服务器密钥尚未就绪。',personal:'直连 DeepSeek，使用你自己的额度。'})[state];
    for(const b of dialog.querySelectorAll('[data-model]'))b.setAttribute('aria-pressed',String(b.dataset.model===model()));
-   get('web').setAttribute('aria-checked',String(webSearch()));
-   get('web').disabled=checking||saving||!!job;
+   for(const {name} of modeOptions){
+     get(name).setAttribute('aria-checked',String(modeOn(name)));
+     get(name).disabled=checking||saving||!!job||!!modeWrite;
+   }
    for(const [id,row] of Object.entries(db)){
      const isMap=id==='amap',set=isMap?tools():personal();
      row.hidden=!isMap&&shared()&&!set;
@@ -59,8 +85,8 @@ function settings(done){
        checking=true;paint();
        const result=await run('test');
        msg(result.available?'已连接 · '+choices[model()]:'连接成功，列表中未找到所选模型。',!result.available);
-     }else if(opt==='web'){
-       saving=true;paint();await toggleSearch();
+     }else if(opt==='web'||opt==='thinking'){
+       saving=true;paint();await toggleMode(opt);
      }else if(pick){
        setModel(pick);await book.flush();announce();
      }else if(save||reset){
