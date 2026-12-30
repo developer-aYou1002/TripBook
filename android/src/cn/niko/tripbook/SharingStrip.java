@@ -67,7 +67,7 @@ final class SharingStrip extends LinearLayout {
         int tint=issue?RED:create?BLUE:GREEN;
         LinearLayout lead=k.row();
         k.add(lead,k.icon("companions",21,tint));k.gap(lead,7);
-        String title=queued?"等待云同步":owner?"管理共享":create?"与旅伴同行":issue?"同步已暂停":
+        String title=queued?"等待云同步":owner?"管理共享":create?"与旅伴同行":mode==ShareTarget.Action.CONFLICT?"待核对修改":issue?"授权已失效":
                 mode==ShareTarget.Action.VIEWER?"只读 · 编辑仅本机":"我加入的旅行";
         k.flex(lead,k.one(title,14,owner?BLUE:INK,true));
         if(owner){

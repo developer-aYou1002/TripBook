@@ -133,7 +133,7 @@ final class SyncPanel {
         w.setLayout(Math.min(k.dp(510),ctx.getResources().getDisplayMetrics().widthPixels-k.dp(16)),
             (int)(ctx.getResources().getDisplayMetrics().heightPixels*.87));
     }
-    private void hit(View v,Runnable r){k.touch(v);v.setOnClickListener(x->{if(!busy)r.run();});}
+    void hit(View v,Runnable r){k.touch(v);v.setOnClickListener(x->{if(!busy)r.run();});}
     TextView button(String name,boolean primary,Runnable r){
         TextView b=k.btn(name,null,primary);hit(b,r);return b;
     }
@@ -238,10 +238,10 @@ final class SyncPanel {
             String date=new SimpleDateFormat("MM-dd HH:mm",Locale.CHINA).format(new Date(time));
             note(c,"最近同步版本  "+m.optLong("revision")+"  ·  "+date);
             String issue=sync.notice(uid);
-            if(m.optBoolean("conflict"))issue="双方修改有冲突，自动同步已暂停。";
-            if(issue!=null)k.add(c,k.text(issue,13,RED,true),8);
-            if(m.optBoolean("conflict"))k.add(c,button("查看并处理冲突",true,()->runSync(uid,null,false)),10);
-            else line(c,button("立即同步",true,()->runSync(uid,null,false)),button(auto?"暂停自动同步":"启用自动同步",false,()->
+            boolean conflict=m.optBoolean("conflict");
+            if(conflict)note(c,auto?"有冲突待核对。无冲突的账目继续同步。":"有冲突待核对，当前为手动同步。");
+            if(issue!=null&&!conflict)k.add(c,k.text(issue,13,RED,true),8);
+            line(c,button(conflict?"查看并处理冲突":"立即同步",true,()->runSync(uid,null,false)),button(auto?"暂停自动同步":"启用自动同步",false,()->
                 task("保存同步偏好…",()->{sync.links.setAuto(uid,!auto);return true;},ok->home(auto?"已暂停，仍可手动同步。":"已开启前台自动同步。"))));
         }else note(c,"原旅行已删除或本机已恢复备份，自动同步已停用。可以先结束旧共享，再重新关联。");
         if(owner&&!revoked){
@@ -410,17 +410,26 @@ final class SyncPanel {
     private void conflict(SyncSession.Conflict c){
         JSONObject m=byId.get(c.id);
         if(m==null){home("请重新选择旅行。");return;}
-        section("需要你选择版本",false);
+        Runnable later=()->home("保留未决修改，可稍后继续核对。");
+        if(c.fields!=null&&c.fields.length()>0){
+            new SyncChoices(this,body,m.optString("title"),c.fields,
+                picks->task("正在核对并合并…",()->sync.sync(m.getString("uid"),false,c,false,picks),this::home),
+                later,()->wholeVersion(c,m,later)).show(0);
+        }else wholeVersion(c,m,later);
+    }
+    private void wholeVersion(SyncSession.Conflict c,JSONObject m,Runnable later){
+        section("使用整趟版本",false);
         LinearLayout card=k.card();k.add(body,card);
         k.add(card,k.text(m.optString("title"),18,INK,true));
         note(card,c.getMessage());
-        note(card,"本次决定会应用整趟旅行。另一版会在这台手机的「已归档」中保留为独立副本，可能计入总账。");
+        note(card,"请先核对账本和行程。此操作会用整趟版本替换另一版，另一版仅保存在这台手机的「已归档」。");
         String uid=m.optString("uid");
         k.add(card,button("使用同行人版本",true,()->
             confirm("替换本机这趟旅行？","本机原版将另存为同步前副本。","保留副本并接收",()->runSync(uid,c,false))),18);
         k.add(card,button("使用本机版本",false,()->
             confirm("替换共享版本？","同行人的版本会在本机存成副本。其他成员下次同步时会收到你的版本。","保留副本并上传",()->runSync(uid,c,true))),10);
-        k.add(card,button("暂时不改",false,()->home("未覆盖任一端。处理冲突前暂停本趟自动同步。")),10);
+        k.add(card,button("暂时不改",false,later),10);
+        if(c.fields!=null&&c.fields.length()>0)k.add(card,button("返回逐项处理",false,()->conflict(c)),10);
     }
     private static final class Invitation {
         final String code,link;
