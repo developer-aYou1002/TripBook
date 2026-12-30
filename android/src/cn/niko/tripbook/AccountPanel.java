@@ -37,8 +37,36 @@ final class AccountPanel {
         k.add(c,k.text(title,17,INK,true));
         return c;
     }
+    private LinearLayout group(){
+        LinearLayout panel=k.card();k.pad(panel,15,4);
+        k.add(body,panel,body.getChildCount()==0?0:11);
+        return panel;
+    }
+    private void row(LinearLayout parent,String icon,String title,String detail,Runnable action){
+        if(parent.getChildCount()>0)k.add(parent,k.divider());
+        LinearLayout row=k.row();k.pad(row,0,11);row.setMinimumHeight(k.dp(55));
+        k.add(row,k.tintIcon(icon,BLUE,SKY));k.gap(row,12);
+        LinearLayout labels=k.col();
+        k.add(labels,k.text(title,15,INK,true));
+        if(!detail.isEmpty())k.add(labels,k.text(detail,13,MUTED,false),3);
+        k.flex(row,labels);k.gap(row,5);
+        row.addView(k.icon("next",17,MUTED),k.dp(17),k.dp(17));
+        p.hit(row,action);k.add(parent,row);
+    }
+    private TextView link(String label,Runnable action){
+        TextView v=k.text(label,14,BLUE,true);
+        k.pad(v,6,9);v.setMinHeight(k.dp(46));v.setGravity(Gravity.CENTER);
+        p.hit(v,action);return v;
+    }
+    private void primary(LinearLayout parent,String text,Runnable submit,EditText... fields){
+        AccountFields.actions(submit,fields);
+        TextView button=p.button(text,true,submit);
+        button.setMinHeight(k.dp(48));button.setTextSize(16);
+        k.add(parent,button,16);
+    }
+    private boolean fromMe;
     private void nested(String title){
-        p.section(title,false);p.back=()->open("");
+        p.section(title,false);p.back=fromMe?p::close:()->open("");
     }
     private <T> void run(String label,SyncManager.Task<T> task,Consumer<T> done){
         p.task(label,task,done,failure->{if(!account.active())login();});
@@ -53,34 +81,20 @@ final class AccountPanel {
         return item.optBoolean("owner")?"管理员":"viewer".equals(item.optString("role"))?"只读":"可编辑";
     }
     private EditText username(LinearLayout c,String user){
-        return p.field(c,"用户名",user,"3–24 个字，不区分英文大小写",0,false);
+        return p.field(c,"用户名",user,"输入用户名",0,false);
     }
     private EditText password(LinearLayout c,String label,String hint){
         return p.field(c,label,"",hint,0,true);
     }
-    private void reveal(LinearLayout c,EditText... fields){
-        android.widget.CheckBox box=new android.widget.CheckBox(ctx);
-        box.setText("显示密码");box.setTextSize(14);box.setTextColor(MUTED);
-        box.setSaveEnabled(false);box.setMinHeight(k.dp(42));
-        box.setOnCheckedChangeListener((v,visible)->{
-            for(EditText field:fields){
-                int cursor=field.getSelectionEnd();
-                field.setTransformationMethod(visible?null:android.text.method.PasswordTransformationMethod.getInstance());
-                if(cursor>=0)field.setSelection(Math.min(cursor,field.length()));
-            }
-        });
-        k.add(c,box,1);
-    }
-    private EditText device(LinearLayout c){
-        return p.field(c,"设备名称",account.device(),"如  我的手机",64,false);
-    }
     private boolean problem(EditText field,String error){
-        p.message(error,true);field.requestFocus();return false;
+        AccountFields.problem(field,error);return false;
     }
     private boolean validName(EditText field,String name){
-        return AccountInput.username(name)||problem(field,"用户名需为 3–24 个字，可用汉字、英文字母、数字、下划线和短横线，不能全是符号。");
+        if(name.isEmpty())return problem(field,"请输入用户名。");
+        return AccountInput.username(name)||problem(field,"用 3–24 个汉字、字母、数字、下划线或短横线，不能全是符号。");
     }
     private boolean validPassword(EditText field,String value,EditText repeat){
+        if(value.isEmpty())return problem(field,"请输入密码。");
         if(!AccountInput.password(value))return problem(field,"密码需为 10–128 个字符，不能全是空白。");
         return repeat==null||value.contentEquals(repeat.getText())||problem(repeat,"两次输入的密码不一致。");
     }
@@ -129,16 +143,23 @@ final class AccountPanel {
     }
     private void hero(){
         FrameLayout banner=new FrameLayout(ctx);
-        k.bg(banner,0xff144365,22);banner.setClipToOutline(true);
+        k.bg(banner,INK,22);banner.setClipToOutline(true);
         ImageView photo=new ImageView(ctx);photo.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        photo.setAdjustViewBounds(true);photo.setMaxHeight(k.dp(149));
         photo.setImageResource(R.drawable.welcome_bay);banner.addView(photo,MATCH,MATCH);
         LinearLayout overlay=k.col();
-        overlay.setBackground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,new int[]{0xc408314b,0x14093751}));
-        overlay.setGravity(Gravity.BOTTOM);k.pad(overlay,21,20);
-        k.add(overlay,k.text("TripBook",32,WHITE,true));
-        k.add(overlay,k.text(ctx.invited()?"先登录，再确认这份旅行邀请":"规划下一段旅程",16,WHITE,true),7);
-        banner.addView(overlay,MATCH,MATCH);
-        body.addView(banner,MATCH,k.dp(145));
+        overlay.setBackground(new GradientDrawable(GradientDrawable.Orientation.BL_TR,
+                new int[]{0xe30b3441,0x7d0e4148,0x080e4148}));
+        overlay.setMinimumHeight(k.dp(149));k.pad(overlay,20,18);
+        LinearLayout brand=k.row();
+        brand.addView(k.icon("book",20,WHITE),k.dp(20),k.dp(20));k.gap(brand,7);
+        k.add(brand,k.text("TripBook",17,WHITE,true));
+        k.add(overlay,brand);
+        k.gap(overlay,22);
+        k.add(overlay,k.text("欢迎回来",27,WHITE,true));
+        k.add(overlay,k.text(ctx.invited()?"先登录，再确认这份旅行邀请":"登录旅行手记，继续规划下一程",14,WHITE,false),5);
+        banner.addView(overlay,MATCH,WRAP);
+        k.add(body,banner);
     }
     private void connectionCheck(LinearLayout card){
         k.add(card,p.button("检查注册连接",false,()->p.task("正在检查注册服务…",()->{
@@ -155,26 +176,28 @@ final class AccountPanel {
         },notice->p.message(notice,false))),8);
         p.note(card,"只检查网络，不发送账号、密码或邀请码。");
     }
+    private String serverName(){
+        return account.builtIn()?"默认服务 · 可扫码切换":"私人服务 · "+account.origin;
+    }
     private void serverEntry(LinearLayout c,Runnable back){
-        k.add(c,p.button("账号服务器",false,()->server(back)),9);
-        p.note(c,account.builtIn()?"当前为默认服务，可扫码或粘贴私人配置链接。":"当前登录地址  "+account.origin);
+        row(c,"server","账号服务器",serverName(),()->server(back));
     }
     private void server(Runnable back){
         p.section("账号服务器",false);
         p.back=back;
         LinearLayout c=card(account.builtIn()?"当前使用默认服务":"当前使用私人服务");
-        p.note(c,account.origin);
+        k.add(c,k.text(account.origin,14,BLUE,true),7);
         LinearLayout form=card("连接私人服务");
-        p.note(form,"只使用管理员私下提供的 HTTPS 地址或配置二维码。此处无需密码、数据库连接串或邀请码。");
+        p.note(form,"扫描管理员的配置二维码，或粘贴 HTTPS 地址。请勿输入密码、连接串或邀请码。");
         EditText field=p.field(form,"服务地址或配置链接","","https://域名:端口",0,false);
-        field.setImeOptions(field.getImeOptions()|android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
-        if(android.os.Build.VERSION.SDK_INT>=29)field.setImportantForContentCapture(View.IMPORTANT_FOR_CONTENT_CAPTURE_NO);
+        Runnable test=()->checkService(field.getText().toString());
+        AccountFields.actions(test,field);
         p.line(form,p.button("扫码导入",false,()->ctx.scanSetup(value->{
             if(!field.isAttachedToWindow())return;
             field.setText(value);
             p.message("已填入地址，请核对域名和端口，再点「检测连接」。",false);
-        })),p.button("检测连接",true,()->checkService(field.getText().toString())));
-        p.note(form,"检测只核对健康状态和注册接口，不会注册账号或发送任何凭据。切换前会再次确认。");
+        })),p.button("检测连接",true,test));
+        p.note(form,"仅检测服务和注册接口，不发送登录凭据。切换前会再次确认。");
         String previous=account.previous();
         if(!previous.isEmpty()&&!previous.equals(account.origin)&&!previous.equals(TripInvite.ORIGIN)){
             p.note(c,"上次使用  "+previous);
@@ -208,12 +231,11 @@ final class AccountPanel {
     private void login(String user){
         if(!ctx.locked()){ctx.relock("");return;}
         p.section("旅行手记",true);
+        p.landing();
         hero();
-        LinearLayout c=card("欢迎回来");
-        serverEntry(c,()->login(user));
+        LinearLayout c=group();
         EditText name=username(c,user);
         EditText pass=password(c,"密码","输入密码");
-        reveal(c,pass);
         Runnable submit=()->{
             String username=AccountInput.trim(name.getText().toString());
             String password=pass.getText().toString();
@@ -222,32 +244,38 @@ final class AccountPanel {
                 pass.setText("");ctx.authenticated();
             });
         };
-        pass.setImeOptions(pass.getImeOptions()|android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
-        pass.setOnEditorActionListener((v,a,e)->{
-            if(a!=android.view.inputmethod.EditorInfo.IME_ACTION_DONE)return false;
-            submit.run();return true;
+        primary(c,"登录",submit,name,pass);
+        LinearLayout links=k.row();
+        k.flex(links,link("注册账号",()->register(false,name.getText().toString())));
+        View rule=new View(ctx);rule.setBackgroundColor(LINE);links.addView(rule,k.dp(1),k.dp(15));
+        k.flex(links,link("忘记密码",()->reset(name.getText().toString())));
+        k.add(c,links,2);
+        row(group(),"server","账号服务器",serverName(),()->{
+            String draft=name.getText().toString();
+            server(()->login(draft));
         });
-        k.add(c,p.button("登录",true,submit),9);
-        p.line(c,p.button("注册账号",false,()->register(false,name.getText().toString())),
-            p.button("忘记密码",false,()->reset(name.getText().toString())));
-        p.note(body,"首次登录需要联网。登录有效期内，可以离线查看和编辑已保存的旅行。");
+        TextView offline=k.text("首次登录需联网，登录有效期内可离线编辑旅行。",12,MUTED,false);
+        offline.setGravity(Gravity.CENTER);k.add(body,offline,14);
     }
-    private void register(boolean setup,String initial){
+    private void register(boolean setup,String initial){register(setup,initial,account.device());}
+    private void register(boolean setup,String initial,String deviceName){
         p.section(setup?"设置登录信息":"注册账号",false);
-        LinearLayout c=card(setup?"为原账号设置用户名和密码":"创建旅行手记账号");
-        serverEntry(c,()->register(setup,initial));
-        if(setup)p.note(c,"保留现有旅行、权限和本次登录，其他设备需重新登录。");
-        p.note(c,"用户名可用汉字、英文字母、数字、下划线和短横线。请记住用户名，找回密码时会用到。");
-        EditText name=username(c,initial);
+        LinearLayout service=group();
+        LinearLayout c=group();k.pad(c,15,9);
+        if(setup)p.note(c,"保留原账号的旅行、权限和本次登录，其他设备需重新登录。");
+        EditText name=p.field(c,"用户名",initial,"3–24 个字，支持中文",0,false);
         p.back=()->{if(setup&&ctx.locked())ctx.finish();else if(setup)open("");else login(name.getText().toString());};
         EditText pass=password(c,"密码","10–128 个字符");
         EditText repeat=password(c,"确认密码","再次输入密码");
-        reveal(c,pass,repeat);
-        EditText invitation=setup?null:p.field(c,"注册邀请码","","输入管理员提供的 20 位邀请码",0,false);
-        if(!setup)p.note(c,"管理员码也填在这里。用户名可自选，旅行邀请短码不能用于注册。");
-        EditText phone=setup?null:device(c);
-        p.note(c,"完成后请保存一次性恢复码，用于忘记密码时重置。");
-        k.add(c,p.button(setup?"保存登录信息":"注册并登录",true,()->{
+        EditText invitation=setup?null:p.field(c,"注册邀请码","","20 位注册邀请码",0,false);
+        if(!setup)p.note(c,"管理员码也填在这里。旅行邀请不能用于注册。");
+        EditText phone=setup?null:p.field(c,"设备名称",deviceName,"例如 我的手机",64,false);
+        row(service,"server","账号服务器",serverName(),()->{
+            String draft=name.getText().toString();
+            String device=setup?deviceName:phone.getText().toString();
+            server(()->register(setup,draft,device));
+        });
+        Runnable submit=()->{
             String username=AccountInput.trim(name.getText().toString()),password=pass.getText().toString();
             String device=setup?"":AccountInput.trim(phone.getText().toString());
             if(!validName(name,username)||!validPassword(pass,password,repeat)||(!setup&&!validDevice(phone,device)))return;
@@ -259,7 +287,10 @@ final class AccountPanel {
                     pass.setText("");repeat.setText("");
                     showRecovery(code,account.name(),setup?"登录信息已设置，其他设备需重新登录。":"注册成功，已在这台设备登录。",false);
                 },failure->{if(setup&&!account.active())login();});
-        }),13);
+        };
+        if(setup)primary(c,"保存登录信息",submit,name,pass,repeat);
+        else primary(c,"注册并登录",submit,name,pass,repeat,invitation,phone);
+        p.note(c,"请记住用户名，并在下一步保存一次性恢复码。");
         if(!setup)connectionCheck(c);
     }
     private void reset(String initial){
@@ -272,8 +303,7 @@ final class AccountPanel {
         EditText code=p.field(c,"恢复码","","粘贴 32 位恢复码",0,true);
         EditText next=password(c,"新密码","10–128 个字符");
         EditText repeat=password(c,"确认新密码","再次输入新密码");
-        reveal(c,next,repeat);
-        k.add(c,p.button("重置密码",true,()->{
+        Runnable submit=()->{
             String username=AccountInput.trim(name.getText().toString()),token=AccountInput.recovery(code.getText().toString());
             String value=next.getText().toString();
             if(!validName(name,username))return;
@@ -283,17 +313,16 @@ final class AccountPanel {
                 next.setText("");repeat.setText("");code.setText("");
                 showRecovery(fresh,username,"密码已重置，所有设备都需要重新登录。",true);
             });
-        }),12);
+        };
+        primary(c,"重置密码",submit,name,code,next,repeat);
         p.note(c,"如果仍记得密码，可先登录，在「账号安全」里重新生成恢复码。密码和恢复码都遗失时，无法自助恢复。");
     }
     private void security(){
         nested("账号安全");
-        LinearLayout c=card(account.name());
-        p.note(c,"修改密码后保留当前设备的登录，其他设备会退出账号。");
-        k.add(c,p.button("修改密码",true,()->passwordAction(false)),12);
-        LinearLayout recovery=card("一次性恢复码");
-        p.note(recovery,"忘记密码时可用用户名和恢复码重置。无法再次查看旧码，遗失后可用当前密码生成新码。");
-        k.add(recovery,p.button("重新生成恢复码",false,()->passwordAction(true)),12);
+        LinearLayout c=group();
+        row(c,"lock","修改密码","本机保持登录，其他设备退出",()->passwordAction(false));
+        row(c,"ticket","重新生成恢复码","需验证当前密码，旧恢复码立即失效",()->passwordAction(true));
+        p.note(body,"恢复码只显示一次。忘记密码时，可用用户名和最近一次保存的恢复码重置密码。");
     }
     private void passwordAction(boolean rotate){
         String title=rotate?"重新生成恢复码":"修改密码";
@@ -303,8 +332,7 @@ final class AccountPanel {
         EditText current=password(c,"当前密码","输入当前密码");
         EditText next=rotate?null:password(c,"新密码","10–128 个字符");
         EditText repeat=rotate?null:password(c,"确认新密码","再次输入新密码");
-        if(rotate)reveal(c,current);else reveal(c,current,next,repeat);
-        k.add(c,p.button(rotate?"生成新恢复码":"确认修改",true,()->{
+        Runnable submit=()->{
             String old=current.getText().toString(),value=rotate?"":next.getText().toString();
             if(!validPassword(current,old,null))return;
             if(!rotate){
@@ -316,7 +344,9 @@ final class AccountPanel {
                 if(!rotate){next.setText("");repeat.setText("");}
                 showRecovery(code,account.name(),rotate?"已生成新恢复码。":"密码已修改，其他设备已退出账号。",false);
             });
-        }),12);
+        };
+        if(rotate)primary(c,"生成新恢复码",submit,current);
+        else primary(c,"确认修改",submit,current,next,repeat);
     }
     private void showRecovery(String code,String username,String result,boolean signedOut){
         p.section("保存恢复码",false);p.requireSaved();
@@ -339,6 +369,7 @@ final class AccountPanel {
         }),9);
     }
     void openTarget(String item){
+        fromMe=true;
         switch(item){
             case "profile":profile();break;
             case "security":security();break;
@@ -430,6 +461,7 @@ final class AccountPanel {
         });
     }
     void open(String banner){
+        fromMe=false;
         if(!account.active()){
             login();if(!banner.isEmpty())p.message(banner,false);return;
         }

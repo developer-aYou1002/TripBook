@@ -8,8 +8,6 @@ import android.content.Context;
 import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
-import android.text.InputFilter;
-import android.text.InputType;
 import android.view.*;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.*;
@@ -25,7 +23,9 @@ final class SyncPanel {
     private final MainActivity ctx;
     final Kit k;
     private Dialog dialog;
-    private LinearLayout body;
+    private LinearLayout body,bar;
+    private FrameLayout up;
+    private ProgressBar progress;
     private TextView status,title,close;
     private ScrollView scroll;
     private JSONArray rows;
@@ -42,21 +42,31 @@ final class SyncPanel {
     boolean reviewing(String id){return showing()&&id.equals(reviewing);}
     boolean showing(){return embedded||dialog!=null&&dialog.isShowing();}
     boolean gateBack(){if(!embedded)return false;nav();return true;}
+    private void compose(LinearLayout frame){
+        bar=k.row();k.pad(bar,12,4);
+        up=k.tool("back","返回",null);hit(up,this::nav);k.add(bar,up);
+        title=k.text("",19,INK,true);k.flex(bar,title);
+        close=k.text("完成",15,BLUE,true);k.pad(close,12,12);close.setMinHeight(k.dp(48));
+        close.setGravity(Gravity.CENTER);hit(close,this::nav);k.add(bar,close);k.add(frame,bar);
+        progress=new ProgressBar(ctx,null,android.R.attr.progressBarStyleHorizontal);
+        progress.setIndeterminate(true);
+        progress.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(BLUE));
+        progress.setVisibility(View.GONE);frame.addView(progress,MATCH,k.dp(4));
+        status=k.text("",14,GREEN,true);k.pad(status,17,9);
+        status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);k.add(frame,status);
+        body=k.col();k.pad(body,embedded?16:13,10);
+        scroll=new ScrollView(ctx);scroll.setVerticalScrollBarEnabled(false);scroll.addView(body,MATCH,WRAP);
+        frame.addView(scroll,new LinearLayout.LayoutParams(MATCH,0,1));
+    }
     // Full-screen native gate. No dismissable dialog or trip underneath.
     void gate(FrameLayout target){
         embedded=true;
-        LinearLayout frame=k.col(),bar=k.row();
-        k.pad(bar,20,4);
-        title=k.text("旅行手记",19,INK,true);k.flex(bar,title);
-        close=k.text("返回",15,BLUE,true);k.pad(close,10,12);hit(close,this::nav);k.add(bar,close);k.add(frame,bar);
-        status=k.text("",14,GREEN,true);k.pad(status,20,10);k.add(frame,status);
-        body=k.col();k.pad(body,18,14);
-        scroll=new ScrollView(ctx);scroll.setVerticalScrollBarEnabled(false);scroll.addView(body,MATCH,WRAP);
-        frame.addView(scroll,new LinearLayout.LayoutParams(MATCH,0,1));
+        LinearLayout frame=k.col();frame.setBackgroundColor(BG);compose(frame);
         int width=Math.min(k.dp(540),ctx.getResources().getDisplayMetrics().widthPixels);
         target.addView(frame,new FrameLayout.LayoutParams(width,MATCH,Gravity.CENTER_HORIZONTAL));
         new AccountPanel(this,sync,body,ctx).welcome();
     }
+    void landing(){if(embedded)bar.setVisibility(View.GONE);}
     void close(){embedded=false;if(dialog!=null)dialog.dismiss();dialog=null;busy=false;}
     void openAccount(JSONArray trips,String target){
         if(showing()||busy||trips==null)return;
@@ -129,21 +139,17 @@ final class SyncPanel {
             if(e.getAction()==KeyEvent.ACTION_UP)nav();
             return true;
         });
-        LinearLayout frame=k.col();k.bg(frame,BG,22);
-        LinearLayout bar=k.row();k.pad(bar,15,7);
-        title=k.text("同行同步",19,INK,true);k.flex(bar,title);
-        close=k.text("完成",15,BLUE,true);k.pad(close,10,12);hit(close,this::nav);k.add(bar,close);k.add(frame,bar);
-        status=k.text("",13,GREEN,true);k.pad(status,16,8);k.add(frame,status);
-        body=k.col();k.pad(body,13,9);
-        scroll=new ScrollView(ctx);scroll.addView(body,MATCH,WRAP);
-        frame.addView(scroll,new LinearLayout.LayoutParams(MATCH,0,1));
+        LinearLayout frame=k.col();k.bg(frame,BG,24);frame.setClipToOutline(true);
+        compose(frame);
         dialog.setContentView(frame);
         Window w=dialog.getWindow();w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
         w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         w.addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        w.setGravity(Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL);
+        w.getAttributes().y=k.dp(8);
         dialog.show();opened=true;
         w.setLayout(Math.min(k.dp(510),ctx.getResources().getDisplayMetrics().widthPixels-k.dp(16)),
-            (int)(ctx.getResources().getDisplayMetrics().heightPixels*.87));
+            (int)(ctx.getResources().getDisplayMetrics().heightPixels*.91));
     }
     void hit(View v,Runnable r){k.touch(v);v.setOnClickListener(x->{if(!busy)r.run();});}
     TextView button(String name,boolean primary,Runnable r){
@@ -158,17 +164,23 @@ final class SyncPanel {
         status.setTextColor(error?RED:GREEN);status.setBackgroundColor(error?0xfffdefe8:0xffe1f3eb);
     }
     void requireSaved(){
-        close.setVisibility(View.INVISIBLE);if(dialog!=null)dialog.setCancelable(false);
+        up.setVisibility(View.GONE);close.setVisibility(View.GONE);if(dialog!=null)dialog.setCancelable(false);
         back=()->message("请保存恢复码后点「我已保存」。",false);
     }
     void section(String name,boolean top){
-        if(close.getVisibility()!=View.VISIBLE){close.setVisibility(View.VISIBLE);if(dialog!=null)dialog.setCancelable(true);}
+        if(dialog!=null)dialog.setCancelable(true);
+        View focus=embedded?ctx.getCurrentFocus():dialog.getCurrentFocus();
+        if(focus instanceof EditText){
+            ctx.getSystemService(InputMethodManager.class).hideSoftInputFromWindow(focus.getWindowToken(),0);
+            focus.clearFocus();
+        }
         body.removeAllViews();scroll.scrollTo(0,0);
-        title.setText(name);close.setText(top?"完成":"返回");
-        if(embedded){
-            back=ctx::finish;
-            close.setVisibility(top?View.INVISIBLE:View.VISIBLE);
-        }else back=top?this::close:()->home("");
+        bar.setVisibility(View.VISIBLE);
+        title.setText(name);close.setText("完成");
+        up.setVisibility(top?View.GONE:View.VISIBLE);
+        close.setVisibility(top&&!embedded?View.VISIBLE:View.GONE);
+        if(embedded)back=ctx::finish;
+        else back=top?this::close:()->home("");
         message("",false);
     }
     void confirm(String name,String detail,String action,Runnable r){
@@ -176,7 +188,12 @@ final class SyncPanel {
                 .setNegativeButton("取消",null).setPositiveButton(action,(d,i)->r.run()).create();
         a.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);a.show();
     }
-    private void idle(){busy=false;if(dialog!=null)dialog.setCancelable(true);close.setEnabled(true);close.setAlpha(1);}
+    private void working(boolean value){
+        busy=value;
+        if(dialog!=null)dialog.setCancelable(!value);
+        for(View v:new View[]{up,close}){v.setEnabled(!value);v.setAlpha(value?.4f:1f);}
+        progress.setVisibility(value?View.VISIBLE:View.GONE);
+    }
     <T> void task(String label,SyncManager.Task<T> fn,Consumer<T> done){
         task(label,fn,done,null);
     }
@@ -184,14 +201,14 @@ final class SyncPanel {
         if(busy||!showing())return;
         View focus=embedded?ctx.getCurrentFocus():dialog.getCurrentFocus();
         if(focus!=null)((InputMethodManager)ctx.getSystemService(Context.INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(focus.getWindowToken(),0);
-        busy=true;if(dialog!=null)dialog.setCancelable(false);close.setEnabled(false);close.setAlpha(.35f);message(label,false);
+        working(true);message(label,false);
         Dialog current=dialog;
         // The ledger panel only invokes local review and confirmed recovery.
         // Account and sharing operations always stay on the network queue.
         sync.dispatch(reviewing!=null,fn,x->{
-            if(current!=dialog||!showing())return;idle();message("",false);done.accept(x);
+            if(current!=dialog||!showing())return;working(false);message("",false);done.accept(x);
         },e->{
-            if(current!=dialog||!showing())return;idle();
+            if(current!=dialog||!showing())return;working(false);
             if(e instanceof SyncSession.Conflict)conflict((SyncSession.Conflict)e);
             else{
                 if(fail!=null)fail.accept(e);
@@ -290,17 +307,7 @@ final class SyncPanel {
             task("正在绑定…",()->sync.account.bind(m.getString("uid")),this::home));
     }
     EditText field(LinearLayout group,String name,String value,String hint,int length,boolean secret){
-        k.add(group,k.text(name,14,INK,true),14);
-        EditText v=new EditText(ctx);v.setTextColor(INK);v.setTextSize(15);v.setHintTextColor(MUTED);
-        v.setSingleLine();v.setSaveEnabled(false);v.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
-        v.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS|(secret?InputType.TYPE_TEXT_VARIATION_PASSWORD:0));
-        if(secret){
-            v.setImeOptions(v.getImeOptions()|android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
-            if(android.os.Build.VERSION.SDK_INT>=29)v.setImportantForContentCapture(View.IMPORTANT_FOR_CONTENT_CAPTURE_NO);
-        }
-        if(length>0)v.setFilters(new InputFilter[]{new InputFilter.LengthFilter(length)});
-        v.setText(value);v.setHint(hint);v.setContentDescription(name);
-        k.bg(v,BG,11);k.pad(v,11,13);k.add(group,v,6);return v;
+        return AccountFields.add(this,group,name,value,hint,length,secret);
     }
     private void forget(String origin){
         confirm("清除创建密钥？",origin+"\n\n下次发起时需重新填写，现有共享及设备授权不变。","清除",()->
@@ -346,7 +353,7 @@ final class SyncPanel {
             }
             if(ids.isEmpty()){note(c,"暂无可共享旅行，请先新建旅行或管理已有共享。");return;}
             if(focused!=null){
-                back=this::close;close.setText("取消");
+                back=this::close;
                 k.add(c,k.text("当前旅行",13,MUTED,true));
                 k.add(c,k.text(focused.row.optString("title"),20,INK,true),6);
                 String date=focused.row.optString("date");
@@ -389,16 +396,16 @@ final class SyncPanel {
         if(signed&&owner)entry.setVisibility(View.GONE);
         Runnable connect=()->{
             String name=label.getText().toString().trim();
-            if(name.isEmpty()){message("请填写设备名称。",true);return;}
+            if(name.isEmpty()){AccountFields.problem(label,"请填写设备名称。");return;}
             String value=secret.getText().toString().trim();
             boolean useAccount=signed;
             boolean reuse=saved&&entry.getVisibility()==View.GONE;
             if(owner&&!useAccount&&!reuse&&!value.matches("[a-zA-Z0-9_-]{32,256}")){
-                message("请填写正确的服务器创建密钥。",true);return;
+                AccountFields.problem(secret,"请填写正确的服务器创建密钥。");return;
             }
             String key=owner?(reuse?null:value):TripInvite.code(origin,value);
             if(!owner&&key.isEmpty()){
-                message("邀请码格式有误，或邀请链接与所选服务不匹配。请核实来源后重试。",true);return;
+                AccountFields.problem(secret,"请检查邀请码格式，确认邀请链接与当前服务器匹配。");return;
             }
             int i=focused!=null?0:spinner.getSelectedItemPosition();
             String local=owner?(focused!=null?focused.id:ids.get(i)):"";
@@ -416,6 +423,10 @@ final class SyncPanel {
             if(pinned)send.run();
             else confirm(owner?"共享这趟旅行？":"加入这趟旅行？",detail,owner?"开始共享":"确认加入",send);
         };
+        if(!pinned){
+            if(!owner||!saved&&!signed)AccountFields.actions(connect,label,secret);
+            else AccountFields.actions(connect,label);
+        }
         k.add(c,k.text(signed?"当前账号服务器":"旧版独立共享服务",14,INK,true),13);
         note(c,origin);
         if(pinned)note(c,"加入后会在前台自动同步，随时可暂停或退出。");
