@@ -7,6 +7,7 @@ import {packAssets} from '../../pwa/package.mjs';
 import {load,save,openDatabase,UserError} from './postgres.mjs';
 import {openSnapshot,newKey} from './snapshot.mjs';
 
+export const VERSION='3.7.0';
 const local='127.0.0.1';
 const text='text/plain; charset=utf-8';
 function send(res,code,body='',type=text){
@@ -92,7 +93,7 @@ export async function start({root,bin,adminPort=3001,publicPort=3000}){
     }
   }
   function status(){
-    return {service:'tripbook-windows',running:!!active,origin:active?.origin,build:bundle.build,
+    return {service:'tripbook-windows',version:VERSION,running:!!active,origin:active?.origin,build:bundle.build,
       publicPort,backup:last,warning:failMessage,busy};
   }
   const files={'/':['panel.html','text/html; charset=utf-8'],'/panel.js':['panel.js','text/javascript'],'/qr.js':['../../pwa/qr.js','text/javascript']};

@@ -62,21 +62,23 @@ export function storageError() {
 // The API enforces the common envelope on all writes, including manual backups.
 // A journal records device-supplied activity, never the caller's authority.
 const kinds = new Set(['add', 'edit', 'delete', 'restore', 'change', 'resolve']);
-function journal(value: unknown) {
+const label = (v: unknown, length: number) =>
+  typeof v === 'string' && v.length <= length && v.trim().length > 0 && !/\p{Cs}/u.test(v);
+function journal(value: unknown, island: boolean) {
   if (!isObject(value) || value.version !== 1 || !Array.isArray(value.events) || value.events.length > 120)
     invalid();
   const seen = new Set<string>();
   for (const event of value.events) {
     if (!isObject(event)) invalid();
-    const { id, at, who, text, plan, type, bill } = event;
+    const { id, at, who, text, plan, type, bill, slot, ref } = event;
     if (
       typeof id !== 'string' || !/^[a-f0-9]{20}$/.test(id) || seen.has(id) ||
       typeof at !== 'number' || !Number.isSafeInteger(at) || at <= 0 ||
-      typeof who !== 'string' || !who.length || who.length > 48 ||
-      typeof text !== 'string' || !text.length || text.length > 240 ||
-      typeof plan !== 'number' || !Number.isInteger(plan) || plan < 0 || plan > 7 ||
+      !label(who, 48) || !label(text, 240) ||
+      typeof plan !== 'number' || !Number.isInteger(plan) || plan < 0 || plan > (island ? 1 : 7) ||
       typeof type !== 'string' || !kinds.has(type) ||
-      (type === 'delete' ? !isObject(bill) : bill !== undefined)
+      (ref !== undefined && (typeof ref !== 'string' || ref.length > 80)) ||
+      (type === 'delete' ? !isObject(bill) || !label(slot, 60) : bill !== undefined || slot !== undefined)
     ) invalid();
     seen.add(id);
   }
@@ -122,7 +124,7 @@ export async function payload(req: Request, op: Operation) {
     if (!isObject(body.trip)) invalid();
     // Only set this internal flag after checking the request field allowlist.
     body.hasJournal = Object.hasOwn(body.trip, 'journal');
-    if (body.hasJournal) journal(body.trip.journal);
+    if (body.hasJournal) journal(body.trip.journal, body.trip.kind === 'nanao');
     let trip: string;
     try {
       trip = JSON.stringify(body.trip);

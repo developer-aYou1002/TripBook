@@ -25,6 +25,8 @@ jobs:
         run: |
           npm ci --prefix neon --include=dev --ignore-scripts --no-audit --no-fund
           if ($LASTEXITCODE -ne 0) { exit 1 }
+          node --test neon/api.test.ts
+          if ($LASTEXITCODE -ne 0) { exit 1 }
           node pwa/build.mjs
           if ($LASTEXITCODE -ne 0) { exit 1 }
           python deploy/windows-server/package.py
@@ -32,8 +34,8 @@ jobs:
           python tests/windows-server-package.py
       - name: Restore, authenticate and test persistence in the actual extracted package
         run: |
-          Expand-Archive -Path build/TripBook-v3.6.2-Windows-x64.zip -DestinationPath build/win
-          $env:TRIPBOOK_PACKAGE=(Resolve-Path "build/win/TripBook-Server-362").Path
+          Expand-Archive -Path build/TripBook-v3.7.0-Windows-x64.zip -DestinationPath build/win
+          $env:TRIPBOOK_PACKAGE=(Resolve-Path "build/win/TripBook-Server-370").Path
           & "$env:TRIPBOOK_PACKAGE/runtime/node.exe" --test tests/server-snapshot.test.mjs tests/server-windows-live.mjs
           if ($LASTEXITCODE -ne 0) { exit 1 }
           python tests/server-launchers.py

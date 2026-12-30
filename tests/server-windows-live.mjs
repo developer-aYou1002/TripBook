@@ -10,6 +10,10 @@ import {issueInvite} from '../neon/registration.ts';
 import {newKey,seal,snapshot,openSnapshot} from '../deploy/windows-server/snapshot.mjs';
 const basedir=resolve(process.env.TRIPBOOK_PACKAGE||'.');
 const {start}=await import(pathToFileURL(join(basedir,'deploy/windows-server/server.mjs')));
+// Optional local upgrade rehearsal against an extracted, verified 3.6.2 release.
+// Both versions use the isolated test profile, never the developer's settings.
+const initial=process.env.TRIPBOOK_PREVIOUS_PACKAGE?
+  (await import(pathToFileURL(resolve(process.env.TRIPBOOK_PREVIOUS_PACKAGE,'deploy/windows-server/server.mjs')))).start:start;
 const origin='https://sample.invalid-demo.nyat.app:45321';
 const hostname=new URL(origin).host;
 const bin=process.platform==='win32'?undefined:process.env.PGMB;
@@ -18,7 +22,7 @@ function mobile(server,path,body,token,host=hostname,ref=origin){
   return new Promise((resolve,reject)=>{
     const headers={Host:host,Origin:ref,'Content-Type':'application/json'};
     if(token)headers.Authorization='Bearer '+token;
-    const req=request({host:'127.0.0.1',port:server.status().publicPort,path,method:body?'POST':'GET',headers},res=>{
+    const req=request({host:'127.0.0.1',port:server.status().publicPort,path,method:body?(path==='/v1/trip'?'PUT':'POST'):'GET',headers},res=>{
       let text='';res.setEncoding('utf8');res.on('data',s=>text+=s);res.on('end',()=>resolve({code:res.statusCode,text}));
     });req.on('error',reject);req.end(body?JSON.stringify(body):undefined);
   });
@@ -44,7 +48,7 @@ test('Windows x64 package: install once, sign up, verify persistence and restore
     assert.equal(r.code,200,r.code===200?'ok':r.text.slice(0,120));return JSON.parse(r.text);
   };
   try{
-    server=await start({...options,root});
+    server=await initial({...options,root});
     assert.equal((await admin('install',fixture,newKey()))[0],500);
     assert.equal(server.status().running,false);
     const [status,r]=await admin('install',fixture);
@@ -60,22 +64,50 @@ test('Windows x64 package: install once, sign up, verify persistence and restore
     const who={username:'traveltest',password:newKey(),device:'手机'};
     const user=await call('auth/register',{...who,inviteCode:code});
     assert.equal(user.isAdmin,true);
-    const {room}=await call('cloud/create',{device:'安卓',trip:{title:'仅测试',kind:'custom',plans:[]}},user.token);
+    const oldTrip={title:'仅测试',kind:'custom',plans:[]};
+    const {room,token}=await call('cloud/create',{device:'安卓',trip:oldTrip},user.token);
     await call('cloud/backup',{trip:{title:'测试备份'}},user.token);
     const backup=(await admin('backup'))[1].backup;
     assert.equal(backup.counts.accounts,1);assert.equal(backup.counts.rooms,1);assert.equal(backup.counts.backups,2);
-    const archive=await readFile(backup.file);openSnapshot(archive,key);
+    const legacyArchive=await readFile(backup.file), legacy=openSnapshot(legacyArchive,key);
+    const config=await readFile(join(root,'settings.dpapi'));
     await server.close();
     server=await start({...options,root});
-    assert.equal(server.status().running,true);
-    assert.equal((await call('auth/login',who)).account,user.account);
-    assert.equal((await call('cloud/restore',{device:'平板',room},user.token)).trip.title,'仅测试');
+    const info=server.status();
+    assert.equal(info.version,'3.7.0');
+    assert.equal(info.running,true);
+    assert.equal(info.origin,origin);
+    assert.deepEqual(await readFile(join(root,'settings.dpapi')),config);
+    assert.equal(openSnapshot(await readFile(info.backup.file),key).digest,legacy.digest);
+    assert.deepEqual(info.backup.journal,{rooms:0,events:0});
+    assert.deepEqual((await call('trip',null,token)).trip,oldTrip);
+
+    const event={id:'0123456789abcdef0123',at:Date.now(),who:'测试',plan:0,text:'删除测试账目',type:'delete',slot:'计划 A',ref:'item1',
+      bill:{id:'item1',amount:8.5,title:'示例',item:'',category:'food',payer:0,day:0,memo:''}};
+    const modern={...oldTrip,journal:{version:1,events:[event]}};
+    assert.equal((await call('trip',{revision:1,trip:modern},token)).revision,2);
+    const denied=await mobile(server,'/v1/trip',{revision:2,trip:oldTrip},token);
+    assert.equal(denied.code,409);
+    assert.equal(JSON.parse(denied.text).error,'upgrade_required');
+    const updated=(await admin('backup'))[1].backup;
+    assert.equal(updated.counts.backups,3);
+    assert.deepEqual(updated.journal,{rooms:1,events:1});
+    assert.ok(!JSON.stringify(updated).includes(event.text));
+    const archive=await readFile(updated.file);
     await server.close();
-    server=await start({...options,root:join(work,'second')});
-    const [restored,z]=await admin('install',archive);
-    assert.equal(restored,200,z.error);
+    server=await start({...options,root});
+    assert.deepEqual((await call('trip',null,token)).trip,modern);
     assert.equal((await call('auth/login',who)).account,user.account);
-    assert.equal((await call('cloud/restore',{device:'平板',room},user.token)).trip.title,'仅测试');
-    assert.equal(z.backup.counts.backups,2);
+    await server.close();
+
+    for(const [name,bytes,trip,backups] of [['legacy',legacyArchive,oldTrip,2],['modern',archive,modern,3]]){
+      server=await start({...options,root:join(work,name)});
+      const [restored,z]=await admin('install',bytes);
+      assert.equal(restored,200,z.error);
+      assert.equal((await call('auth/login',who)).account,user.account);
+      assert.deepEqual((await call('cloud/restore',{device:'平板',room},user.token)).trip,trip);
+      assert.equal(z.backup.counts.backups,backups);
+      await server.close();
+    }
   }finally{await server?.close();await rm(work,{recursive:true,force:true,maxRetries:3})}
 });

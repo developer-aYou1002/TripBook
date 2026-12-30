@@ -11,8 +11,8 @@ import tempfile
 from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
-ARCHIVE = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else ROOT / "build/TripBook-v3.6.2-Windows-x64.zip"
-PREFIX = "TripBook-Server-362/"
+ARCHIVE = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else ROOT / "build/TripBook-v3.7.0-Windows-x64.zip"
+PREFIX = "TripBook-Server-370/"
 WIN = os.name == "nt"
 PINS = {
     "runtime/node.exe": "48d1892809ac34d21aed7b21b3fbf6d6a4273b34a6637215e02f2d8fcefcb38e",
@@ -53,6 +53,8 @@ def extract(folder):
         assert (base / path).is_file(), path
     assert {f.name for f in base.glob("*.cmd")} == {"一键启动.cmd", "停止服务.cmd", "打开管理页.cmd", "立即备份.cmd"}
     assert (base / "GUIDE.md").read_bytes() == (base / "deploy/windows-server/GUIDE.md").read_bytes()
+    for page in ("index.html", "nanao.html"):
+        assert "旅行手记 · 3.7.0" in (base / "build/pwa" / page).read_text("utf-8"), page
     locked = json.loads((ROOT / "neon/package-lock.json").read_bytes())["packages"]
     prod = {path for path, meta in locked.items() if path and not meta.get("dev")}
     assert {"node_modules/" + f.name for f in (base / "neon/node_modules").iterdir()} == prod
@@ -91,7 +93,8 @@ def check(base, temp):
         subprocess.run([node, "--check", "deploy/windows-server/" + name], cwd=base, env=env, check=True)
     subprocess.run([node, "--input-type=module", "-e", """
         import assert from 'node:assert/strict';
-        import {start} from './deploy/windows-server/server.mjs';
+        import {start, VERSION} from './deploy/windows-server/server.mjs';
+        assert.equal(VERSION, '3.7.0');
         import {createApi} from './neon/index.ts';
         import {packAssets} from './pwa/package.mjs';
         import {createSite, types} from './pwa/site.mjs';

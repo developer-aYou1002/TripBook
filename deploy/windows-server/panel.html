@@ -13,11 +13,12 @@ label{font-weight:600}#notice:not(:empty){background:#fff0dc;border-radius:14px;
 code,output{display:block;background:#f2f6f4;border-radius:9px;padding:10px;white-space:pre-wrap;word-break:break-all;margin:10px 0}
 strong{color:#07635f}p{margin:5px 0 15px}summary{cursor:pointer;color:#056359}details{margin:20px 0 0}details label{display:block;margin-top:16px}#exit{font-weight:500;color:#9a4025}footer{margin-top:18px}
 </style></head><body><main>
-<header><b>TRIPBOOK　旅行手记</b><small>Windows · 3.6.2　仅限本机</small></header>
+<header><b>TRIPBOOK　旅行手记</b><small>Windows · <span id="version"></span>　仅限本机</small></header>
 <h1 id="title">正在连接管理服务…</h1><aside id="hint">只把 127.0.0.1:3000 映射到樱花，管理端口 3001 请留在本机。</aside>
 <p id="notice" role="alert"></p>
 <article id="install" hidden><h2>1　导入加密备份</h2>
-<p>先关闭旧测试隧道并双击旧包里的「停止检测.cmd」。已有正式库时，程序会阻止重复导入。</p>
+<p><strong>升级前已在这台电脑使用正式版？</strong> 正常升级会直接显示运行状态。如果出现导入页，请先核对 Windows 登录账号和原数据目录，避免误建第二套数据库。</p>
+<p>首次部署请先关闭旧测试隧道并双击旧包里的「停止检测.cmd」。已有正式库时，程序会阻止重复导入。</p>
 <label>选择从 Mac 转来的 .tbk 文件<input type="file" accept=".tbk" id="file"></label>
 <label>备份解锁码<input autocomplete="off" type="password" id="unlock" placeholder="从独立保管的解锁码文件中复制"></label>
 <h2>2　绑定测试通过的地址</h2>
@@ -29,11 +30,12 @@ strong{color:#07635f}p{margin:5px 0 15px}summary{cursor:pointer;color:#056359}de
 <p>打开原樱花隧道，确认 HTTPS 生效。请核对域名和端口，再向自己的手机提供链接。</p>
 <code id="url"></code><button id="copy">复制手机链接</button>
 </div><div id="qr"></div></div>
-<p><strong>安卓</strong>　到「账号服务器」扫码或粘贴，检测并确认切换。<br><strong>iPhone</strong>　用相机扫码，在 Safari 添加到主屏幕后，从新图标登录或注册。</p>
+<p><strong>从 3.6.2 升级</strong>　保留原入口。安卓直接覆盖安装，iPhone 从原主屏幕图标联网打开，关闭旧窗口后重新进入。请所有成员升级到 3.7 后再一起编辑。</p>
+<details><summary>第一次连接这台服务器</summary><p><strong>安卓</strong>　到「账号服务器」扫码或粘贴，检测并确认切换。<br><strong>iPhone</strong>　用相机扫码，在 Safari 添加到主屏幕后，从新图标登录或注册。</p></details>
 <details><summary>修改公网地址</summary><p>更换后请重新配置手机。iPhone 的网页存储按地址和端口分开，先导出旧站本机资料。</p>
 <label>新的樱花公网地址<input id="next" type="url"></label><button id="change">保存新入口</button></details></article>
 <article><h2>数据库与加密备份</h2><strong id="summary"></strong>
-<p id="time"></p><output id="path"></output><p>每次启动及持续运行每 24 小时备份一次。请定期将最新文件复制到另一处，与原解锁码分开保存。</p>
+<p id="history"></p><p id="time"></p><output id="path"></output><p>每次启动及持续运行每 24 小时备份一次。请定期将最新文件复制到另一处，与原解锁码分开保存。</p>
 <button class="secondary" id="backup">立即备份并校验</button></article></section>
 <footer><small id="note">管理页与二维码只供本人使用。</small><button class="secondary" id="exit" hidden>安全停止</button></footer>
 </main><script src="/qr.js"></script><script src="/panel.js"></script></body></html>

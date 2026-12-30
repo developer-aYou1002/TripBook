@@ -247,7 +247,7 @@ test('3.7 journals survive offline catch-up, conflicting writers, backups and de
   await call('PUT trip', token, { revision: 1, trip: old });
   const bill = { id: 'bus', title: '车票', amount: 18.5, day: 0, payer: 0, category: 'transport' };
   const remove = {
-    id: '0123456789abcdef1234', at: Date.now(), who: '甲', text: '删除车票', type: 'delete', plan: 0, bill,
+    id: '0123456789abcdef1234', at: Date.now(), who: '甲', text: '删除车票', type: 'delete', plan: 0, bill, ref: bill.id, slot: '计划 A',
   };
   const next = { ...old, journal: { version: 1, events: [remove] } };
   await call('PUT trip', guest.token, { revision: 2, trip: next });
@@ -292,6 +292,9 @@ test('journal validation applies to create, backup and PUT without advancing the
   const events = Array.from({length: 120}, (_, i) => ({...event, id: String(i).padStart(20, '0')}));
   const full = { ...initial, journal: { version: 1, events } };
   const { token } = await call('POST cloud/create', admin, { ...input, trip: full });
+  await call('POST cloud/backup', admin, { trip: { ...full, kind: 'nanao' } }, 400);
+  const island = { ...initial, kind: 'nanao', journal: { version: 1, events: [{...event, plan: 1}] } };
+  await call('POST cloud/backup', admin, { trip: island });
   const bad = { ...initial, journal: null };
   await call('POST cloud/create', admin, { ...input, trip: bad }, 400);
   await call('POST cloud/backup', admin, { trip: bad }, 400);
@@ -300,7 +303,8 @@ test('journal validation applies to create, backup and PUT without advancing the
     {version: 1, events: [event, event]},
     ...[null, {...event, id: '-'}, {...event, at: 0}, {...event, at: 1.5}, {...event, who: ''},
       {...event, who: event.who + 'A'}, {...event, text: event.text + 'B'}, {...event, plan: 8},
-      {...event, type: 'wrong'}, {...event, type: 'delete'}, {...event, type: 'delete', bill: []},
+      {...event, ref: '1'.repeat(81)}, {...event, type: 'wrong'}, {...event, type: 'delete', bill: {}},
+      {...event, type: 'delete', slot: 'A', bill: []}, {...event, who: '   '}, {...event, text: ''},
     ].map(row => ({version: 1, events: [row]})),
   ]) await call('PUT trip', token, { revision: 1, trip: { ...initial, journal } }, 400);
   assert.deepEqual(await call('GET trip', token), { status: 200, revision: 1, trip: full });

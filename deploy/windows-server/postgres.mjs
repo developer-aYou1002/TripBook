@@ -6,7 +6,7 @@ import {mkdir,writeFile,readFile,unlink,rename,access,appendFile} from 'node:fs/
 import {join} from 'node:path';
 import {randomBytes} from 'node:crypto';
 import {createServer} from 'node:net';
-import {newKey,restore,snapshot,openSnapshot,seal,counts} from './snapshot.mjs';
+import {newKey,restore,snapshot,openSnapshot,seal,counts,journalCounts} from './snapshot.mjs';
 const {Pool}=createRequire(new URL('../../neon/package.json',import.meta.url))('pg');
 const windows=process.platform==='win32';
 const clusterBin=fileURLToPath(new URL('../../pg/bin/',import.meta.url));
@@ -105,7 +105,7 @@ export async function openDatabase(root,config,seed,bin=clusterBin){
       await writeFile(tmp,bytes,secretOptions);
       if(openSnapshot(await readFile(tmp),config.key).digest!==s.digest)throw Error('archive');
       await rename(tmp,file);
-      return {file,created:s.created,counts:counts(s)};
+      return {file,created:s.created,counts:counts(s),journal:journalCounts(s)};
     }finally{c.release()}
   }
   try{

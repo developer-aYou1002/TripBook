@@ -1,7 +1,7 @@
 import {spawn} from 'node:child_process';
 import {readFile,writeFile,unlink,mkdir} from 'node:fs/promises';
 import {join} from 'node:path';
-import {start} from './server.mjs';
+import {start,VERSION} from './server.mjs';
 import {UserError} from './postgres.mjs';
 const auto=process.argv[2]==='auto';
 const root=join(process.env.LOCALAPPDATA||'','TripBook-Server');
@@ -30,7 +30,8 @@ async function main(){
     const data=JSON.parse(await readFile(state,'utf8'));
     if(Number.isSafeInteger(data.pid)&&data.pid>0&&/^[\w-]{43}$/.test(data.key)){
       process.kill(data.pid,0);
-      if((await command(data.key,'status')).service==='tripbook-windows')session=data;
+      const info=await command(data.key,'status');
+      if(info.service==='tripbook-windows')session={...data,version:info.version};
     }
   }catch{}
   if(session){
@@ -42,12 +43,14 @@ async function main(){
       const {backup}=await command(session.key,'backup');
       console.log('已加密备份并回读核验。\n'+backup.file);return;
     }
+    if((task==='start'||task==='auto')&&session.version!==VERSION)
+      throw new UserError('其他版本仍在运行，本次未切换。请先暂停隧道，用原程序备份并安全停止，再启动新版本。');
     console.log('服务已运行。');show(session.key);return;
   }
   if(task==='stop'){console.log('本账号下没有正在运行的管理服务。');return}
   if(task==='open'||task==='backup')throw new UserError('请先双击「一键启动.cmd」。');
   await mkdir(root,{recursive:true,mode:0o700});
-  console.log('TripBook v3.6.2 · 正在加载本地服务，请保留窗口。');
+  console.log('TripBook v'+VERSION+' · 正在加载本地服务，请保留窗口。');
   const server=await start({root});
   try{
     await writeFile(state,JSON.stringify({key:server.key,pid:process.pid}),{mode:0o600});

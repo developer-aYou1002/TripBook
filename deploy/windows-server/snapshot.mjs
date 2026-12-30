@@ -65,6 +65,19 @@ export async function snapshot(db) {
 export function counts(s) {
   return Object.fromEntries(Object.keys(tables).map(name=>[name,s.payload.contents[name].length]));
 }
+// Management summary only. Leave the v1 archive and its nine
+// table counts unchanged. Never copy event text or a deleted bill into status.
+export function journalCounts(s) {
+  let rooms=0,events=0;
+  for(const row of s.payload.contents.rooms) {
+    try {
+      const log=JSON.parse(JSON.parse(row).trip)?.journal;
+      if(log?.version!==1||!Array.isArray(log.events))continue;
+      rooms++;events+=log.events.length;
+    } catch { /* An opaque legacy trip remains archived byte-for-byte. */ }
+  }
+  return {rooms,events};
+}
 // Used only on a newly initialized cluster. No merge, replacement or cleanup of existing data.
 export async function restore(db,s) {
   if (s.version!==1 || s.digest!==fingerprint(s.payload)) throw Error('digest');

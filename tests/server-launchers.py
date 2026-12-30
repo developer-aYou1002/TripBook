@@ -40,7 +40,10 @@ with tempfile.TemporaryDirectory() as tmp:
             if not i:
                 assert not get('status')['running']
                 assert get('install',bytes.fromhex(buf))['running']
+            assert get('status')['version']=='3.7.0'
             assert get('status')['running']
+            finish(run('一键启动'))
+            assert json.loads(state.read_bytes())['key']==key
             dp=(state.parent/'settings.dpapi').read_bytes()
             assert secret.encode() not in dp and b'nyat.app' not in dp
             finish(run('立即备份'))
