@@ -43,7 +43,7 @@
  function project(trip){
    const t=normalize(trip);
    t.id='shared';t.modified=0;
-   delete t.archived;delete t.undo;delete t.cover;delete t.active;
+   delete t.syncCopy;delete t.archived;delete t.undo;delete t.cover;delete t.active;
    if(t.kind==='nanao'){
      t.data={active:'B',A:islandPlan(t.data?.A),B:islandPlan(t.data?.B)};
    }else{
@@ -85,44 +85,67 @@
 
  // A field edited on just one side wins. A delete against an edit or two
  // different values of one field require an explicit user choice.
- const labels={title:'名称',people:'人数',names:'同行人',start:'开始时间',departure:'发车时间',buffer:'预留时间',
+ const labels={data:'双方案',doneLabel:'完成状态',station:'车站',place:'地点',category:'类型',estimate:'预估费用',origin:'出发地',destination:'目的地',title:'名称',people:'人数',names:'同行人',start:'开始时间',departure:'发车时间',buffer:'预留时间',
    budget:'预算',amount:'实付金额',payer:'付款人',memo:'消费备注',entries:'账本',closed:'结清状态',day:'消费日期',
    order:'行程顺序',items:'行程顺序',checks:'清单',steps:'完成状态',plans:'方案',days:'日程',train:'返程车次',
    lock:'锁定时间',duration:'用时',done:'完成状态',note:'行程备注',selected:'交通方式',options:'交通方案',
    edits:'编排',custom:'新增行程',legs:'分段交通',mode:'方式',transport:'返程方式',estimates:'估价',A:'南澳 A',B:'南澳 B'};
  class Conflict extends Error{}
- function conflict(path,left,right){
-   const label=path.map((k,i)=>typeof k==='number'?'第 '+(k+1)+(path[i-1]==='days'?' 天':' 项'):labels[k]).filter(Boolean).join(' · ');
-   const show=x=>{
-     if(x===undefined)return '已删除';
-     if(path.at(-1)==='amount')return '¥'+(path[0]==='data'?x/100:x).toFixed(2);
-     if(typeof x==='number')return String(x);
-     if(typeof x==='string')return Array.from(x.replace(/[\s\u202a-\u202e\u2066-\u2069]+/g,' ')).slice(0,32).join('')||'空白';
-     return '已修改';
-   };
-   const hint=arguments.length===3?'\n本机 '+show(left)+'\n同行 '+show(right):'';
-   throw new Conflict((label||'旅行')+' 有相互冲突的修改'+hint);
+ // One synchronous comparison at a time. The UI must check both snapshots
+ // again before sending choices. Keys depend only on the compared field path.
+ let comparison;
+ const compact=x=>Array.from(String(x).replace(/[\s\u202a-\u202e\u2066-\u2069]+/g,' ')).slice(0,100).join('')||'空白';
+ function show(x,path){
+   if(x===undefined)return '已删除';
+   if(path.at(-1)==='amount')return '¥'+(path[0]==='data'?x/100:x).toFixed(2);
+   if(typeof x==='boolean')return x?'是':'否';
+   if(Array.isArray(x))return compact(x.map(a=>a?.title||a?.mode||a?.id||a).join(' → '));
+   if(object(x))return compact([x.title||x.item,x.amount!==undefined?show(x.amount,[...path,'amount']):'',x.note||x.memo].filter(Boolean).join(' ')||encode(x));
+   return compact(x);
  }
+ function conflict(path,left,right){
+   const label=path.map((k,i)=>typeof k==='number'?'第 '+(k+1)+(path[i-1]==='days'?' 天':' 项'):labels[k]||k).join(' · ');
+   throw new Conflict((label||'旅行')+' 有相互冲突的修改'+(arguments.length===3?'\n本机 '+show(left,path)+'\n同行 '+show(right,path):''));
+ }
+ function choose(path,left,right){
+   if(!comparison)conflict(path,left,right);
+   const key=encode(path),answer=comparison.answers[key];
+   if(answer==='local'||answer==='remote'){
+     comparison.used.add(key);
+     return answer==='local'?left:right;
+   }
+   const label=path.map((k,i)=>typeof k==='number'?
+     '第 '+(k+1)+({days:' 天',plans:' 套方案'}[path[i-1]]||' 项'):labels[k]||k).join(' · ');
+   comparison.rows.push({key,label:label+(comparison.name?' · '+comparison.name:''),local:show(left,path),remote:show(right,path)});
+   return left;
+ }
+ const index=rows=>new Map(rows.map(r=>[r.id,r]));
  function byId(base,left,right,path){
-   const index=rows=>new Map(rows.map(r=>[r.id,r]));
    const [b,l,r]=[base,left,right].map(index);
    const [bs,ls,rs]=[b,l,r].map(m=>[...m.keys()]);
    let ids;
-   if(same(ls,bs))ids=rs;
-   else if(same(rs,bs)||same(ls,rs))ids=ls;
-   else{
-     // Ledger order is append-only. Preserve surviving order and converge
-     // independently of which phone reaches the server first.
-     if(path.at(-1)!=='entries')conflict(path);
+   if(path.at(-1)==='entries'){
+     // Treat identity as authoritative even for edit-vs-delete. Apply the
+     // order of the common ancestor, then deterministic concurrent additions.
      for(const m of [l,r])if(!same([...m.keys()].filter(k=>b.has(k)),bs.filter(k=>m.has(k))))conflict(path);
-     const extra=[...new Set([...ls,...rs])].filter(k=>!b.has(k)).sort();
-     ids=[...bs.filter(k=>l.has(k)&&r.has(k)),...extra];
+     ids=[...bs,...[...new Set([...ls,...rs])].filter(k=>!b.has(k)).sort()];
+   }else{
+     if(same(ls,bs))ids=rs;
+     else if(same(rs,bs)||same(ls,rs))ids=ls;
+     else if([ls,rs].every(a=>a.length===bs.length&&a.every(id=>b.has(id))))
+       ids=choose([...path,'order'],ls,rs);
+     else conflict(path);
+     for(const [id,item] of b){
+       if(!l.has(id)&&r.has(id)&&!same(r.get(id),item)||!r.has(id)&&l.has(id)&&!same(l.get(id),item))
+         conflict(path,l.get(id),r.get(id));
+     }
    }
-   for(const [id,item] of b){
-     if(!l.has(id)&&r.has(id)&&!same(r.get(id),item)||!r.has(id)&&l.has(id)&&!same(l.get(id),item))
-       conflict(path,l.get(id),r.get(id));
-   }
-   return ids.map((key,i)=>merge(b.get(key),l.get(key),r.get(key),[...path,i]));
+   return ids.map((key,i)=>{
+     const row=l.get(key)||r.get(key)||b.get(key),old=comparison?.name;
+     if(comparison)comparison.name=compact(row.title||row.memo||row.item||row.id);
+     try{return merge(b.get(key),l.get(key),r.get(key),[...path,i])}
+     finally{if(comparison)comparison.name=old}
+   }).filter(x=>x!==undefined);
  }
  // Daily arrays alone cannot distinguish a move to another day from a
  // deletion. Check identities across the entire plan before merging each day.
@@ -173,6 +196,7 @@
      }
      // Plans, days and checklist rows have no stable IDs in local files.
      // Never align two independently resized lists by position.
+     if(['plans','days'].includes(key)&&(b.length!==l.length||b.length!==r.length))conflict(path);
      if(['plans','days','checks','names'].includes(key)&&b.length===l.length&&b.length===r.length){
        if(key==='plans'||key==='checks'){
          const titles=new Set(b.map(v=>v.title));
@@ -181,7 +205,7 @@
        return b.map((v,i)=>merge(v,l[i],r[i],[...path,i]));
      }
    }
-   conflict(path,l,r);
+   return choose(path,l,r);
  }
  function restoreLocal(t,old){
    if(!old)return true;
@@ -221,19 +245,62 @@
    });
    return complete;
  }
- function plan(id,baseText,remoteText){
+ const plans=t=>t.kind==='nanao'?[t.data.A,t.data.B]:t.plans;
+ // When a full reconciliation is blocked, merge each bill independently.
+ // The old revision stays pinned. Only rows agreed on by both replicas
+ // advance the synthetic common ancestor. An interrupted PUT can be replayed.
+ function partial(base,local,remote){
+   const source=[base,local,remote],out=source.map(t=>T.parse(encode(t)));
+   const [B,L,R]=out.map(plans);
+   // A copied/reordered plan can share bill IDs with the original. There
+   // is no stable plan key in legacy trips, so do not guess its destination.
+   if(B.length!==L.length||B.length!==R.length)return;
+   const moved=(list,i)=>list[i].title!==B[i].title&&B.some(p=>p.title===list[i].title);
+   for(let i=0;i<B.length;i++){
+     if(moved(L,i)||moved(R,i))continue;
+     const slots=[B[i],L[i],R[i]],maps=slots.map(p=>index(p.entries));
+     const custom=base.kind==='custom';
+     const linked=custom?slots.map(p=>new Set(p.days.flatMap(d=>d.items.map(a=>a.id)))):[];
+     const ids=[...maps[0].keys(),...[...new Set(maps.flatMap(m=>[...m.keys()]))].filter(id=>!maps[0].has(id)).sort()];
+     for(const id of ids){
+       const [b,l,r]=maps.map(m=>m.get(id));
+       if(same(b,l)&&same(b,r))continue;
+       let e;
+       try{e=merge(b,l,r,['entries'])}catch(error){if(error instanceof Conflict)continue;throw error}
+       if(custom&&e&&slots.some((p,j)=>e.day>=p.days.length||e.payer>=out[j].people||e.item&&!linked[j].has(e.item)))continue;
+       for(const map of maps)if(e===undefined)map.delete(id);else map.set(id,e);
+     }
+     slots.forEach((p,j)=>{p.entries=ids.filter(id=>maps[j].has(id)).map(id=>maps[j].get(id))});
+   }
+   const [next,download,upload]=out.map((t,i)=>same(t,source[i])?'':encode(decoded(encode(t))));
+   if(download||upload||next)return {download,upload,base:next||encode(base)};
+ }
+ function plan(id,baseText,remoteText,choicesText='{}'){
    const old=read(id),local=project(old),base=decoded(baseText),remote=decoded(remoteText);
    check(base.kind===local.kind&&remote.kind===base.kind,bad);
-   const result={status:'conflict',local:encode(local),merged:'',summary:''};
+   const answers=T.parse(choicesText||'{}');check(object(answers),bad);
+   const result={status:'conflict',local:encode(local),merged:'',summary:'',conflicts:[]};
+   const ctx={rows:[],answers,used:new Set(),name:''};
    try{
+     comparison=ctx;
      const candidate=merge(base,local,remote);
-     const out=decoded(encode(candidate));
-     if(!restoreLocal(normalize(out),old))throw new Conflict('同行人的修改会影响本机照片，请先保留副本');
-     result.status=same(local,remote)?'same':same(out,remote)?'pull':same(out,local)?'push':'merge';
-     result.summary={same:'双方内容一致',pull:'同行人的更新可接收',push:'本机修改待上传',merge:'双方改动可合并'}[result.status];
-     result.merged=encode(out);
+     check(Object.keys(answers).length===ctx.used.size,'冲突内容已变化，请重新比较。');
+     if(ctx.rows.length){
+       result.conflicts=ctx.rows;
+       const first=ctx.rows[0];
+       result.summary=first.label+' 有相互冲突的修改\n本机 '+first.local+'\n同行 '+first.remote;
+     }else{
+       const out=decoded(encode(candidate));
+       if(!restoreLocal(normalize(out),old)&&!ctx.used.size)throw new Conflict('同行人的修改会影响本机照片，请先保留副本');
+       result.status=same(local,remote)?'same':same(out,remote)?'pull':same(out,local)?'push':'merge';
+       result.summary={same:'双方内容一致',pull:'同行人的更新可接收',push:'本机修改待上传',merge:'双方改动可合并'}[result.status];
+       result.merged=encode(out);
+     }
    }catch(e){
      result.summary=e instanceof Conflict?e.message:'两边的修改合在一起会导致数据不一致';
+   }finally{comparison=null}
+   if(result.status==='conflict'){
+     try{result.partial=partial(base,local,remote)}catch{/* Never send an unvalidated hybrid snapshot. */}
    }
    return encode(result);
  }
@@ -262,9 +329,9 @@
    }
  }
  function apply(id,expectedLocalText,mergedText,keepCopy=false){
-   check(safe(id),'请先完成当前编辑，再同步。');
+   check(safe(!id&&keepCopy?undefined:id),'请先完成当前编辑，再同步。');
    const join=id==='',old=join?null:read(id);
-   check(!join||!sea&&expectedLocalText==='',bad);
+   check(!join||(!sea||keepCopy===true)&&expectedLocalText==='',bad);
    const wire=decoded(mergedText),changed='本机已变化，请重新同步。';
    if(old){
      check(wire.kind===old.kind,bad);
@@ -279,10 +346,10 @@
    if(keepCopy===true){
      const source=old||saved;
      const title=source.title.slice(0,50).replace(/[\ud800-\udbff]$/,'')+(old?' · 同步前副本':' · 同行人副本');
-     if(old)store(normalize({...old,id:T.unique(),title,archived:true,modified:Date.now()}));
+     if(old)store(normalize({...old,id:T.unique(),title,syncCopy:true,archived:true,modified:Date.now()}));
      else{
-       saved.title=title;saved.archived=true;
-       store(saved);render();
+       saved.title=title;saved.syncCopy=true;saved.archived=true;
+       store(saved);if(!sea)render();
        return encode({id:saved.id,snapshot:encode(project(saved))});
      }
    }

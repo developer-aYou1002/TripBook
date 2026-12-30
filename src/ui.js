@@ -148,8 +148,8 @@ function sectionTop(title,act='home',side=''){
  return `<header class="top">${ib(act,'back','返回')}<h2>${text(title)}</h2>${side}</header>`;
 }
 function totalsPage(){
- const rows=portfolio(),entries=rows.map(t=>stats(t));
- return sectionTop('旅行总账')+`<section class="card summary"><small>全部旅行 · 累计实付</small><div class="amount">${fmt(entries.reduce((n,s)=>n+s.actual,0))}</div><div class="divider"></div>每次旅行只统计当前方案，含已归档旅行。</section>`+heading('按旅行查看')+
+ const rows=portfolio().filter(t=>!(t.archived&&t.syncCopy)),entries=rows.map(t=>stats(t));
+ return sectionTop('旅行总账')+`<section class="card summary"><small>全部旅行 · 累计实付</small><div class="amount">${fmt(entries.reduce((n,s)=>n+s.actual,0))}</div><div class="divider"></div>每次旅行只统计当前方案，已归档的同步副本不计入。</section>`+heading('按旅行查看')+
  rows.map((t,i)=>`<div class="card"><div class="row"><h3>${text(t.title)}</h3>${badge(entries[i].count+' 笔')}</div><div class="moneyline"><span>${text(t.kind==='nanao'?'方案 '+(t.data?.active||'B'):t.plans[t.active].title)}</span><strong>${fmt(entries[i].actual)}</strong></div>${btn('bills:'+t.id,'查看账本','secondary full','wallet')}</div>`).join('');
 }
 Object.assign(actions,{open:goTrip,home:()=>{if(standalone)return go('overview');current=null;go('home')},active:()=>{archive=false;go('home')},archived:()=>{archive=true;go('home')},totals:()=>go('totals'),files:()=>go('files'),bills:id=>{if(allTrips.get(id).kind==='nanao')return location.replace('nanao.html?id='+id+'&tab=budget');goTrip(id);go('ledger')}});

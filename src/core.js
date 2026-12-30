@@ -25,6 +25,7 @@ const T=(()=>{
   const t={id:id(x.id),title:str(x.title,60,true),kind:x.kind??'custom',origin:str(x.origin),destination:str(x.destination),
     start:str(x.start,10,true),people:num(x.people??2,1,20),budget:money(x.budget),currency:'CNY',cover:photo(x.cover),
     archived:x.archived===true,modified:num(x.modified??Date.now(),0,Number.MAX_SAFE_INTEGER)};
+  if(x.syncCopy===true)t.syncCopy=true;
   check(/^\d{4}-\d{2}-\d{2}$/.test(t.start)&&t.start>='1900-01-01'&&t.start<'9999-01-01'&&plus(t.start,0)===t.start,'出发日期无效');
   check(!x.currency||x.currency==='CNY','目前仅支持人民币');
   if(t.kind==='nanao'){

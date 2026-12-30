@@ -107,6 +107,36 @@ async function test(){
    assert.equal(await snapshot(guest,id),await snapshot(p,'first'));
    console.log('OK · independent concurrent bills, fields, local photos, edits in flight and stale writes');
 
+   // Both devices edited two conflicting fields and added a bill. Move only
+   // the ledger boundary; the unsolved fields must survive process restarts.
+   const mine=changed(base,t=>{t.title='山';t.budget=300;t.plans[0].entries.push(bill('z',35))});
+   const theirs=changed(base,t=>{t.title='海';t.budget=400;t.plans[0].entries.push(bill('a',80))});
+   const peerBillId=(await join(guest,mine)).id;
+   const blocked=await plan(guest,peerBillId,base,theirs);
+   assert.equal(blocked.status,'conflict');assert.equal(blocked.conflicts.length,2);
+   const {upload,download,base:prior}=blocked.partial;
+   assert.equal(parse(upload).title,'海');assert.equal(parse(download).title,'山');
+   for(const snapshot of [upload,download,prior]){
+     assert.deepEqual(parse(snapshot).plans[0].entries.map(e=>e.amount),[80,35]);
+   }
+   // Losing the response to a successful upload doesn't duplicate money.
+   const retry=await plan(guest,peerBillId,base,upload);
+   assert.equal(retry.partial.upload,'');assert.equal(retry.partial.download,download);
+   await apply(guest,peerBillId,mine,download);
+   const compare=await plan(guest,peerBillId,prior,upload);
+   assert.equal(compare.partial,undefined);assert.equal(compare.conflicts.length,2);
+   const choices=Object.fromEntries(compare.conflicts.map(c=>[c.key,c.local==='山'?'local':'remote']));
+   const picked=await plan(guest,peerBillId,prior,upload,json(choices));
+   assert.equal(picked.status,'merge');assert.equal(parse(picked.merged).title,'山');
+   assert.equal(parse(picked.merged).budget,400);assert.equal(parse(picked.merged).plans[0].entries.length,2);
+   const edited=changed(prior,t=>{t.plans[0].entries[0].amount=105;t.plans[0].entries.push(bill('s',7))});
+   const also=changed(prior,t=>{t.plans[0].entries[0].amount=88;t.plans[0].entries.push(bill('t',15))});
+   const editId=(await join(guest,edited)).id,conf=await plan(guest,editId,prior,also);
+   assert.equal(conf.conflicts.length,1);
+   assert.deepEqual(parse(conf.partial.upload).plans[0].entries.map(e=>e.amount),[88,35,7,15]);
+   assert.deepEqual(parse(conf.partial.download).plans[0].entries.map(e=>e.amount),[105,35,7,15]);
+   assert.deepEqual(parse(conf.partial.base).plans[0].entries.map(e=>e.amount),[80,35,7,15]);
+   console.log('OK · independent ledger, replay, same bill conflict, mixed per-field choices');
    const edit=changed(a.merged,t=>t.plans[0].entries[0].amount=1.99);
    await update(guest,id,{plans:parse(edit).plans});
    const del=changed(a.merged,t=>t.plans[0].entries.shift());
