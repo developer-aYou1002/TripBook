@@ -238,12 +238,13 @@ final class AccountPanel {
         View rule=new View(ctx);rule.setBackgroundColor(LINE);links.addView(rule,k.dp(1),k.dp(15));
         k.flex(links,link("忘记密码",()->reset(name.getText().toString())));
         k.add(c,links,2);
-        p.option(group(),"server","账号服务器",serverName(),()->{
+        LinearLayout service=group();k.pad(service,15,1);
+        p.option(service,"server","账号服务器",serverName(),()->{
             String draft=name.getText().toString();
             server(()->login(draft));
         });
-        TextView offline=k.text("首次登录需联网，登录有效期内可离线编辑旅行。",12,MUTED,false);
-        offline.setGravity(Gravity.CENTER);k.add(body,offline,14);
+        TextView offline=k.text("首次登录需联网，有效期内可离线编辑旅行。",12,MUTED,false);
+        offline.setGravity(Gravity.CENTER);k.add(body,offline,8);
     }
     private void register(boolean setup,String initial){register(setup,initial,account.device());}
     private void register(boolean setup,String initial,String deviceName){
@@ -255,7 +256,7 @@ final class AccountPanel {
         p.back=()->{if(setup&&ctx.locked())ctx.finish();else if(setup)open("");else login(name.getText().toString());};
         EditText pass=password(c,"密码","10–128 个字符");
         EditText repeat=password(c,"确认密码","再次输入密码");
-        EditText invitation=setup?null:p.field(c,"注册邀请码","","20 位注册邀请码",0,false);
+        EditText invitation=setup?null:p.field(c,"注册邀请码","","20 位邀请码或管理员码",0,false);
         if(!setup)p.note(c,"管理员码也填在这里。旅行邀请不能用于注册。");
         EditText phone=setup?null:p.field(c,"设备名称",deviceName,"例如 我的手机",64,false);
         p.option(service,"server","账号服务器",serverName(),()->{
@@ -288,8 +289,8 @@ final class AccountPanel {
     private void reset(String initial){
         p.section("找回密码",false);
         LinearLayout c=card("使用恢复码重置密码");
-        p.note(c,"当前账号服务器  "+account.origin);
-        p.note(c,"使用最近一次保存的恢复码。重置后所有设备都会退出账号，旧恢复码同时失效。");
+        if(!account.builtIn())p.note(c,"当前账号服务器  "+account.origin);
+        p.note(c,(account.builtIn()?"当前使用默认服务。":"")+"请输入最新恢复码。重置后所有设备退出登录，旧恢复码失效。");
         EditText name=username(c,initial);
         p.back=()->login(name.getText().toString());
         EditText code=p.field(c,"恢复码","","粘贴 32 位恢复码",0,true);
