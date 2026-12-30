@@ -103,6 +103,17 @@ function base(){
 }
 const update=(id,fields)=>({op:'update',itemId:id,fields});
 const proposal=(...changes)=>encode({changes,reason:'减少换乘'});
+test('generated trips and revisions condition live information on current matching sources',()=>{
+ const t=base();
+ const tasks=[E.generate(sampleRequest),E.revise(t,0,'按天气调整行程',['sun-to-town'])];
+ for(const task of tasks){
+   assert.doesNotMatch(task.system,/没有实时数据|仅在本轮已启用高德/);
+   assert.match(task.system,/本轮系统明确标注网页来源/);
+   assert.match(task.system,/地点和日期相符/);
+   assert.match(task.system,/超出预报期不推测天气/);
+   assert.match(task.system,/禁止声称已核实/);
+ }
+});
 test('only selected editable rows transmitted, with temporary IDs and no local notes/accounts',()=>{
  const t=base();
  assert.deepEqual(E.editable(t,0),['sun-to-town','not-chosen']);
