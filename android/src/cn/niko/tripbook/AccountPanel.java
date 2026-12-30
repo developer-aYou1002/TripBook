@@ -42,17 +42,6 @@ final class AccountPanel {
         k.add(body,panel,body.getChildCount()==0?0:11);
         return panel;
     }
-    private void row(LinearLayout parent,String icon,String title,String detail,Runnable action){
-        if(parent.getChildCount()>0)k.add(parent,k.divider());
-        LinearLayout row=k.row();k.pad(row,0,11);row.setMinimumHeight(k.dp(55));
-        k.add(row,k.tintIcon(icon,BLUE,SKY));k.gap(row,12);
-        LinearLayout labels=k.col();
-        k.add(labels,k.text(title,15,INK,true));
-        if(!detail.isEmpty())k.add(labels,k.text(detail,13,MUTED,false),3);
-        k.flex(row,labels);k.gap(row,5);
-        row.addView(k.icon("next",17,MUTED),k.dp(17),k.dp(17));
-        p.hit(row,action);k.add(parent,row);
-    }
     private TextView link(String label,Runnable action){
         TextView v=k.text(label,14,BLUE,true);
         k.pad(v,6,9);v.setMinHeight(k.dp(46));v.setGravity(Gravity.CENTER);
@@ -144,8 +133,7 @@ final class AccountPanel {
     private void hero(){
         FrameLayout banner=new FrameLayout(ctx);
         k.bg(banner,INK,22);banner.setClipToOutline(true);
-        ImageView photo=new ImageView(ctx);photo.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        photo.setAdjustViewBounds(true);photo.setMaxHeight(k.dp(149));
+        ImageView photo=k.photoFrame(149);
         photo.setImageResource(R.drawable.welcome_bay);banner.addView(photo,MATCH,MATCH);
         LinearLayout overlay=k.col();
         overlay.setBackground(new GradientDrawable(GradientDrawable.Orientation.BL_TR,
@@ -180,7 +168,7 @@ final class AccountPanel {
         return account.builtIn()?"默认服务 · 可扫码切换":"私人服务 · "+account.origin;
     }
     private void serverEntry(LinearLayout c,Runnable back){
-        row(c,"server","账号服务器",serverName(),()->server(back));
+        p.option(c,"server","账号服务器",serverName(),()->server(back));
     }
     private void server(Runnable back){
         p.section("账号服务器",false);
@@ -250,7 +238,7 @@ final class AccountPanel {
         View rule=new View(ctx);rule.setBackgroundColor(LINE);links.addView(rule,k.dp(1),k.dp(15));
         k.flex(links,link("忘记密码",()->reset(name.getText().toString())));
         k.add(c,links,2);
-        row(group(),"server","账号服务器",serverName(),()->{
+        p.option(group(),"server","账号服务器",serverName(),()->{
             String draft=name.getText().toString();
             server(()->login(draft));
         });
@@ -270,7 +258,7 @@ final class AccountPanel {
         EditText invitation=setup?null:p.field(c,"注册邀请码","","20 位注册邀请码",0,false);
         if(!setup)p.note(c,"管理员码也填在这里。旅行邀请不能用于注册。");
         EditText phone=setup?null:p.field(c,"设备名称",deviceName,"例如 我的手机",64,false);
-        row(service,"server","账号服务器",serverName(),()->{
+        p.option(service,"server","账号服务器",serverName(),()->{
             String draft=name.getText().toString();
             String device=setup?deviceName:phone.getText().toString();
             server(()->register(setup,draft,device));
@@ -289,7 +277,11 @@ final class AccountPanel {
                 },failure->{if(setup&&!account.active())login();});
         };
         if(setup)primary(c,"保存登录信息",submit,name,pass,repeat);
-        else primary(c,"注册并登录",submit,name,pass,repeat,invitation,phone);
+        else{
+            AccountFields.actions(submit,name,pass,repeat,invitation,phone);
+            TextView action=p.button("注册并登录",true,submit);
+            action.setMinHeight(k.dp(48));action.setTextSize(16);p.pinAction(c,action);
+        }
         p.note(c,"请记住用户名，并在下一步保存一次性恢复码。");
         if(!setup)connectionCheck(c);
     }
@@ -320,8 +312,8 @@ final class AccountPanel {
     private void security(){
         nested("账号安全");
         LinearLayout c=group();
-        row(c,"lock","修改密码","本机保持登录，其他设备退出",()->passwordAction(false));
-        row(c,"ticket","重新生成恢复码","需验证当前密码，旧恢复码立即失效",()->passwordAction(true));
+        p.option(c,"lock","修改密码","本机保持登录，其他设备退出",()->passwordAction(false));
+        p.option(c,"ticket","重新生成恢复码","需验证当前密码，旧恢复码立即失效",()->passwordAction(true));
         p.note(body,"恢复码只显示一次。忘记密码时，可用用户名和最近一次保存的恢复码重置密码。");
     }
     private void passwordAction(boolean rotate){
@@ -505,21 +497,21 @@ final class AccountPanel {
         }
         heading("旅行同步");
         LinearLayout cloud=group();
-        row(cloud,"cloud","云端旅行与换机恢复","查看共享状态，恢复到这台设备",this::rooms);
-        row(cloud,"swap","开启同步","只上传选中的旅行",()->picker(false));
-        row(cloud,"companions","绑定已有共享","将旧版设备授权关联到账号",this::bind);
+        p.option(cloud,"cloud","云端旅行与换机恢复","查看共享状态，恢复到这台设备",this::rooms);
+        p.option(cloud,"swap","开启同步","只上传选中的旅行",()->picker(false));
+        p.option(cloud,"companions","绑定已有共享","将旧版设备授权关联到账号",this::bind);
         heading("云端备份");
         LinearLayout backups=group();
-        row(backups,"archive","手动备份","独立保存当前版本",()->picker(true));
-        row(backups,"clock","历史版本","恢复副本或删除旧备份",this::history);
+        p.option(backups,"archive","手动备份","独立保存当前版本",()->picker(true));
+        p.option(backups,"clock","历史版本","恢复副本或删除旧备份",this::history);
         p.note(body,"管理员的云端旅行更新时自动备份。每个账号保留最近 30 份手动和自动备份。"+SCOPE+"完整资料请用文件夹备份。");
         heading("账号与设备");
         LinearLayout header=group();
-        if(!account.needsSetup())row(header,"lock","账号安全","密码与恢复码",this::security);
-        row(header,"devices","登录设备","本机 · "+account.device(),this::devices);
+        if(!account.needsSetup())p.option(header,"lock","账号安全","密码与恢复码",this::security);
+        p.option(header,"devices","登录设备","本机 · "+account.device(),this::devices);
         serverEntry(header,()->open(""));
-        if(account.admin())row(header,"ticket","注册邀请码","生成或撤销朋友的注册码",this::invitations);
-        row(header,"swap","切换账号","",()->logout(true));
+        if(account.admin())p.option(header,"ticket","注册邀请码","生成或撤销朋友的注册码",this::invitations);
+        p.option(header,"swap","切换账号","",()->logout(true));
         android.content.Context app=ctx.getApplicationContext();
         String uid=account.identity();
         if(UserSpace.canClaim(app,uid)){

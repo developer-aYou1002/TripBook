@@ -23,7 +23,7 @@ final class SyncPanel {
     private final MainActivity ctx;
     final Kit k;
     private Dialog dialog;
-    private LinearLayout body,bar;
+    private LinearLayout body,bar,footer;
     private FrameLayout up;
     private ProgressBar progress;
     private TextView status,title,close;
@@ -57,6 +57,8 @@ final class SyncPanel {
         body=k.col();k.pad(body,embedded?16:13,10);
         scroll=new ScrollView(ctx);scroll.setVerticalScrollBarEnabled(false);scroll.addView(body,MATCH,WRAP);
         frame.addView(scroll,new LinearLayout.LayoutParams(MATCH,0,1));
+        footer=k.col();footer.setVisibility(View.GONE);footer.setBackgroundColor(WHITE);
+        k.pad(footer,16,10);k.add(frame,footer);
     }
     // Full-screen native gate. No dismissable dialog or trip underneath.
     void gate(FrameLayout target){
@@ -67,6 +69,13 @@ final class SyncPanel {
         new AccountPanel(this,sync,body,ctx).welcome();
     }
     void landing(){if(embedded)bar.setVisibility(View.GONE);}
+    void pinAction(LinearLayout fallback,TextView action){
+        // Long sign-up forms should still offer a reachable action above the keyboard.
+        if(ctx.getResources().getConfiguration().screenHeightDp<500){
+            k.add(fallback,action,16);return;
+        }
+        k.add(footer,action);footer.setVisibility(View.VISIBLE);
+    }
     void close(){embedded=false;if(dialog!=null)dialog.dismiss();dialog=null;busy=false;}
     void openAccount(JSONArray trips,String target){
         if(showing()||busy||trips==null)return;
@@ -156,7 +165,22 @@ final class SyncPanel {
         TextView b=k.btn(name,null,primary);hit(b,r);return b;
     }
     void line(LinearLayout group,View left,View right){
+        android.content.res.Configuration config=ctx.getResources().getConfiguration();
+        if(config.fontScale>=1.35f||config.screenWidthDp<350&&config.fontScale>1.12f){
+            k.add(group,left,10);k.add(group,right,7);return;
+        }
         LinearLayout row=k.row();k.flex(row,left);k.gap(row,8);k.flex(row,right);k.add(group,row,11);
+    }
+    void option(LinearLayout parent,String icon,String title,String detail,Runnable action){
+        if(parent.getChildCount()>0)k.add(parent,k.divider());
+        LinearLayout row=k.row();k.pad(row,0,11);row.setMinimumHeight(k.dp(55));
+        k.add(row,k.tintIcon(icon,BLUE,SKY));k.gap(row,12);
+        LinearLayout labels=k.col();
+        k.add(labels,k.text(title,15,INK,true));
+        if(!detail.isEmpty())k.add(labels,k.text(detail,13,MUTED,false),3);
+        k.flex(row,labels);k.gap(row,5);
+        row.addView(k.icon("next",17,MUTED),k.dp(17),k.dp(17));
+        hit(row,action);k.add(parent,row);
     }
     void note(LinearLayout group,String text){k.add(group,k.text(text,13,MUTED,false),7);}
     void message(String text,boolean error){
@@ -174,6 +198,7 @@ final class SyncPanel {
             ctx.getSystemService(InputMethodManager.class).hideSoftInputFromWindow(focus.getWindowToken(),0);
             focus.clearFocus();
         }
+        footer.removeAllViews();footer.setVisibility(View.GONE);
         body.removeAllViews();scroll.scrollTo(0,0);
         bar.setVisibility(View.VISIBLE);
         title.setText(name);close.setText("完成");
@@ -222,11 +247,11 @@ final class SyncPanel {
         section("同行同步",true);
         task("读取本机设置…",()->sync.links.list(),list->{
             linked.clear();byId.clear();
-            LinearLayout intro=k.card();
-            k.add(intro,k.text(list.isEmpty()?"只保存在这台手机":"与同行人一起规划",19,INK,true));
-            note(intro,list.isEmpty()?"发起共享后，可用邀请链接、二维码或一次性码让同行人加入。":"退出此面板后，前台约每 10 秒自动同步。编辑中和退到后台时暂停。");
-            line(intro,button("发起共享",true,()->form(true,sync.links.address(true),"")),button("凭码加入",false,()->form(false,sync.links.address(false),"")));
+            LinearLayout intro=k.card();k.pad(intro,15,6);
+            option(intro,"companions","发起共享","邀请同行人一起排行程、记账",()->form(true,sync.links.address(true),""));
+            option(intro,"ticket","凭码加入","粘贴一次性邀请码或链接",()->form(false,sync.links.address(false),""));
             k.add(body,intro);
+            if(!list.isEmpty())note(body,"关闭面板后，前台约每 10 秒自动同步。编辑或切到后台时暂停。");
             for(JSONObject m:list){
                 if(m.optBoolean("valid")){linked.add(m.optString("id"));byId.put(m.optString("id"),m);}
                 card(m);
@@ -245,11 +270,16 @@ final class SyncPanel {
     private void card(JSONObject m){
         String uid=m.optString("uid");
         boolean valid=m.optBoolean("valid"),auto=m.optBoolean("auto"),owner=m.optBoolean("owner");
-        LinearLayout c=k.card();k.add(body,c,11);
-        k.add(c,k.text(m.optString("title"),17,INK,true));
+        LinearLayout c=k.card();k.add(body,c,body.getChildCount()==0?0:11);
         boolean account=m.has("session"),viewer="viewer".equals(m.optString("role"));
-        note(c,(owner?"管理员":viewer?"只读成员":"可编辑成员")+" · "+m.optString("device")+
-                (account?" · 已绑定账号":"")+"\n"+m.optString("origin"));
+        LinearLayout heading=k.row();
+        k.add(heading,k.tintIcon("trips",BLUE,SKY));k.gap(heading,11);
+        LinearLayout trip=k.col();
+        k.add(trip,k.text(m.optString("title"),17,INK,true));
+        String role=owner?"管理员":viewer?"只读成员":"可编辑成员";
+        k.add(trip,k.text(role+" · "+m.optString("device")+(account?" · 已绑定账号":""),13,MUTED,false),3);
+        k.flex(heading,trip);k.add(c,heading);
+        note(c,m.optString("origin"));
         if(sync.account.foreign(m)){
             note(c,"这是原账号服务器的共享，已暂停同步。可切回原服务，或在数据库迁移完成后接续。");
             if(sync.account.eligible(m))k.add(c,button("接续原共享",true,()->reconnect(m,()->home("已接续原共享，本机修改已保留。"))),10);
@@ -267,10 +297,12 @@ final class SyncPanel {
         else if(valid){
             long time=m.optLong("time");
             String date=new SimpleDateFormat("MM-dd HH:mm",Locale.CHINA).format(new Date(time));
-            note(c,"最近同步版本  "+m.optLong("revision")+"  ·  "+date);
-            if(m.has("partialRevision"))note(c,"账本已先核对到版本 "+m.optLong("partialRevision"));
+            LinearLayout state=k.col();k.bg(state,BG,13);k.pad(state,12,11);
+            String mode=auto?"自动同步":"手动同步";
+            k.add(state,k.text(mode+" · 版本 "+m.optLong("revision")+" · "+date,13,INK,true));
+            if(m.has("partialRevision"))note(state,"账本已先核对到版本 "+m.optLong("partialRevision"));
             TextView summary=k.text("正在核对待上传账目…",13,MUTED,true);
-            k.add(c,summary,6);
+            k.add(state,summary,6);k.add(c,state,11);
             sync.dispatch(true,()->sync.review(new ShareTarget(m)),report->{
                 summary.setText(report.optString("status"));
                 summary.setTextColor(report.optBoolean("attention")?RED:GREEN);
@@ -282,15 +314,27 @@ final class SyncPanel {
             line(c,button(conflict?"查看并处理冲突":"立即同步",true,()->runSync(uid,null,false)),button(auto?"暂停自动同步":"启用自动同步",false,()->
                 task("保存同步偏好…",()->{sync.links.setAuto(uid,!auto);return true;},ok->home(auto?"已暂停，仍可手动同步。":"已开启前台自动同步。"))));
         }else note(c,"原旅行已删除或本机已恢复备份，自动同步已停用。可以先结束旧共享，再重新关联。");
-        if(owner&&!revoked){
-            if(valid){
-                line(c,button("邀请同行人",true,()->invite(m)),button("管理设备",false,()->devices(m)));
-            }
-            else k.add(c,button("管理设备",false,()->devices(m)),10);
+        if(revoked){
+            k.add(c,button("仅本机解绑",false,()->leave(m,true)),9);
+            return;
         }
-        TextView end=button(owner?"结束共享":"退出共享",false,()->leave(m,false));end.setTextColor(RED);k.bg(end,WHITE,10);
-        TextView forget=button("仅本机解绑",false,()->leave(m,true));
-        if(revoked)k.add(c,forget,9);else line(c,end,forget);
+        k.gap(c,11);
+        if(owner){
+            if(valid)option(c,"companions","邀请同行人","",()->invite(m));
+            option(c,"devices","管理设备","",()->devices(m));
+        }
+        option(c,"logout",owner?"结束共享或解绑":"退出共享或解绑","",()->disconnect(m));
+    }
+    private void disconnect(JSONObject m){
+        boolean owner=m.optBoolean("owner");
+        section(owner?"结束共享或解绑":"退出共享或解绑",false);
+        LinearLayout c=k.card();k.add(body,c);
+        k.add(c,k.text(m.optString("title"),17,INK,true));
+        note(c,"两种方式都会保留本机旅行。选择后还需确认。");
+        k.gap(c,10);
+        option(c,"devices","仅本机解绑","停止这台设备的同步",()->leave(m,true));
+        option(c,"logout",owner?"结束共享":"退出共享",owner?"删除云端共享，所有成员停止同步":
+                m.has("session")?"此账号的全部设备都将退出":"再次加入需新的邀请码",()->leave(m,false));
     }
     void reconnect(JSONObject m,Runnable done){
         confirm("接续「"+m.optString("title")+"」？",
@@ -329,12 +373,13 @@ final class SyncPanel {
         note(custom,"此处只更换单趟共享服务。登录或迁移账号请到「我的 → 账号服务器」。");
         note(custom,"仅填写可信的 HTTPS 根地址。不要填数据库连接串、密钥或 /v1。更换后请重新填写邀请信息。");
         EditText host=field(custom,"服务器地址",sync.account.origin.equals(origin)?"":origin,"https:// 或公网 IP",0,false);
-        k.add(custom,button("测试并使用",false,()->{
+        Runnable check=()->{
             String input=host.getText().toString();
             task("正在检查服务和证书…",()->{SyncTransport t=new SyncTransport(input);t.health();return t.origin;},url->{
                 form(owner,url,"");message("连接成功，已切换至此服务。",false);
             });
-        }),12);
+        };
+        AccountFields.actions(check,host);k.add(custom,button("测试并使用",false,check),12);
         note(custom,"连接测试不会发送旅行、邀请码或创建密钥。");
     }
     private void form(boolean owner,String origin,String invitation){
