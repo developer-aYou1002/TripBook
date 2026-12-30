@@ -11,6 +11,8 @@ const DS=(()=>{
  const shared=()=>{try{return enabled&&native.aiShared?.()===true}catch{return false}};
  const personal=()=>{try{return enabled&&(native.aiPersonal?native.aiPersonal():hasKey())===true}catch{return false}};
  const webSearch=()=>{try{return enabled&&native.aiWebSearch?.()===true}catch{return false}};
+ const thinking=()=>{try{return enabled&&native.aiThinking?.()===true}catch{return false}};
+ const setThinking=on=>{try{return enabled&&native.aiSetThinking?.(on===true)===true}catch{return false}};
  const setWebSearch=on=>{try{return enabled&&native.aiSetWebSearch?.(on===true)===true}catch{return false}};
  function cancel(){
   if(!job)return;
@@ -43,10 +45,41 @@ const DS=(()=>{
   }
  };
  window.addEventListener('pagehide',cancel);
- return Object.freeze({enabled,model,setModel,choices,hasKey,shared,personal,webSearch,setWebSearch,editKey:()=>native.aiEditKey(),erase:()=>native.aiEraseKey(),
+ return Object.freeze({enabled,model,setModel,choices,hasKey,shared,personal,webSearch,setWebSearch,thinking,setThinking,editKey:()=>native.aiEditKey(),erase:()=>native.aiEraseKey(),
    request:task=>start('reply',task),test:()=>start('test'),cancel});
 })();
 
+
+// Both planners share the account's switches. The Android panels paint
+// native controls and read AiAccess at send time, without a WebView re-render.
+const PlannerModes=(()=>{
+ const deep=()=>DS.thinking?.()===true;
+ const limit=base=>deep()?Math.min(24576,base+4096):base;
+ const send=task=>DS.request({...task,maxTokens:limit(task.maxTokens)});
+ function restingSubmit(root){
+   return root.querySelector('[data-a="aiSend"]:enabled,.na-actions .na-main:enabled');
+ }
+ function bind(root,failed){
+   const modes=root.querySelector('.tb-ai-modes');
+   if(!modes||!window.TripAI)return;
+   modes.addEventListener('click',async event=>{
+     const button=event.target.closest('button[data-ai-mode]');
+     if(!button||button.disabled)return;
+     // Keep a rapid second tap from sending with stale preferences or a
+     // token limit calculated before the new mode was saved.
+     const submit=restingSubmit(root);
+     if(submit)submit.disabled=true;
+     window.TripAI.paintModes(modes.parentElement,true);
+     try{await window.TripAI.toggleMode(button.dataset.aiMode)}
+     catch(e){if(modes.isConnected)failed(e.message)}
+     finally{
+       if(submit?.isConnected)submit.disabled=false;
+       if(modes.isConnected)window.TripAI.paintModes(modes.parentElement);
+     }
+   });
+ }
+ return {deep,limit,send,bind};
+})();
 
 // Only the transport can supply search metadata. Never interpret a model's
 // draft fields as references. Both the regular and island planner use this UI.

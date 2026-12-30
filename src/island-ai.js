@@ -237,7 +237,7 @@
    const id=++generation;busy=true;
    actions.append(button('取消请求','na-minor',()=>{abort();edit(ctx,'已取消请求，原安排保持不变。')}));
    try{
-    const response=await DS.request({system,user:JSON.stringify(request),maxTokens:1200});
+    const response=await PlannerModes.send({system,user:JSON.stringify(request),maxTokens:1200});
     if(!sheet.open||generation!==id)return;
     busy=false;
     check(ctx.signature===JSON.stringify(model),'日程已变化，请重新选择。');
@@ -278,6 +278,9 @@
    }
    box.append(headline('选择允许调整用时的行程'),list,pause.l,small('用时变化后自动重排。高铁、交通用时、锁定、已完成和已记账的安排保持不变。'),
      headline('想怎么改？'),text,chips);
+   const quick=block('na-ai-modes');
+   if(web)quick.innerHTML=web.modeButtons();
+   box.append(quick);
    const info=small('');
    const problem=note('',true);problem.hidden=true;
    const send=button('生成建议','na-main',()=>{
@@ -298,11 +301,14 @@
      problem.hidden=true;
      if(event?.ok===false&&event.message){problem.textContent=event.message;problem.hidden=false;problem.scrollIntoView({block:'nearest'})}
      const missing=web?(!navigator.onLine?'当前离线，联网后可继续规划。':DS.shared()?'等待管理员配置密钥。':'请在 AI 设置中确认可用的密钥。'):'先在手机设置自己的 DeepSeek API Key。';
-     info.textContent=WebReferences.notice()+(configured?'DeepSeek · '+(DS.model()==='deepseek-v4-pro'?'Pro':'Flash')+(DS.shared()?'，经账号服务器转发，管理员付费。':'，使用个人密钥计费。'):missing)+'生成时发送日期、所选段名称和时间、可用余量及本次要求。请勿输入个人信息。';
+     if(web)web.paintModes(quick);
+     const modes=web?(WebReferences.notice()+(PlannerModes.deep()?'深度思考可能增加等待时间和用量。':'')):'';
+     info.textContent=modes+(configured?'DeepSeek · '+(DS.model()==='deepseek-v4-pro'?'Pro':'Flash')+(DS.shared()?'，经账号服务器转发，管理员付费。':'，使用个人密钥计费。'):missing)+'生成时发送日期、所选段名称和时间、可用余量及本次要求。请勿输入个人信息。';
    };
    onKey=sync;sync();
    box.append(info,problem);
    if(web){
+     PlannerModes.bind(sheet,message=>sync({ok:false,message}));
      actions.append(settings,send);
      resume();
    }else actions.append(closeBtn(),send);

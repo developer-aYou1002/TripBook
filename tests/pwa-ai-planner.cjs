@@ -18,7 +18,7 @@ const change=(itemId,duration)=>({reason:'调整游玩时间，保留返程预�
  const proc=spawn(process.execPath,['pwa/serve.mjs'],{env:{...process.env,PORT:0,TRIPBOOK_TEST_INVITE:invite,TRIPBOOK_ADMIN:randomBytes(32).toString('hex')}});
  const personal=randomBytes(16).toString('hex');
  let browser,p,mode='personal',reply=trip,hold,directCount=0;
- const calls=[],errors=[];
+ const calls=[],errors=[],modes=[];
  try{
    const [line]=await Promise.race([once(proc.stdout,'data'),once(proc,'exit').then(()=>{throw Error('Preview failed')})]);
    const url=line.toString().match(/http:\/\/127\.0\.0\.1:\d+\//)[0];
@@ -46,6 +46,7 @@ const change=(itemId,duration)=>({reason:'调整游玩时间，保留返程预�
      const body=req.postDataJSON(),input=JSON.parse(body.messages.at(-1).content);
      if(body.tools?.[0]?.type==='deepseek_web_search'){
        assert.equal(body.model,'deepseek-flash');
+       assert.equal(body.thinking.type,'disabled');
        assert.deepEqual(Object.keys(input).sort(),['date','dayCount','destination','origin']);
        const source={type:'url',title:'景区游览提醒',url:'https://visit.example.org/notices'};
        const message={content:'留意节日客流及现场通告。',server_tool_calls:[{calls:[
@@ -57,7 +58,7 @@ const change=(itemId,duration)=>({reason:'调整游玩时间，保留返程预�
        assert.equal(JSON.parse(body.messages[1].content).web_reference,'留意节日客流及现场通告。');
      }
      if(body.stream!==false||body.response_format?.type!=='json_object'||![2,3].includes(body.messages.length))errors.push('invalid planner request');
-     calls.push(input);
+     calls.push(input);modes.push([body.thinking.type,body.max_tokens]);
      const content=JSON.stringify(typeof reply==='function'?reply(input):reply);
      if(hold)await hold;
      const response={choices:[{finish_reason:'stop',message:{content}}],usage:{total_tokens:2016}};
@@ -67,6 +68,14 @@ const change=(itemId,duration)=>({reason:'调整游玩时间，保留返程预�
    const at=s=>p.locator(s).first(),act=k=>at('[data-a="'+k+'"]'),go=k=>act(k).click();
    const sheet=p.locator('#tb-sync'),press=name=>sheet.getByRole('button',{name,exact:true}).click();
    const submit=()=>at('#aiForm [type=submit]').click();
+   const chip=name=>at('.tb-ai-modes button[data-ai-mode="'+name+'"]');
+   const quick=async(name,on)=>{
+     const b=chip(name);
+     assert.equal(await b.getAttribute('aria-pressed'),String(!on));
+     await b.click();
+     await p.locator('.tb-ai-modes [data-ai-mode="'+name+'"][aria-pressed="'+on+'"]').waitFor();
+     assert.equal(await p.evaluate(k=>k==='web'?TripAI.webSearch():TripAI.thinking(),name),on);
+   };
    const snapshot=()=>p.evaluate(()=>JSON.stringify(current));
    const check=async name=>{
      const overflow=await p.evaluate(()=>Array.from(document.querySelectorAll('html,.dsRoot,.aiBox,.dsPlan,#na-planner[open],#na-planner[open] .na-content'))
@@ -91,6 +100,9 @@ const change=(itemId,duration)=>({reason:'调整游玩时间，保留返程预�
    if(process.env.TRIPBOOK_UI_PROOF)await at('#toast').waitFor({state:'hidden'});
    await check('plan');
    await p.setViewportSize({width:320,height:640});await check('plan-small');
+   await quick('thinking',true);
+   assert.equal(await preferences.inputValue(),'住一晚，保留返程高铁');
+   await check('plan-modes-small');
    await go('aiFixed:0');
    const fixed=at('#fields [name=what]');
    await fixed.fill('深圳北至汕头站');
@@ -105,6 +117,9 @@ const change=(itemId,duration)=>({reason:'调整游玩时间，保留返程预�
    await p.locator('.dsTeam').filter({hasText:'V4 Pro'}).waitFor();
    mode='shared';await p.evaluate(()=>TripAI.refresh());await act('aiSend').waitFor();
    assert.equal(calls.length,0);
+   await at('.dsDetail summary').click();await quick('thinking',false);
+   assert.ok(await at('.dsDetail').evaluate(el=>el.open));
+   await at('.dsDetail summary').click();
    let release;hold=new Promise(resolve=>{release=resolve});
    await Promise.all([p.waitForRequest(r=>r.url().endsWith('/v1/ai/chat')),go('aiSend')]);
    await go('aiCancel');release();hold=null;
@@ -115,9 +130,17 @@ const change=(itemId,duration)=>({reason:'调整游玩时间，保留返程预�
      await p.waitForFunction(value=>TripAI.webSearch()===value,on);
      await at('#tb-ai-settings [data-opt=close]').click();
    };
-   await toggleWeb(true);
+   assert.equal(modes.at(-1)[0],'disabled');
+   await quick('thinking',true);await quick('web',true);
+   await p.setViewportSize({width:390,height:844});
+   await go('aiBack');await submit();
+   await act('aiSend').evaluate(el=>el.scrollIntoView({block:'center'}));
+   assert.equal(await chip('thinking').getAttribute('aria-pressed'),'true');
+   await check('plan-quick');
+   await p.setViewportSize({width:320,height:640});
    await p.locator('.dsBilling').filter({hasText:'联网搜索'}).waitFor();
    await go('aiSend');await act('aiSave:all').waitFor();
+   assert.deepEqual(modes.at(-1),['enabled',modes.at(-2)[1]+4096]);
    const reference=at('.ds-web-sources a');
    assert.equal(await reference.getAttribute('href'),'https://visit.example.org/notices');
    assert.equal(await reference.getAttribute('rel'),'noreferrer noopener');
@@ -140,7 +163,11 @@ const change=(itemId,duration)=>({reason:'调整游玩时间，保留返程预�
 
    await go('aiRevise');await at('[name=revDay]').selectOption('0');
    assert.ok(await at('[name=chosen]').isDisabled());
-   await go('aiSay:0');await check('plan-edit');
+   await go('aiSay:0');
+   const words=await at('#aiWords').inputValue();
+   await quick('thinking',false);
+   assert.equal(await at('#aiWords').inputValue(),words);
+   await check('plan-edit');
    await go('aiReviewEdit');reply=change('s0',1);await go('aiSend');
    await p.getByText(/没有授权调整/).first().waitFor();
    assert.doesNotMatch(JSON.stringify(calls.at(-1)),/深圳北至汕头站|同行人的备注/);
@@ -161,8 +188,8 @@ const change=(itemId,duration)=>({reason:'调整游玩时间，保留返程预�
    await at('#tb-ai-settings [data-save=deepseek]').click();
    await at('#tb-ai-settings [data-reset=deepseek]').waitFor();
    await at('#tb-ai-settings [data-opt=close]').click();
-   await go('aiSend');
-   await go('aiView:1');await go('aiSave:one');await act('aiRevise').waitFor();
+   await quick('thinking',true);await go('aiSend');
+   await go('aiView:1');assert.equal(modes.at(-1)[0],'enabled');await go('aiSave:one');await act('aiRevise').waitFor();
    assert.equal(await p.evaluate(()=>current.plans.length===1&&plan().title==='老城逛吃'),true);
    assert.ok(await p.evaluate(()=>TripSync.status(current.id).waiting||TripSync.status(current.id).count));
    assert.equal(directCount,1);
@@ -181,11 +208,15 @@ const change=(itemId,duration)=>({reason:'调整游玩时间，保留返程预�
      const before=await p.evaluate(()=>JSON.stringify(model));
      const planner=p.locator('#na-planner');
      await planner.getByText('早点结束').click();
-     await planner.getByText('生成建议').waitFor();await check('island-edit-'+key);
+     await planner.getByText('生成建议').waitFor();
+     await quick('thinking',key==='B');
+     await chip('thinking').evaluate(el=>el.scrollIntoView({block:'center'}));
+     await check('island-edit-'+key);
      await planner.getByRole('button',{name:'AI 设置'}).click();
      await at('#tb-ai-settings [data-opt=close]').click();
      assert.match(await planner.locator('textarea').inputValue(),/20 分钟/);
      await planner.getByText('生成建议').click();await planner.getByText('确认应用').waitFor();
+     assert.deepEqual(modes.at(-1),key==='A'?['disabled',1200]:['enabled',5296]);
      assert.equal(await p.evaluate(()=>JSON.stringify(model)),before);
      await planner.getByText('确认应用').click();
      assert.notEqual(await p.evaluate(()=>JSON.stringify(model)),before);

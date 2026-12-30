@@ -26,11 +26,13 @@ const AI=(()=>{
  const header=(name,lead)=>`<div class="aiCover">${cover}<div><small>${icon('spark')} DeepSeek · ${DS.choices[DS.model()]}</small><h1>${text(name)}</h1><p>${text(lead)}</p></div></div>`;
  const part=(name,html,side='')=>`<section class="card aiBox"><div class="row"><h3>${text(name)}</h3>${side}</div>${html}</section>`;
  const cap=(l,items)=>`<div class="labelText">${text(l)}</div><div class="dsOpts">${items}</div>`;
+ const quick=()=>web()?web().modeButtons():'';
  const fine=()=>{
    if(!web())return hint(WebReferences.notice()+(DS.shared()?'经账号服务器转发给 DeepSeek，管理员付费。':'用本机个人密钥直连 DeepSeek，个人付费。')+'车次、票价和路况请另行核实。');
    const billing=DS.hasKey()?(DS.shared()?'经旅行手记服务器转发，管理员付费。':'使用个人密钥直连 DeepSeek，费用由你承担。'):
      !navigator.onLine?'当前离线，联网后可继续规划。':DS.shared()?'等待管理员配置密钥。':'请在 AI 设置中确认可用的密钥。';
-   return '<p class="hint dsBilling">'+WebReferences.notice()+billing+'车次、票价和路况请另行核实。</p>';
+   const modes=DS.webSearch()?(PlannerModes.deep()?'先联网搜索，再深度思考，用量可能增加。':'联网搜索会额外请求 Flash，用量可能增加。'):PlannerModes.deep()?'深度思考可能增加等待时间和用量。':'';
+   return '<p class="hint dsBilling">'+modes+billing+'</p>';
  };
  function setup(tip=''){
    if(web())return web().settings();
@@ -40,6 +42,7 @@ const AI=(()=>{
    modal('DeepSeek 设置',`<div id="aiSettings"></div>${message(tip||notice,!!tip&&!has)}
    <div class="keyBtns">${!shared?btn('aiEditKey',personal?'更换密钥':'添加 API Key','primary full','lock'):''}${has?btn('aiTest','测试连接',shared?'primary full':'outline full','spark'):''}</div>
    ${!shared?'<a class="deepLink" href="https://platform.deepseek.com/api_keys">前往 DeepSeek 开放平台获取密钥 ↗</a>':''}
+   <button type="button" data-a="aiThink" role="switch" class="dsModel ${PlannerModes.deep()?'selected':''}" aria-checked="${PlannerModes.deep()}"><div><b>深度思考 · DeepThink</b><small>适合比较路线和安排复杂行程，可能增加等待时间和用量。</small></div>${PlannerModes.deep()?icon('check'):''}</button>
    <button type="button" data-a="aiSearch" role="switch" class="dsModel ${online?'selected':''}" aria-checked="${online}"><div><b>联网搜索 · Web Search</b><small>对话和规划前用 Flash 按需查资料，可能增加一次请求和费用。</small></div>${online?icon('check'):''}</button>
    <h3>选择模型</h3>${Object.entries(DS.choices).map(([id,name])=>`<button data-a="aiModel:${id}" class="dsModel ${DS.model()===id?'selected':''}" aria-pressed="${DS.model()===id}"><div><b>${name}</b><small>${id==='deepseek-flash'?'日常规划，默认使用':'复杂行程，通常费用较高'}</small></div>${DS.model()===id?icon('check'):''}</button>`).join('')}
    <p class="hint" style="margin:12px 0">${shared?'管理员密钥仅保存在服务器。原有个人密钥留在本机，共享期间不会使用。':'个人密钥由安卓系统保护，换机后需重新设置。'}测试连接只请求模型列表，备份和导出文件均不含密钥。</p>
@@ -51,11 +54,12 @@ const AI=(()=>{
      if(page!=='ai'||stage==='busy')return;
      // A policy refresh must not replace a focused field, undo a selection
      // or close a fixed-booking dialog while the traveller is typing.
+     web().paintModes(ui);
      if(stage==='confirm'){
-       const opened=ui.querySelector('.dsDetail')?.open;
-       render();
-       if(opened)ui.querySelector('.dsDetail').open=true;
-       return;
+       const team=ui.querySelector('.dsTeam');
+       if(team)team.innerHTML=modelLine();
+       const primary=ui.querySelector('.dsRoot > .primary');
+       if(primary)primary.outerHTML=sendButton();
      }
      const key=ui.querySelector('.dsRoot .top [data-a="aiSetup"]');
      if(key)key.outerHTML=keyButton();
@@ -102,7 +106,7 @@ const AI=(()=>{
     '<label>其他要求（选填）<textarea name="free" maxlength="500" rows="3" placeholder="例如，第 1 天住老城，第 2 天上岛。两套方案分别侧重美食和海景。">'+text(d.free)+'</textarea></label>')}
     ${part('固定安排',fixed+hint('可添加已订的去程高铁、门票和预约，所有方案共用。'),btn('aiFixed','添加','minibtn','add'))}
     ${part('返程倒推',named('station','返程地点（选填）',d.station,'车站或机场名称')+two(clockField('departure','发车或起飞',d.departure),int('buffer','到达预留（分）',d.buffer,0,360))+hint('指定时间后，将按最后一天的返程目标安排各段。'))}
-    ${fine()}<p class="formWarn" id="formWarn" role="alert">${text(alertText)}</p>
+    ${quick()}${fine()}<p class="formWarn" id="formWarn" role="alert">${text(alertText)}</p>
     <button type="submit" class="primary full">${icon('spark')}核对条件</button>
     <div class="row">${btn('aiReset','重填条件','minibtn plain')}${btn('aiDemo','查看本地对比示例','minibtn','compare')}</div></form>`;
  }
@@ -162,7 +166,7 @@ const AI=(()=>{
    return title('局部修改')+localNotice()+`<div class="aiForm">${part(p.title,select('revDay','选择日期',opts,r.index)+hint('只修改勾选的行程。其他时段可能随之顺延，锁定时间会保留。')+
    (list||message('当天还没有行程。可直接描述想去哪里，生成这一天的安排。')),btn('aiChoose',r.ids.length&&r.ids.length===allowed.length?'取消全选':'全选可改项','minibtn'))}
    ${part('想怎么改？','<textarea id="aiWords" placeholder="例如午饭后想多逛半小时，帮我把后面的公交改成打车。" rows="3" maxlength="500">'+text(r.words)+'</textarea><div class="dsOpts dsFree">'+suggestions.map((s,i)=>btn('aiSay:'+i,s)).join('')+'</div>')}
-   ${fine()}<p class="formWarn" id="formWarn" role="alert">${text(alertText)}</p>${btn('aiReviewEdit','核对修改范围','primary full','spark',allowed.length||!list?'':'disabled')}</div>`;
+   ${quick()}${fine()}<p class="formWarn" id="formWarn" role="alert">${text(alertText)}</p>${btn('aiReviewEdit','核对修改范围','primary full','spark',allowed.length||!list?'':'disabled')}</div>`;
  }
  function requestRevision(){
    const r=revision;
@@ -172,6 +176,13 @@ const AI=(()=>{
  }
 
 
+ function modelLine(){
+   return '<b>'+text(DS.choices[DS.model()])+'</b><small>上限 '+PlannerModes.limit(request.maxTokens).toLocaleString()+' tokens</small>';
+ }
+ function sendButton(){
+   const has=DS.hasKey();
+   return btn(has?'aiSend':'aiSetup',has?(revision?'生成修改建议':'生成旅行方案'):'设置 DeepSeek','primary full',has?'spark':'lock');
+ }
  function reviewPage(){
    const r=revision,d=draft,has=DS.hasKey(),json=T.parse(request.user);
    const recap=r?part('第 '+(r.index+1)+' 天 · '+(r.ids.length?r.ids.length+' 项可改':'新增当天安排'),hint(r.words)+
@@ -181,10 +192,10 @@ const AI=(()=>{
        moneyline('全员预算',+d.budget?fmt(dollar(+d.budget)):'不限')+d.fixed.map(x=>moneyline('第 '+(x.day+1)+' 天 · '+x.title,x.time+' 起')).join('')+
        (d.departure?moneyline(d.station||'返程',d.departure+' · 提前 '+d.buffer+' 分钟'):'')+hint(json.preferences.join(' · ')));
    return title('发送前核对')+(alertText?message(alertText,true):'')+recap+
-    part('发给 DeepSeek',`<div class="row dsTeam"><b>${DS.choices[DS.model()]}</b><small>最多输出 ${request.maxTokens.toLocaleString()} tokens</small></div>${fine()}
+    part('发给 DeepSeek',`<div class="row dsTeam">${modelLine()}</div>${fine()}
       <details class="dsDetail"><summary>查看本次发送的旅行数据</summary><pre>${text(JSON.stringify(json,null,2))}</pre></details>${hint('另附固定的规划与格式说明。请勿发送证件、订单号或联系方式。')}`)+
     (has||web()?'':message('请先添加个人 API Key，确认后再发起生成。'))+
-    btn(has?'aiSend':'aiSetup',has?(r?'生成修改建议':'生成旅行方案'):'设置 DeepSeek','primary full',has?'spark':'lock')+btn('aiBack','返回修改','minibtn full');
+    quick()+sendButton()+btn('aiBack','返回修改','minibtn full');
  }
  function busyPage(){
    return title('正在规划')+`<section class="card dsWait"><div class="dsOrbit">${icon('spark')}</div><h2>${revision?'正在调整所选行程':'正在生成 '+draft.planCount+' 套方案'}</h2>
@@ -276,6 +287,7 @@ const AI=(()=>{
  function mount(){
    if(web()){
      ui.dataset.view='ai';
+     PlannerModes.bind(ui,toast);
      const mode=ui.querySelector('.dsDestination select');
      if(mode)mode.onchange=()=>{saveMode=mode.value};
    }
@@ -334,7 +346,7 @@ const AI=(()=>{
    alertText='';seconds=Date.now();present('busy');
    timer=setInterval(()=>{if($('waitClock'))$('waitClock').textContent=Math.floor((Date.now()-seconds)/1000)+' 秒'},1000);
    try{
-     const res=await DS.request(request);
+     const res=await PlannerModes.send(request);
      if(id!==loading)return;
      preview=request.parse(res.content);
      preview.search=WebReferences.clean(res.search);
@@ -371,6 +383,12 @@ const AI=(()=>{
   aiBack:back,aiLeave:leave,aiSetup:()=>{if(page==='ai'&&stage==='form')capture();setup()},
   aiEditKey:()=>DS.editKey(),aiModel:id=>{DS.setModel(id);if(page==='ai')render();setup()},
   aiErase:()=>confirmAction('移除密钥？',hint('仅从本机删除。不会删除你在 DeepSeek 平台上的密钥。'),()=>DS.erase(),'确定删除',true),
+  aiThink:()=>{
+    if(web())return setup();
+    if(!DS.setThinking(!PlannerModes.deep()))return setup('未能保存深度思考设置，请重试。');
+    if(page==='ai')render();
+    setup();
+  },
   aiSearch:()=>{
     if(web())return setup();
     const next=!WebReferences.enabled();
@@ -456,7 +474,7 @@ const AI=(()=>{
  window.plannerScreens=()=>{
    nativePlanner=true;
    const titles={form:'AI 旅行规划',edit:'局部修改',confirm:'发送前核对',busy:'正在规划',result:preview?.demo?'本地对比示例':'方案预览',change:'核对修改'};
-   const data={stage,title:titles[stage],step:stage==='confirm'?3:step,model:DS.choices[DS.model()],hasKey:DS.hasKey(),webSearchEnabled:WebReferences.enabled(),alert:alertText,
+   const data={stage,title:titles[stage],step:stage==='confirm'?3:step,model:DS.choices[DS.model()],hasKey:DS.hasKey(),webSearchEnabled:WebReferences.enabled(),thinkingEnabled:PlannerModes.deep(),alert:alertText,
     revision:!!revision,key:stage+':'+(stage==='form'?step:stage==='edit'?revision.index:'')};
    switch(stage){
     case 'form':return {...data,draft,ways,interests,categories:category,

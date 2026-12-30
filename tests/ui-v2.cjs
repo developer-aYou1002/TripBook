@@ -8,6 +8,7 @@ async function test(w=360){
    window.db=new Map();window.calls=0;window.activeKey=false;
    window.Native={keys:()=>JSON.stringify([...db.keys()]),read:k=>db.get(k),write:(k,v)=>{db.set(k,v);return true},remove:k=>db.delete(k),backupFailed:()=>false,
      aiHasKey:()=>window.activeKey,aiEditKey:()=>{window.activeKey=true;window.onDeepSeek({type:'key',ok:true,message:'保存成功'})},
+     aiThinking:()=>window.deepMode===true,aiSetThinking:yes=>{window.deepMode=yes;return true},
      aiWebSearch:()=>window.onlineSearch===true,aiSetWebSearch:yes=>{window.onlineSearch=yes;return true},
      aiEraseKey:()=>{window.activeKey=false;window.onDeepSeek({type:'key',ok:true})},
      aiTest:id=>setTimeout(()=>onDeepSeek({type:'test',ok:true,message:'密钥有效',id}),40),
@@ -24,13 +25,16 @@ async function test(w=360){
  await p.goto('http://127.0.0.1:5219/index.html');await act('ai');await act('aiExample');await snap('planner');
  await act('aiSetup');await act('aiEditKey');await act('aiTest');await p.waitForTimeout(60);await act('aiModel:deepseek-v4-pro');
  const toggle=p.locator('[data-a=aiSearch]');
+ const deep=p.locator('[data-a=aiThink]');
+ assert.equal(await deep.getAttribute('aria-checked'),'false');
+ await act('aiThink');assert.equal(await deep.getAttribute('aria-checked'),'true');
  assert.equal(await toggle.getAttribute('aria-checked'),'false');
  await act('aiSearch');assert.equal(await toggle.getAttribute('aria-checked'),'true');
  await act('close');await act('aiSetup');assert.equal(await toggle.getAttribute('aria-checked'),'true');await act('close');
  assert.equal(await p.evaluate(()=>DS.model()),'deepseek-v4-pro');
  await click('#aiForm [type=submit]');await snap('review');
  assert.equal(await p.evaluate(()=>calls),0);
- await act('aiSend');assert.equal(await p.evaluate(()=>last.model),'deepseek-v4-pro');await snap('busy');await act('aiCancel');await answer(doc);assert.equal(await p.evaluate(()=>db.size),1);
+ await act('aiSend');assert.equal(await p.evaluate(()=>last.model),'deepseek-v4-pro');assert.equal(await p.evaluate(()=>last.maxTokens),11196);await snap('busy');await act('aiCancel');await answer(doc);assert.equal(await p.evaluate(()=>db.size),1);
  await act('aiSend');await answer(' ');assert.equal(await p.evaluate(()=>db.size),1);
  await act('aiSend');await p.evaluate(()=>answer({},false));await p.waitForSelector('text=余额不足');
  assert.ok(await p.locator('.dsRoot').getByText(/已开启联网搜索/).count());

@@ -71,6 +71,7 @@
      if(el.nodeType!==1||el===heading||el.hidden||el.style.display==='none'||el.matches('script,svg,style,.dialog-head,.sheethead,.na-header,[data-close-modal],#splitCancel,button[aria-label^="关闭"],button[aria-label^="收起"],input[type=file],input[type=hidden],label[for]'))continue;
      const text=caption(el);
      if((el.tagName==='BUTTON'&&text==='×')||el.id==='formTitle')continue;
+     if(island&&el.matches('.na-ai-modes')){list.push({type:'aiQuickModes'});continue}
      if(el.matches('button,a')){
        if(el.id==='copyText'){list.push({type:'copy',label:'复制行程',value:document.getElementById('shareText').value});continue}
        if(el.tagName==='A'&&!el.download&&el.href.startsWith('https://')){
