@@ -300,3 +300,14 @@ html.ts-active,html.ts-active body{overflow:hidden}
   background:#1764ef;box-shadow:0 0 0 3px #f5f7f9
 }
 #tb-sync .ts-feed li div{margin-top:4px;white-space:pre-line}
+
+/* DeepSeek authorization is separate from travel sharing. */
+#tb-sync .ts-ai-state{color:#124da9;margin-top:2px}
+#tb-sync .ts-ai-list:empty{display:none}
+#tb-sync .ts-ai-list{display:grid;grid-template-columns:minmax(0,1fr);gap:9px}
+#tb-sync .ts-ai-members{background:white;padding:0 14px;border-radius:20px;border:1px solid #e1e8f0}
+#tb-sync .ts-ai-members .ts-strip{padding:11px 0}
+#tb-sync .ts-ai-members .ts-strip+.ts-strip{border-top:1px solid #e7edf5}
+#tb-sync .ts-ai-members small{display:block;font-size:12px;margin-top:3px}
+#tb-sync .ts-ai .ts-strip button{font-size:14px;gap:5px;min-width:62px;min-height:44px}
+#tb-sync .ts-ai .ts-icon{width:17px;height:17px}

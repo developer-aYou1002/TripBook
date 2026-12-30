@@ -611,6 +611,119 @@ function accountClient(){
    announce(notice);
  }
 
+ // A normal user fetches only their own policy. The directory is requested
+ // exclusively while an administrator is looking at the management sheet.
+ // Do not cache credentials, permissions or the roster in the travel store.
+ let aiRead=0;
+ function aiAccess(notice='',error=false){
+   const main=layout('AI 使用方式',false);
+   main.classList.add('ts-ai');
+   const card=node('section',main,undefined,'card');
+   const strip=node('div',card,undefined,'strip'),lead=node('div',strip);
+   node('small',lead,'DeepSeek · 我的账号');
+   node('h2',lead,'正在核对…','ai-state').setAttribute('aria-live','polite');
+   button(strip,'刷新',()=>{void refreshAI()}).prepend(glyph('sync'));
+   node('p',card,undefined,'ai-info');
+   node('div',main,undefined,'ai-list');
+   explain(main,'更换后，其他设备何时生效？',
+     '同一账号的设备联网后获取新设置。旧版请先升级。管理员的密钥仅保存在 Windows 服务端。',
+     '网页版仅查看或管理使用方式。请在安卓版使用 AI 助手。');
+   void refreshAI();
+   if(notice)announce(notice,error);
+ }
+ function confirmAI(user,item,revision){
+   const grant=item.mode==='personal';
+   const mode=grant?'shared':'personal',label=item.username||'ID '+item.profileId;
+   const target='账号「'+label+'」';
+   const copy=grant?target+'将通过服务器调用 DeepSeek，费用由管理员承担。密钥不会下发。':
+     target+'将停止使用管理员的额度，需在安卓设备上配置自己的密钥。';
+   ++aiRead;
+   prompt(grant?'授权使用管理员密钥':'撤销共享授权',copy,grant?'确认授权':'确认撤销',async()=>{
+     try{
+       const data=await request(user,'ai/assign',{profileId:item.profileId,mode,revision});
+       ensure(data?.users?.some(row=>row.profileId===item.profileId&&row.mode===mode));
+       aiAccess(target+(grant?'已获授权。':'已改为自行配置。'));
+     }catch(e){
+       if(stopping||activeLogin?.tag!==user.tag)return;
+       aiAccess(e.status===409?'设置已有变化，请核对最新状态再操作。':'未能确认操作结果，请刷新核对。',true);
+     }
+   },()=>aiAccess(),!grant);
+ }
+ function aiUsers(list,user,data){
+   const {users,configured,revision}=data;
+   const title=node('div',list,undefined,'strip');
+   node('h3',title,'账号授权');
+   node('small',title,'共享 '+users.filter(row=>row.mode==='shared').length+' / '+users.length);
+   if(!configured)hint(list,'请先在 Windows 管理页设置管理员密钥。');
+   const group=node('div',list,undefined,'ai-members');
+   function add(item){
+     const row=node('div',group,undefined,'strip'),info=node('div',row);
+     const me=item.profileId===user.profileId,shared=item.mode==='shared';
+     const name=item.nickname||item.username||'未设置用户名';
+     node('strong',info,name+(me?'（我）':''));
+     node('small',info,(item.username&&item.username!==name?item.username:'ID '+item.profileId)+
+       ' · '+(shared?'管理员提供':'自行配置'));
+     const change=button(row,shared?'撤销':'授权',()=>confirmAI(user,item,revision),shared?'plain':'');
+     change.disabled=!shared&&!configured;
+   }
+   // Keep the current page through a background refresh.
+   const more=button(list,'显示更多账号',()=>append(20));
+   function append(count){
+     const start=group.childElementCount;
+     users.slice(start,start+count).forEach(add);
+     list.dataset.shown=group.childElementCount;
+     if(group.childElementCount===users.length)more.remove();
+   }
+   append(Math.max(20,Number(list.dataset.shown)||0));
+ }
+ async function refreshAI(){
+   const badge=document.getElementById('web-ai-state'),main=panel?.querySelector('.ts-ai');
+   const user=activeLogin;
+   if(!user||stopping||document.hidden||(!badge&&!main))return;
+   const ticket=++aiRead,admin=!!main&&user.isAdmin,list=main?.querySelector('.ts-ai-list');
+   const current=()=>ticket===aiRead&&!stopping&&activeLogin?.tag===user.tag&&(!main||main.isConnected);
+   const refresh=main?.querySelector('.ts-strip button');
+   if(refresh){announce('');refresh.disabled=true;refresh.setAttribute('aria-busy','true')}
+   const apply=(label,detail)=>{
+     if(badge)badge.textContent=label==='服务待升级'?'DeepSeek':label;
+     if(!main)return;
+     main.querySelector('.ts-ai-state').textContent=label;
+     main.querySelector('.ts-ai-info').textContent=detail;
+     list.replaceChildren();
+   };
+   try{
+     if(!navigator.onLine)throw Error();
+     const data=await request(user,admin?'ai/users':'ai/policy',{},7000);
+     if(!current())return;
+     ensure(typeof data?.revision==='string'&&data.revision.length);
+     const modeOK=row=>row?.mode==='personal'||row?.mode==='shared';
+     if(admin)ensure(typeof data.configured==='boolean'&&Array.isArray(data.users)&&
+       data.users.every(row=>modeOK(row)&&typeof row.profileId==='string'&&row.profileId));
+     const mine=admin?data.users.find(row=>row.profileId===user.profileId):data;
+     ensure(modeOK(mine)&&(admin||typeof mine.ready==='boolean'));
+     if(mine.mode==='personal')apply('自行配置','请在安卓版的 DeepSeek 设置中填写自己的密钥。');
+     else if(admin?data.configured:mine.ready)apply('管理员提供','安卓版通过服务器转发 AI 请求，费用由管理员承担。');
+     else apply('共享未就绪','已获授权，等待管理员配置服务器密钥。');
+     if(admin)aiUsers(list,user,data);
+   }catch(e){
+     if(!current())return;
+     if(!navigator.onLine)apply('离线待核对','联网后自动更新，不影响本机行程和记账。');
+     else if(e.status===404||e.status===405)apply('服务待升级','请先升级 Windows 服务端，再刷新此页。');
+     else if(e.status===403)apply('权限已变化','请重新打开账号页面后再试。');
+     else apply('暂未确认','暂时无法读取设置，请检查网络或服务器后重试。');
+   }finally{
+     if(refresh&&current()){refresh.disabled=false;refresh.removeAttribute('aria-busy')}
+   }
+ }
+ if(!sea){
+   window.addEventListener('tripaiaccess',refreshAI);
+   window.addEventListener('online',refreshAI);
+   window.addEventListener('offline',refreshAI);
+   window.addEventListener('pageshow',refreshAI);
+   document.addEventListener('visibilitychange',()=>{if(document.hidden)aiRead++;else void refreshAI()});
+   setInterval(refreshAI,30000);
+ }
+
  function identify(main,user){
    const heading=main.parentNode.querySelector('.ts-heading strong');
    node('small',heading,displayName(user),'identity');
@@ -627,6 +740,7 @@ function accountClient(){
    }
    if(!user)return locked()?login():restart();
    if(action==='profile')return profileEditor(user);
+   if(action==='aipolicy')return aiAccess();
    if(action==='codes'&&user.isAdmin)return manageInvites(user);
    if(action==='logout'||action==='switch')return logout(user,false,action==='switch');
    if(action==='security')return securityPanel(user);
