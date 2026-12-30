@@ -163,6 +163,7 @@ final class NativePanels {
     private View widget(JSONObject d,boolean row){
         String type=d.optString("type"),label=d.optString("label"),style=d.optString("style");
         switch(type){
+            case "aiQuickModes":return new AiModes(k,true);
             case "rule":return k.divider();
             case "row":{LinearLayout line=k.row();populate(line,d.optJSONArray("children"),true);return line;}
             case "group":{

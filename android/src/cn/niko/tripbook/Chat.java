@@ -24,6 +24,7 @@ final class Chat {
     private LinearLayout screen,feed,footer;
     private ScrollView scroll;
     private EditText editor;
+    private AiModes modes;
     private TextView send,heading;
     private String scope,label,model;
     private long thread;
@@ -148,10 +149,11 @@ final class Chat {
         feed=k.col();k.pad(feed,15,10);scroll.addView(feed,MATCH,WRAP);
         screen.addView(scroll,new LinearLayout.LayoutParams(MATCH,0,1));
         footer=k.col();footer.setBackgroundColor(WHITE);k.pad(footer,12,7);
-        LinearLayout line=k.row();editor=new EditText(ctx);editor.setHint("查天气、优化路线、记账…");editor.setTextSize(16);editor.setTextColor(INK);
+        editor=new EditText(ctx);editor.setHint("查天气、优化路线、记账…");editor.setTextSize(16);editor.setTextColor(INK);
         editor.setMaxLines(4);editor.setMinHeight(k.dp(46));editor.setFilters(new InputFilter[]{new InputFilter.LengthFilter(4000)});
-        editor.setBackground(k.shape(BG,15));k.pad(editor,12,10);k.flex(line,editor);k.gap(line,8);
-        send=primary("发送",()->{if(busy)stop();else submit();});k.add(line,send);k.add(footer,line);
+        editor.setBackground(k.shape(BG,15));k.pad(editor,12,10);k.add(footer,editor);
+        LinearLayout line=k.row();modes=new AiModes(k,false);k.flex(line,modes);k.gap(line,10);
+        send=primary("发送",()->{if(busy)stop();else submit();});k.add(line,send);k.add(footer,line,8);
         TextView caption=source=k.text("",12,MUTED,false);sourceChanged();
         caption.setGravity(Gravity.CENTER);k.pad(caption,0,6);caption.setOnClickListener(v->privacy());k.add(footer,caption,2);
         k.add(screen,footer);host.addView(screen,MATCH,MATCH);
@@ -159,7 +161,7 @@ final class Chat {
         display();
     }
     void sourceChanged(){
-        if(source!=null)source.setText((model.contains("pro")?"V4 Pro":"Flash")+"  ·  "+access.label()+(access.webSearch()?" · 联网搜索":"")+"  /  数据说明");
+        if(source!=null)source.setText((model.contains("pro")?"V4 Pro":"Flash")+"  ·  "+access.label()+"  /  数据与费用");
         if(keyButton!=null)keyButton.setVisibility(access.available()||access.shared()?View.GONE:View.VISIBLE);
     }
     private void privacy(){
@@ -171,7 +173,7 @@ final class Chat {
         b.show();
     }
     private String disclosure(){
-        return (access.shared()?"管理员付费，内容经过账号服务器转发。":"个人密钥直连，费用由你承担。")+"发送时将问题和最近最多 16 条对话"+(general()?"":"、本方案的行程标题、时间、交通选项、预算及分类支出汇总")+"提交给 DeepSeek，可能产生 API 费用。"+(access.webSearch()?"开启联网搜索后，会额外用 Flash 查询当前问题、目的地和日期，可能增加用量。":"")+"开启联查时，高德会接收查询条件，DeepSeek 会接收查询结果。照片、账目备注及同行人姓名字段不发送。";
+        return (access.shared()?"管理员付费，内容经过账号服务器转发。":"个人密钥直连，费用由你承担。")+"发送时将问题和最近最多 16 条对话"+(general()?"":"、本方案的行程标题、时间、交通选项、预算及分类支出汇总")+"提交给 DeepSeek，可能产生 API 费用。"+(access.thinking()?"深度思考可能增加耗时和用量。":"")+(access.webSearch()?"开启联网搜索后，会额外用 Flash 查询当前问题、目的地和日期，可能增加用量。":"")+"开启联查时，高德会接收查询条件，DeepSeek 会接收查询结果。照片、账目备注及同行人姓名字段不发送。";
     }
     private void display(){
         feed.removeAllViews();editor.setText("");
@@ -286,7 +288,7 @@ final class Chat {
         try{thread=db.append(scope,thread,role,text);}catch(Exception e){toast("聊天保存失败，请检查存储空间");}
     }
     private void busy(boolean value){
-        busy=value;send.setText(value?"停止":"发送");k.bg(send,value?INK:BLUE,14);
+        busy=value;modes.busy(value);send.setText(value?"停止":"发送");k.bg(send,value?INK:BLUE,14);
     }
     private void submit(){
         String question=editor.getText().toString().trim();if(question.isEmpty()||!idle())return;
@@ -301,18 +303,19 @@ final class Chat {
     private void start(String q){
         ((InputMethodManager)ctx.getSystemService(Activity.INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(editor.getWindowToken(),0);
         editor.clearFocus();busy(true);generation++;
+        final boolean search=access.webSearch(),thinking=access.thinking();
         port("read","{}",data->{
             if(!scope.equals(data.getString("scope"))){fail("方案已变化，请重新打开助手。");return;}
             model=data.getString("model");
             JSONArray prompt=db.prompt(thread,data.optJSONObject("context"),q);
-            boolean enabled=connected(),search=access.webSearch();
+            boolean enabled=connected();
             JSONObject place=data.optJSONObject("context");
             JSONObject system=prompt.getJSONObject(0);
             system.put("content",system.getString("content")+"\n"+(enabled?SmartTools.RULES:"本轮没有开启高德联查，不得声称已查询。")+(reserve==0?"":"有返程时本次到站至少预留 "+reserve+" 分钟，不能缩短已有缓冲。"));
             if(thread==0){feed.removeAllViews();heading.setText(q);}
             append("user",q);bubble("user",q);editor.setText("");
-            TextView live=bubble("assistant",search?"正在核对联网资料…":"正在连接…");bottom();
-            DeepSeekTransport job=new DeepSeekTransport();request=job;
+            TextView live=bubble("assistant",search?(thinking?"正在联网检索并思考…":"正在核对联网资料…"):thinking?"正在深度思考…":"正在连接…");bottom();
+            DeepSeekTransport job=new DeepSeekTransport(thinking);request=job;
             access.authorize(job,()->new Thread(()->{
                 DeepSeekTransport.Result result;
                 SmartTools session=null;
@@ -423,7 +426,7 @@ final class Chat {
         if(request!=null){request.cancel();request=null;}
         if(screen!=null){
             ((InputMethodManager)ctx.getSystemService(Activity.INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(screen.getWindowToken(),0);
-            host.removeView(screen);screen=feed=footer=null;scroll=null;editor=null;heading=send=null;
+            host.removeView(screen);screen=feed=footer=null;scroll=null;editor=null;modes=null;heading=send=null;
         }
         source=keyButton=null;proposal=null;services=null;reserve=0;applying=busy=confirming=false;
     }

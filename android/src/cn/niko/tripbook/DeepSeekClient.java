@@ -125,9 +125,11 @@ final class DeepSeekClient {
     }
     private final class Job {
         final String id,type;
-        final DeepSeekTransport connection=new DeepSeekTransport();
+        final DeepSeekTransport connection;
         final Runnable deadline=()->stop(this,"连接超时，请检查网络或缩短行程后重试。",true);
-        Job(String id,String type){this.id=id;this.type=type;}
+        Job(String id,String type,boolean thinking){
+            this.id=id;this.type=type;connection=new DeepSeekTransport(thinking);
+        }
     }
     private void stop(Job job,String message,boolean notify){
         if(job==null||job!=active)return;
@@ -159,7 +161,7 @@ final class DeepSeekClient {
             error="请检查模型、旅行条件和输入长度后重试。";
         if(error!=null){emit(type,id,false,error,"",0);return;}
         final boolean search=!test&&access.webSearch();
-        Job job=new Job(id,type);
+        Job job=new Job(id,type,!test&&access.thinking());
         active=job;
         ui.postDelayed(job.deadline,test?35000L:480000L);
         access.authorize(job.connection,()->workers.execute(()->{

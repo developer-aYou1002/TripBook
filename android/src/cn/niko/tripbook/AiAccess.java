@@ -37,6 +37,14 @@ final class AiAccess {
     boolean setWebSearch(boolean on){
         return policy.current()&&settings.edit().putBoolean("webSearch",on).commit();
     }
+    boolean thinking(){return settings.getBoolean("thinking",false);}
+    boolean setThinking(boolean on){
+        return policy.current()&&settings.edit().putBoolean("thinking",on).commit();
+    }
+    void observeModes(android.content.SharedPreferences.OnSharedPreferenceChangeListener observer,boolean attach){
+        if(attach)settings.registerOnSharedPreferenceChangeListener(observer);
+        else settings.unregisterOnSharedPreferenceChangeListener(observer);
+    }
     boolean personalKey(){return vault.hasKey();}
     boolean shared(){return policy.cached().shared;}
     boolean available(){

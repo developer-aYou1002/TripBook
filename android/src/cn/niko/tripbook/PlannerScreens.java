@@ -193,6 +193,7 @@ final class PlannerScreens {
             if(i>1)k.gap(count,6);k.flex(count,v);
         }
         if(d.optInt("dayCount")>6)note(options,"天数 × 方案数最多为 18，已按天数调整。");
+        k.add(root,new AiModes(k,false),14);
         primary("下一步 · 旅行偏好","ps:next");
         links("清空重填","aiReset","看离线示例","aiDemo");
     }
@@ -352,6 +353,7 @@ final class PlannerScreens {
         box=card();heading(box,"想怎么改？","spark");
         k.add(box,memo("words",s("words"),"如午饭后多逛半小时，把后面的公交换成打车。"),10);
         grid(box,data.optJSONArray("suggestions"),new JSONArray(),2,"ps:say");
+        k.add(root,new AiModes(k,false),14);
         primary("核对修改范围","ps:review");
     }
     private void rawDialog(){
@@ -373,12 +375,12 @@ final class PlannerScreens {
         k.add(h,k.pill("设置",false,"aiSetup"));
         AiAccess access=((MainActivity)k.ctx).aiAccess();
         ready=access.available();
-        note(model,"最多输出 "+s("max")+" tokens。"+(access.shared()?"由账号服务器转发，管理员付费。":"使用本机个人密钥，个人付费。"));
-        if(data.optBoolean("webSearchEnabled"))note(model,"已开启联网搜索。先由 Flash 按地点和日期检索，可能增加用量。");
+        note(model,access.shared()?"由账号服务器转发，管理员付费。":"使用本机个人密钥，个人付费。");
         click(link(model,"查看发送数据","","list"),v->rawDialog());
         k.add(model,k.divider());
         note(model,"另附规划和格式要求。请检查内容里是否有证件号、订单号等隐私信息。");
         if(!ready)warn(model,access.shared()?"管理员暂未配置共享密钥。":"请先添加自己的 API Key。密钥保存在这台设备上。");
+        k.add(root,new AiModes(k,true),14);
         primary(ready?(revision?"生成修改建议":"生成旅行方案"):"设置 DeepSeek",ready?"aiSend":"aiSetup");
         k.add(root,k.btn("返回修改","aiBack",false),9);
     }
@@ -391,7 +393,8 @@ final class PlannerScreens {
         String text=data.optBoolean("revision")?"正在调整所选行程":"正在规划 "+data.optInt("count")+" 套方案";
         k.add(box,centered(text,21,INK,true),22);
         k.add(box,centered("DeepSeek · "+s("model"),14,MUTED,false),8);
-        if(data.optBoolean("webSearchEnabled"))k.add(box,centered("联网搜索已开启 · 先核对参考资料",13,BLUE,false),6);
+        boolean search=data.optBoolean("webSearchEnabled"),thinking=data.optBoolean("thinkingEnabled");
+        if(search||thinking)k.add(box,centered(search?(thinking?"联网搜索 · 深度思考":"联网搜索"):"深度思考",13,BLUE,true),6);
         Chronometer timer=new Chronometer(k.ctx);timer.setGravity(Gravity.CENTER);
         timer.setTextSize(22);timer.setTextColor(BLUE);timer.setBase(SystemClock.elapsedRealtime()-data.optLong("elapsed"));
         timer.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener(){

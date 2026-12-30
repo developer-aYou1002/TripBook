@@ -107,9 +107,9 @@ public final class TransportTest {
             .put("dayCount",2).put("fixed","PRIVATE_TRIP").put("budget",3000).toString();
         String result=searchReply("completed","仅作参考的假期通知");
         String pro="deepseek-v4-pro";
-        for(boolean shared:new boolean[]{false,true}){
+        for(boolean shared:new boolean[]{false,true})for(boolean deep:new boolean[]{false,true}){
             String key=shared?null:KEY;
-            DeepSeekTransport t=new DeepSeekTransport();
+            DeepSeekTransport t=new DeepSeekTransport(deep);
             if(shared)check(t.viaService(origin,bearer),"shared setup");
             int before=calls;
             firstReply=shared?result.replace(KEY,bearer):result;response=reply("stop",REPLY,300);
@@ -131,6 +131,7 @@ public final class TransportTest {
                 &&query.getString("origin").equals("深圳")&&query.getInt("dayCount")==2,"lookup field allow-list");
             JSONObject original=new JSONObject(stub.sent.toString("UTF-8"));
             JSONArray msg=original.getJSONArray("messages");
+            check(original.getJSONObject("thinking").getString("type").equals(deep?"enabled":"disabled"),"final planner uses selected thinking mode");
             check(original.getString("model").equals(pro)&&!original.has("tools")&&original.has("response_format")&&original.getInt("max_tokens")==10000,"planner format preserved");
             check(msg.getJSONObject(2).getString("content").equals(task)&&msg.getJSONObject(1).getString("role").equals("user")
                 &&msg.getJSONObject(1).getString("content").contains("仅作参考的假期通知")&&!msg.getJSONObject(0).getString("content").contains("仅作参考的假期通知"),"untrusted summary isolated");
@@ -182,6 +183,74 @@ public final class TransportTest {
         check(denied.viaService(origin,bearer),"shared rejection setup");
         code=403;fail(denied.plan(null,model,SYS,task,8192,false,true),"授权");
         check(calls==n+3&&stub.getURL().getHost().equals("account.invalid"),"no paid fallback after denial");code=200;
+    }
+    static String privateDelta(String fragment)throws Exception{
+        JSONObject delta=new JSONObject().put("reasoning_content",fragment).put("content","");
+        return "data: "+new JSONObject().put("choices",new JSONArray().put(new JSONObject().put("delta",delta)))+"\n\n";
+    }
+    static void thinking(String origin,String bearer,String toolCall,String answer,DeepSeekTransport.Tools tools)throws Exception{
+        String pro="deepseek-v4-pro",q="汕头天气";
+        JSONArray prompt=new JSONArray().put(new JSONObject().put("role","system").put("content",SYS))
+            .put(new JSONObject().put("role","user").put("content","先去哪"))
+            .put(new JSONObject().put("role","assistant").put("content","先看海"))
+            .put(new JSONObject().put("role","user").put("content",q));
+        String original=prompt.toString(),fragments=privateDelta("HIDDEN")+privateDelta("_TOOL");
+        for(boolean shared:new boolean[]{false,true})for(boolean online:new boolean[]{false,true}){
+            String key=shared?null:KEY;
+            DeepSeekTransport t=new DeepSeekTransport(true);
+            if(shared)check(t.viaService(origin,bearer),"thinking planner relay");
+            String task=new JSONObject().put("destination","南澳岛").put("start","2027-01-01").toString();
+            int n=calls;
+            if(online)firstReply=searchReply("completed","交通参考");
+            response=reply("stop",REPLY,125);
+            DeepSeekTransport.Result plan=t.plan(key,model,SYS,task,8192,false,online);
+            check(plan.ok&&plan.content.equals(REPLY)&&calls==n+(online?2:1),"thinking planner only returns final answer");
+            JSONObject planning=new JSONObject(stub.sent.toString("UTF-8"));
+            check(planning.getJSONObject("thinking").getString("type").equals("enabled")&&planning.has("response_format"),"thinking JSON format");
+            StringBuilder shown=new StringBuilder();
+            DeepSeekTransport chat=new DeepSeekTransport(true);
+            if(shared)check(chat.viaService(origin,bearer),"thinking tools relay");
+            if(online)firstReply=searchReply("completed","仅作参考的天气资料");
+            response=fragments+toolCall;
+            n=calls;
+            DeepSeekTransport.Result result=chat.assistant(key,pro,prompt,shown::append,tools,null,online?q:null);
+            check(result.ok&&result.content.equals("南澳🏝️")&&shown.toString().equals(result.content)&&calls==n+(online?3:2),"only final answer shown");
+            check(prompt.toString().equals(original),"caller input retains its original public dialogue");
+            JSONObject first=new JSONObject(previous.sent.toString("UTF-8")),follow=new JSONObject(stub.sent.toString("UTF-8"));
+            for(JSONObject body:new JSONObject[]{first,follow}){
+                check(body.getString("model").equals(pro)&&body.getJSONObject("thinking").getString("type").equals("enabled")&&body.has("tools"),"all AMap rounds preserve enabled model");
+                check(body.toString().contains("仅作参考的天气资料")==online,"web context only when requested");
+            }
+            JSONArray turns=first.getJSONArray("messages");
+            check(turns.length()==(online?5:4)&&turns.getJSONObject(turns.length()-1).getString("content").equals(q),"current question retained");
+            JSONObject history=turns.getJSONObject(turns.length()-2);
+            check("user".equals(history.getString("role"))&&history.getString("content").contains("prior_dialogue")&&history.getString("content").contains("先去哪")&&history.getString("content").contains("先看海"),"old pairs become user context");
+            JSONObject step=follow.getJSONArray("messages").getJSONObject(turns.length());
+            check(step.has("tool_calls")&&"HIDDEN_TOOL".equals(step.getString("reasoning_content")),"same-turn continuation only");
+            check(!first.toString().contains("reasoning_content")&&!String.valueOf(chat.searchReport()).contains("HIDDEN"),"no reasoning in history or sources");
+
+            DeepSeekTransport plain=new DeepSeekTransport(true);
+            if(shared)check(plain.viaService(origin,bearer),"thinking simple relay");
+            response=fragments+answer;shown.setLength(0);
+            check(plain.assistant(key,pro,prompt,shown::append,null,null,null).ok&&shown.toString().equals("南澳🏝️"),"no function continuation without tool");
+            JSONObject simple=new JSONObject(stub.sent.toString("UTF-8"));
+            check(simple.getJSONObject("thinking").getString("type").equals("enabled")&&simple.getJSONArray("messages").toString().equals(original),"non-tool history unchanged");
+        }
+        for(String unsafe:new String[]{KEY,"a".repeat(80001)}){
+            int n=calls;response=privateDelta(unsafe)+toolCall;
+            DeepSeekTransport.Result failed=new DeepSeekTransport(true).assistant(KEY,model,prompt,x->{},tools,null,null);
+            check(!failed.ok&&calls==n+1&&failed.content.isEmpty()&&!failed.message.contains(unsafe),"reject unsafe tool continuation");
+        }
+        response=toolCall;
+        check(new DeepSeekTransport(true).assistant(KEY,model,prompt,x->{},tools,null,null).ok,"empty tool continuation supported");
+        JSONArray messages=new JSONObject(stub.sent.toString("UTF-8")).getJSONArray("messages");
+        check(messages.getJSONObject(messages.length()-2).getString("reasoning_content").isEmpty(),"empty continuation in tool turn");
+        int n=calls;code=400;
+        DeepSeekTransport stale=new DeepSeekTransport(true);
+        check(stale.viaService(origin,bearer),"old service setup");
+        fail(stale.plan(null,model,SYS,USER,8192,false,false),"Windows");
+        check(calls==n+1,"unsupported thinking mode must not silently downgrade or switch payer");
+        code=200;
     }
     public static void main(String[] args)throws Exception{
         URL.setURLStreamHandlerFactory(protocol->{
@@ -316,6 +385,7 @@ public final class TransportTest {
         check(!proxy.run(null,model,SYS,USER,1200,false).ok&&calls==sentBefore+1&&stub.getURL().getHost().equals("account.invalid"),"no fallback after revoke");
         code=200;
         webSearch(origin,bearer,chunk+end);
+        thinking(origin,bearer,wire.toString()+end.replace("stop","tool_calls"),chunk+end,tools);
         DeepSeekTransport stopped=new DeepSeekTransport();
         int before=calls;
         stopped.cancel();

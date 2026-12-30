@@ -595,6 +595,8 @@ public final class MainActivity extends Activity {
         @JavascriptInterface public boolean aiHasKey(){return planner.hasKey();}
         @JavascriptInterface public boolean aiWebSearch(){return access.webSearch();}
         @JavascriptInterface public boolean aiSetWebSearch(boolean enabled){return access.setWebSearch(enabled);}
+        @JavascriptInterface public boolean aiThinking(){return access.thinking();}
+        @JavascriptInterface public boolean aiSetThinking(boolean enabled){return access.setThinking(enabled);}
         @JavascriptInterface public boolean aiShared(){return access.shared();}
         @JavascriptInterface public boolean aiPersonal(){return access.personalKey();}
         @JavascriptInterface public void aiEditKey(){onPlannerPage(planner::editKey);}

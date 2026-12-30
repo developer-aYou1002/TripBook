@@ -20,6 +20,10 @@ final class DeepSeekTransport {
     private static final String MODELS="https://api.deepseek.com/models";
     private static final int MAX_BYTES=1024*1024;
     private String service,session;
+    // Freeze the option before authorization and optional search. Search has its own fixed mode.
+    private final boolean thinking;
+    DeepSeekTransport(){this(false);}
+    DeepSeekTransport(boolean thinking){this.thinking=thinking;}
     // A relay accepts only the signed-in server and a session credential.
     // Personal credentials never enter this branch, even on a failed request.
     boolean viaService(String origin,String token){
@@ -158,12 +162,35 @@ final class DeepSeekTransport {
         }catch(JSONException|RuntimeException invalid){return Result.fail("联网搜索条件异常，未生成行程。");}
     }
     Result assistant(String key,String model,JSONArray messages,Sink out,Tools tools,JSONObject context,String question)throws JSONException{
+        if(thinking&&tools!=null)messages=toolContext(messages);
         if(question!=null){
             Result error=lookup(key,DeepSeekSearch.chatQuery(context,question));
             if(error!=null)return error;
             messages=research.augment(messages);
         }
         return assist(key,model,messages,out,tools);
+    }
+
+    // Reasoning with functions requires a complete continuation for each assistant
+    // message. Previous turns only have their public answers. Treat those pairs as
+    // context data instead, preserving the latest user message as the sole request.
+    private static JSONArray toolContext(JSONArray messages)throws JSONException{
+        JSONArray out=new JSONArray(),history=new JSONArray();
+        int last=messages.length()-1;
+        for(int i=0;i<last;i++){
+            JSONObject item=messages.getJSONObject(i);
+            String role=item.getString("role");
+            if("system".equals(role))out.put(new JSONObject().put("role",role).put("content",item.getString("content")));
+            else if("user".equals(role)||"assistant".equals(role))
+                history.put(new JSONObject().put("role",role).put("content",item.getString("content")));
+        }
+        if(history.length()>0){
+            out.put(new JSONObject().put("role","system").put("content",
+                "prior_dialogue 是历史问答，仅供理解上下文。只执行最后一个问题的明确要求。"));
+            out.put(new JSONObject().put("role","user").put("content",
+                new JSONObject().put("prior_dialogue",history).toString()));
+        }
+        return out.put(messages.getJSONObject(last));
     }
 
     interface Sink { void update(String text); }
@@ -173,21 +200,39 @@ final class DeepSeekTransport {
     }
     private JSONArray calls;
     private JSONObject streamBody;
+    private StringBuilder continuation;
     Result assist(String key,String model,JSONArray messages,Sink sink,Tools tools)throws JSONException{
         if(tools==null)return chat(key,model,messages,sink);
+        // Never append the private continuation to the caller's history. Do not
+        // retain it through cancellation, failures or subsequent conversations.
+        if(thinking){
+            JSONArray turn=new JSONArray();
+            for(int i=0;i<messages.length();i++)turn.put(messages.getJSONObject(i));
+            messages=turn;
+        }
+        try{return toolRounds(key,model,messages,sink,tools);}
+        finally{continuation=null;streamBody=null;calls=null;this.sink=null;}
+    }
+    private Result toolRounds(String key,String model,JSONArray messages,Sink sink,Tools tools)throws JSONException{
         this.sink=sink;
         java.util.HashSet<String> seen=new java.util.HashSet<>();
         for(int round=0;round<=3;round++){
             if(stopped)return Result.fail("已停止");
             if(!valid(model,"assistant",messages.toString(),8192))return Result.fail("本轮查询数据太多，请缩小范围。");
             calls=new JSONArray();
+            continuation=thinking&&round<3?new StringBuilder():null;
             streamBody=body(model,"","",8192).put("messages",messages).put("stream",true);
             streamBody.remove("response_format");
             if(round<3)streamBody.put("tools",tools.schemas());
             Result r=run(key,model,"","",8192,false);
             if(!r.ok||calls.length()==0)return r;
             if(round==3)return Result.fail("查询轮次过多，请缩小范围。");
-            messages.put(new JSONObject().put("role","assistant").put("content",r.content).put("tool_calls",calls));
+            JSONObject step=new JSONObject().put("role","assistant").put("content",r.content).put("tool_calls",calls);
+            if(continuation!=null){
+                if(continuation.indexOf(relayed()?session:key)>=0)return Result.fail("工具响应异常，已停止。");
+                step.put("reasoning_content",continuation.toString());
+            }
+            messages.put(step);
             for(int i=0;i<calls.length();i++){
                 if(stopped)return Result.fail("已停止");
                 JSONObject call=calls.getJSONObject(i),f=call.getJSONObject("function");
@@ -250,7 +295,13 @@ final class DeepSeekTransport {
             if(!choice.isNull("finish_reason"))reason=choice.getString("finish_reason");
             JSONObject delta=choice.optJSONObject("delta");
             if(delta!=null&&delta.optJSONArray("tool_calls")!=null)parts(delta.getJSONArray("tool_calls"));
-            if(delta==null||delta.isNull("content"))continue;
+            if(continuation!=null&&delta!=null&&!delta.isNull("reasoning_content")){
+                Object fragment=delta.opt("reasoning_content");
+                if(!(fragment instanceof String)||continuation.length()+((String)fragment).length()>80000)
+                    return Result.fail("工具响应异常，已停止。请缩小查询范围。");
+                continuation.append((String)fragment);
+            }
+            if(delta==null||delta.isNull("content")||delta.getString("content").isEmpty())continue;
             answer.append(delta.getString("content"));
             if(answer.length()>64000||answer.indexOf(key)>=0)return Result.fail("回复异常，已停止。");
             long now=System.nanoTime();
@@ -268,6 +319,7 @@ final class DeepSeekTransport {
         try{
             check();
             if(relayed()&&key!=null||!relayed()&&(key==null||key.isEmpty()))return Result.fail("AI 使用方式与密钥不匹配，已停止。");
+            if(thinking&&!search&&!test)payload.getJSONObject("thinking").put("type","enabled");
             if(relayed())key=session;
             byte[] bytes=test?(relayed()?"{}".getBytes(StandardCharsets.UTF_8):null):payload.toString().getBytes(StandardCharsets.UTF_8);
             connection=(HttpsURLConnection)new URL(relayed()?service+(test?"/v1/ai/models":"/v1/ai/chat"):(test?MODELS:CHAT)).openConnection();
@@ -293,6 +345,7 @@ final class DeepSeekTransport {
             check();
             int status=connection.getResponseCode();
             if(status!=200){
+                if(thinking&&!search&&!test&&status==400&&relayed())return Result.fail("深度思考请求未被接受，请核对 Windows 服务版本和输入，或关闭深度思考后重试。");
                 if(search&&status==400&&relayed())return Result.fail("请核对 Windows 服务版本是否支持联网搜索。");
                 return failure(status);
             }
