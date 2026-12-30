@@ -17,7 +17,7 @@ final class SyncManager {
     final AccountStore account;
     private final MainActivity activity;
     private final Handler main=new Handler(Looper.getMainLooper());
-    private final ExecutorService worker=Executors.newSingleThreadExecutor();
+    private final SyncWorkers worker=new SyncWorkers();
     private final Map<String,String> notices=new ConcurrentHashMap<>();
     private boolean polling;
     private volatile long checked;
@@ -58,7 +58,7 @@ final class SyncManager {
     private void publishNew()throws Exception{
         if(!activity.online())return;
         for(String local:links.pending()){
-            if(!active||closed)break;
+            if(!active||closed||panel.opened())break;
             boolean bound=false;
             for(JSONObject m:links.list())if(local.equals(m.optString("id"))&&m.optBoolean("valid"))bound=true;
             if(bound){links.drop(local);continue;}
@@ -102,7 +102,7 @@ final class SyncManager {
                     if(island==null)publishNew();
                     for(JSONObject item:links.list()){
                         String uid=item.getString("uid");
-                        if(!active||closed||expired())break;
+                        if(!active||closed||expired()||panel.opened())break;
                         if(account.foreign(item)||account.unbound(item))continue;
                         if(!item.optBoolean("valid")||!item.optBoolean("auto")
                             ||(island!=null&&!island.equals(item.optString("id"))))continue;
@@ -120,7 +120,10 @@ final class SyncManager {
                             }else if(e instanceof SyncTransport.Failure && ((SyncTransport.Failure)e).status==401){
                                 main.post(()->detailChanged());
                                 tell("「"+item.optString("title")+"」授权失效，请在旅行总览核对。");
-                            }else if(before==null||!before.equals(reason(e)))tell("同步未完成，保留本机修改，稍后自动重试。");
+                            }else if(before==null||!before.equals(reason(e))){
+                                main.post(()->detailChanged());
+                                tell("同步未完成，保留本机修改，稍后自动重试。");
+                            }
                         }
                     }
                 }catch(Exception ignored){/* The manual panel reports local database errors. */}
@@ -167,27 +170,39 @@ final class SyncManager {
         return ShareTarget.status(report,link,queued,detached,activity.online(),retry);
     }
     <T> void submit(Task<T> task,Consumer<T> success,Consumer<Exception> fail){
-        worker.execute(()->{
+        dispatch(false,task,success,fail);
+    }
+    <T> void dispatch(boolean ledger,Task<T> task,Consumer<T> success,Consumer<Exception> fail){
+        if(closed)return;
+        Runnable work=()->{
             try{
                 if(!active||closed||expired())throw new Deferred();
                 T result=task.run();
                 main.post(()->{if(!closed)success.accept(result);});
             }catch(Exception e){if(!expired())main.post(()->{if(!closed)fail.accept(e);});}
-        });
+        };
+        if(ledger)worker.local(work);else worker.execute(work);
     }
     SyncSession.Engine engine(String uid,boolean auto){
         return new SyncSession.Engine(){
             public void check()throws Exception{
-                if(!active||closed||(!uid.isEmpty()&&!links.valid(uid)))throw new Deferred();
+                if(!active||closed||(auto&&panel.opened())||(!uid.isEmpty()&&!links.valid(uid)))throw new Deferred();
             }
             public String call(String method,Object... args)throws Exception{
-                check();
-                CompletableFuture<String> output=new CompletableFuture<>();
-                main.post(()->{
-                    if(closed||!active||!activity.readyForSharing(auto)){output.complete(null);return;}
-                    activity.evalSync(method,args,output::complete);
+                String text=worker.bridge(()->{
+                    check();
+                    CompletableFuture<String> output=new CompletableFuture<>();
+                    main.post(()->{
+                        if(output.isDone())return;
+                        if(closed||!active||!activity.readyForSharing(auto)||(auto&&panel.opened())||
+                                ("recover".equals(method)&&!activity.canRecover(SyncManager.this,(String)args[0]))){
+                            output.complete(null);return;
+                        }
+                        activity.evalSync(method,args,output::complete);
+                    });
+                    try{return output.get(20,TimeUnit.SECONDS);}
+                    finally{output.cancel(false);}
                 });
-                String text=output.get(20,TimeUnit.SECONDS);
                 if(text==null||text.isEmpty())throw new Deferred();
                 if(text.startsWith("!"))throw new SyncTransport.Failure(0,text.substring(1));
                 return text;

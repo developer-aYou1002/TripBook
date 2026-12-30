@@ -36,6 +36,10 @@ final class SyncPanel {
 
     SyncPanel(MainActivity a,SyncManager s){ctx=a;sync=s;k=new Kit(ctx,null);}
     private boolean embedded;
+    private volatile boolean opened;
+    private String reviewing;
+    boolean opened(){return opened;}
+    boolean reviewing(String id){return showing()&&id.equals(reviewing);}
     boolean showing(){return embedded||dialog!=null&&dialog.isShowing();}
     boolean gateBack(){if(!embedded)return false;nav();return true;}
     // Full-screen native gate. No dismissable dialog or trip underneath.
@@ -62,6 +66,7 @@ final class SyncPanel {
     void openReview(ShareTarget target,int tab){
         if(showing()||busy||!ctx.readyForSharing(true))return;
         launch(new JSONArray().put(target.row));
+        reviewing=target.id;
         new LedgerReview.Panel(target,sync,this,body).start(tab);
     }
     private void nav(){if(!busy)back.run();}
@@ -111,12 +116,14 @@ final class SyncPanel {
         });
     }
     private void launch(JSONArray trips){
-        focused=null;byId.clear();linked.clear();
+        focused=null;reviewing=null;byId.clear();linked.clear();
         rows=trips;
         dialog=new Dialog(ctx,android.R.style.Theme_Material_Light_Dialog_NoActionBar);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
         dialog.setCanceledOnTouchOutside(false);
-        dialog.setOnDismissListener(d->sync.detailChanged());
+        dialog.setOnDismissListener(d->{
+            if(dialog==null||dialog==d){opened=false;reviewing=null;sync.detailChanged();}
+        });
         dialog.setOnKeyListener((d,code,e)->{
             if(code!=KeyEvent.KEYCODE_BACK)return false;
             if(e.getAction()==KeyEvent.ACTION_UP)nav();
@@ -134,7 +141,7 @@ final class SyncPanel {
         Window w=dialog.getWindow();w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
         w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         w.addFlags(WindowManager.LayoutParams.FLAG_SECURE);
-        dialog.show();
+        dialog.show();opened=true;
         w.setLayout(Math.min(k.dp(510),ctx.getResources().getDisplayMetrics().widthPixels-k.dp(16)),
             (int)(ctx.getResources().getDisplayMetrics().heightPixels*.87));
     }
@@ -179,7 +186,9 @@ final class SyncPanel {
         if(focus!=null)((InputMethodManager)ctx.getSystemService(Context.INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(focus.getWindowToken(),0);
         busy=true;if(dialog!=null)dialog.setCancelable(false);close.setEnabled(false);close.setAlpha(.35f);message(label,false);
         Dialog current=dialog;
-        sync.submit(fn,x->{
+        // The ledger panel only invokes local review and confirmed recovery.
+        // Account and sharing operations always stay on the network queue.
+        sync.dispatch(reviewing!=null,fn,x->{
             if(current!=dialog||!showing())return;idle();message("",false);done.accept(x);
         },e->{
             if(current!=dialog||!showing())return;idle();
@@ -245,7 +254,7 @@ final class SyncPanel {
             if(m.has("partialRevision"))note(c,"账本已先核对到版本 "+m.optLong("partialRevision"));
             TextView summary=k.text("正在核对待上传账目…",13,MUTED,true);
             k.add(c,summary,6);
-            sync.submit(()->sync.review(new ShareTarget(m)),report->{
+            sync.dispatch(true,()->sync.review(new ShareTarget(m)),report->{
                 summary.setText(report.optString("status"));
                 summary.setTextColor(report.optBoolean("attention")?RED:GREEN);
             },error->summary.setText("暂时无法核对本机账目，可返回旅行账本查看。"));

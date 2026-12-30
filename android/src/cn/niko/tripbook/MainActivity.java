@@ -388,6 +388,10 @@ public final class MainActivity extends Activity {
         Uri uri=Uri.parse(String.valueOf(web.getUrl()));
         return "/nanao.html".equals(uri.getPath())?uri.getQueryParameter("id"):null;
     }
+    boolean canRecover(SyncManager owner,String id){
+        return sync==owner&&!isFinishing()&&!isDestroyed()&&!locked()&&owner.account.available()
+            &&owner.panel.reviewing(id)&&pocket.ledgerOpen(id);
+    }
     boolean readyForSharing(boolean auto){
         return plannerPage()&&loading.getVisibility()!=View.VISIBLE&&pocket.syncReady()
             &&(!auto||hasWindowFocus());

@@ -48,7 +48,7 @@ final class LedgerReview extends LinearLayout {
     private void refresh(){
         if(!isAttachedToWindow())return;
         int pass=++generation;
-        sync.submit(()->sync.review(target),data->{
+        sync.dispatch(true,()->sync.review(target),data->{
             if(pass!=generation||!isAttachedToWindow())return;
             removeAllViews();
             LinearLayout status=k.row();

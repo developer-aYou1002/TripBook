@@ -27,6 +27,12 @@ final class Pocket {
     private boolean modal,dead;
     private final NativePanels panels;
     private Chat chat;
+    boolean ledgerOpen(String id){
+        if(state==null||!syncReady())return false;
+        if(lastKey.startsWith("ledger/"))return id.equals(state.optString("id"));
+        JSONObject island=state.optJSONObject("sharing");
+        return lastKey.startsWith("islandBudget/")&&island!=null&&id.equals(island.optString("id"));
+    }
     boolean syncReady(){return !dead&&!modal&&(chat==null||!chat.visible());}
     JSONArray inviteRows(){
         if(state==null||!(lastKey.equals("home")||lastKey.startsWith("home/")||
