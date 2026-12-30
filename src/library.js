@@ -116,7 +116,7 @@ function filesPage(){
  `<article class="card summary"><span class="tag">本机存储</span><h2 style="margin:14px 0 6px">${allTrips.size} 次旅行 · ${portfolio().reduce((a,t)=>a+stats(t).plans,0)} 套方案</h2>${hint('行程与账本保存在本机。整库备份含 AI 聊天记录。卸载或清除数据前请把备份存到独立文件夹。')}</article>`+
  (AI.enabled()?'<article class="card menu">'+menu('aiSetup','spark','DeepSeek 设置',DS.hasKey()?(DS.shared()?'管理员提供 · ':'个人密钥 · ')+DS.choices[DS.model()]:'添加 API Key、选择模型和测试连接')+'</article>':'')+heading('文件夹备份')+`<article class="card"><div id="folderState">${folderText()}</div><div class="actions">${btn('folder',N?.folder()?'更换文件夹':'授权文件夹','secondary','folder')}${btn('backup','立即备份','primary','export')}</div>${hint('授权后，修改会自动写入文件夹，保留最近 3 份自动副本。手动备份单独保留。')}${N?.folder()?btn('unlink','解除文件夹授权','minibtn plain'):''}</article>`+
  `<article class="card menu">${menu('restore','archive','从备份恢复','先核对旅行清单，再替换本机记录')}${menu('import','import','导入单次攻略','支持旅行手记 JSON、ZIP、带数据的 HTML 和旧版南澳备份')}${menu('example','copy','体验示例攻略','两天一夜 · 晴天与雨天路线，地点为虚构')}${!allTrips.has('nanao')?menu('restoreIsland','trips','恢复内置南澳攻略'):''}</article>`+
- `<article class="card menu">${menu('about','info','旅行手记　3.11.0','使用说明与图片来源')}</article>`;
+ `<article class="card menu">${menu('about','info','旅行手记　3.11.1','使用说明与图片来源')}</article>`;
 }
 function getFile(restore=false){
  if(N)return restore?N.restore():N.importFile();

@@ -18,8 +18,8 @@ from zipfile import ZIP_DEFLATED, BadZipFile, ZipFile, ZipInfo
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 BUILD = ROOT / "build"
-ARCHIVE = "TripBook-v3.11.0-Windows-x64.zip"
-PREFIX = "TripBook-Server-3110/"
+ARCHIVE = "TripBook-v3.11.1-Windows-x64.zip"
+PREFIX = "TripBook-Server-3111/"
 PG = "postgresql-17.12-1-windows-x64-binaries.zip"
 PG_URL = "https://get.enterprisedb.com/postgresql/" + PG
 PG_SHA256 = "a2cd8a774389347b70be7748ac4a37ef43cb6ee539c5fc3e85ae264b15e4a04c"
