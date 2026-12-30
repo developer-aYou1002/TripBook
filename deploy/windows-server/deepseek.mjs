@@ -1,7 +1,10 @@
-// Only a server-owned credential can enter this adapter. No URLs, fetch
-// options, request headers or arbitrary upstream errors cross the boundary.
+// Only a server-owned credential can enter this adapter. Never fetch caller
+// URLs or relay upstream headers, errors, or arbitrary tool definitions.
+import {isIP} from 'node:net';
+
 const models=['deepseek-flash','deepseek-v4-pro'];
 const allowedTools=['amap_weather','amap_places','amap_route'];
+const webSearch='deepseek_web_search';
 const base='https://api.deepseek.com/';
 const headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'};
 const failure=status=>Response.json({error:'ai_unavailable'},{status,headers});
@@ -46,8 +49,16 @@ function prepare(body){
     if(stream||!only(response_format,['type'])||response_format.type!=='json_object')return null;
     data.response_format={type:'json_object'};
   }
-  if(tools!==undefined){
-    if(!stream||!Array.isArray(tools)||tools.length<1||tools.length>3||!tools.every(t=>
+  if(tools!==undefined&&!stream){
+    // Search precedes the separate chat or JSON planner call. Authorize one
+    // exact Flash request, never arbitrary URLs, tool histories or schemas.
+    if(model!=='deepseek-flash'||!thinking||max_tokens!==1200||response_format!==undefined||
+       !Array.isArray(tools)||tools.length!==1||!only(tools[0],['type'])||tools[0].type!==webSearch||
+       messages.length!==2||messages[0].role!=='system'||messages[1].role!=='user'||
+       !messages.every(m=>only(m,['role','content'])&&m.content.trim()&&m.content.length<=8192))return null;
+    data.tools=[{type:webSearch}];
+  }else if(tools!==undefined){
+    if(!Array.isArray(tools)||tools.length<1||tools.length>3||!tools.every(t=>
       only(t,['type','function'])&&t.type==='function'&&only(t.function,['name','description','parameters'])&&
       allowedTools.includes(t.function.name)&&text(t.function.description,500)))return null;
     data.tools=tools.map(toolSpec);
@@ -60,16 +71,64 @@ function check(ok){if(!ok)throw Error('invalid_ai_reply')}
 function reason(value){
   return ['stop','length','content_filter','tool_calls'].includes(value)?value:'incomplete';
 }
-function cleanReply(reply,probe,key){
+// These are display-only sources. Drop credentials, controls, local hosts,
+// snippets, model reasoning, signatures and search actions. Never visit links.
+function sourceLink(item,key){
+  const raw=item?.url;
+  if(!text(raw,2048)||!/^https:\/\//i.test(raw)||/[\s\\\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/u.test(raw))return;
+  try{
+    const url=new URL(raw),host=url.hostname.replace(/\.$/,'');
+    if(url.protocol!=='https:'||url.username||url.password||!host.includes('.')||isIP(host)||
+       /\.(localhost|local|internal|lan|home)$/i.test(host)||url.href.length>2048||
+       raw.includes(key)||url.href.includes(key)||decodeURIComponent(raw).includes(key))return;
+    for(const name of url.searchParams.keys()){
+      if(/^(?:api[_-]?key|key|access[_-]?token|auth(?:orization)?|token|password|secret|signature)$/i.test(name))return;
+    }
+    if(typeof item.title==='string'&&item.title.includes(key))return;
+    const title=typeof item.title==='string'?
+      item.title.replace(/[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/gu,' ').trim().slice(0,240):'';
+    return {title:title||host,url:url.href};
+  }catch{return}
+}
+function searchMetadata(message,key){
+  const annotations=[],server_tool_calls=[];
+  if(Array.isArray(message.annotations))for(const annotation of message.annotations){
+    if(annotation?.type!=='url_citation')continue;
+    const url_citation=sourceLink(annotation.url_citation,key);
+    if(url_citation)annotations.push({type:'url_citation',url_citation});
+    if(annotations.length>=12)break;
+  }
+  let remaining=12;
+  if(Array.isArray(message.server_tool_calls))for(const step of message.server_tool_calls.slice(0,8)){
+    if(!Array.isArray(step?.calls))continue;
+    const calls=[];
+    for(const call of step.calls.slice(0,8)){
+      if(call?.type!==webSearch)continue;
+      const status=call.status==='completed'?'completed':'failed',sources=[];
+      if(status==='completed'&&Array.isArray(call.sources))for(const item of call.sources){
+        if(!remaining)break;
+        if(item?.type!=='url')continue;
+        const link=sourceLink(item,key);
+        if(link){sources.push({type:'url',...link});remaining--}
+      }
+      calls.push({type:webSearch,status,sources});
+    }
+    if(calls.length)server_tool_calls.push({calls});
+  }
+  return {annotations,server_tool_calls};
+}
+function cleanReply(reply,probe,key,search){
   check(reply&&!reply.error);
   if(probe){
     check(Array.isArray(reply.data));
     return {data:reply.data.filter(m=>text(m?.id,128)&&!m.id.includes(key)).map(({id})=>({id}))};
   }
   const choice=reply.choices?.[0],content=choice?.message?.content,count=reply.usage?.total_tokens;
-  check(text(content,300000)&&!content.includes(key));
+  check(text(content,search?24000:300000)&&!content.includes(key));
+  const result={role:'assistant',content};
+  if(search)Object.assign(result,searchMetadata(choice.message,key));
   return {
-    choices:[{message:{role:'assistant',content},finish_reason:reason(choice.finish_reason)}],
+    choices:[{message:result,finish_reason:reason(choice.finish_reason)}],
     usage:{total_tokens:Number.isSafeInteger(count)&&count>=0?count:0}
   };
 }
@@ -204,7 +263,7 @@ export function createRelay({fetchImpl=globalThis.fetch,timeoutMs=240000}={}){
         let raw='';
         for await(const part of chunks(reader,probe?262144:1048576,live))raw+=part;
         if(!live())return stopped();
-        return Response.json(cleanReply(JSON.parse(raw),probe,key),{headers});
+        return Response.json(cleanReply(JSON.parse(raw),probe,key,!!body?.tools),{headers});
       }
       check(reader&&/^text\/event-stream(?:;|$)/i.test(res.headers.get('content-type')||''));
       const frames=events(reader,key,live);

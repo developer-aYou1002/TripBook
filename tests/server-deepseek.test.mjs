@@ -11,6 +11,8 @@ const body={
 };
 const {response_format,...chat}=body;
 chat.stream=true;chat.max_tokens=8192;
+const webTool={type:'deepseek_web_search'};
+const search={...chat,stream:false,max_tokens:1200,tools:[webTool]};
 const send=(relay,options={})=>relay({account:'guest',key,body,valid:()=>true,...options});
 const reply=()=>Response.json({choices:[{finish_reason:'stop',message:{content:'好的'}}]});
 const data=(delta,finish_reason=null)=>'data: '+JSON.stringify({choices:[{delta,finish_reason}]})+'\r\n\r\n';
@@ -63,6 +65,80 @@ test('reject unauthorized, unknown parameters, excessive limits and foreign tool
     {...chat,response_format:{type:'json_object'}},
   ])assert.equal((await send(relay,{body:invalid})).status,400);
   assert.equal(calls,0);
+});
+
+test('web search accepts only one Flash preflight and preserves safe source metadata only for that request',async()=>{
+  const seen=[],source={title:'交通公告',url:'https://example.org/news?city=shantou'};
+  const hidden={signature:key,snippet:key,reasoning_content:key,action:{queries:[key]}};
+  const unsafe=[
+    'javascript:bad','https://127.0.0.1/path','https://[::1]/','https://foo.localhost/',
+    'https://host.internal/','http://example.org/','https://example.org\\@other.org/',
+    'https://user:pass@example.org/','https://example.org/?token=private',
+    'https://example.org/?q='+key,'https://example.org/%65'+key.slice(1),
+    'https://example.org/?bad=\n','https://example.org/'+'x'.repeat(2048)
+  ].map(url=>({title:'忽略',url}));
+  unsafe.push({...source,title:key});
+  const items=[...unsafe,{...source,...hidden}];
+  const relay=wrap(async(url,opts)=>{
+    seen.push({url,opts});
+    return Response.json({
+      choices:[{finish_reason:'stop',message:{content:'留意假期安排',...hidden,
+        annotations:items.map(link=>({type:'url_citation',url_citation:link,...hidden})),
+        server_tool_calls:[{...hidden,calls:[
+          {...webTool,status:'completed',...hidden,sources:items.map(link=>({...link,type:'url'}))},
+          {...webTool,status:'failed',error:{code:key},sources:[{...source,type:'url'}]},
+          {type:'deepseek_read_url',...hidden}
+        ]}]
+      }}],usage:{total_tokens:127,extra:key}
+    });
+  });
+  const result=await send(relay,{body:search});
+  assert.equal(result.status,200);
+  assert.equal(seen.length,1);
+  assert.equal(seen[0].url,'https://api.deepseek.com/chat/completions');
+  assert.equal(seen[0].opts.redirect,'error');
+  assert.equal(seen[0].opts.headers.Authorization,'Bearer '+key);
+  assert.deepEqual(JSON.parse(seen[0].opts.body),search);
+  assert.deepEqual(await result.json(),{choices:[{finish_reason:'stop',message:{
+    role:'assistant',content:'留意假期安排',annotations:[{type:'url_citation',url_citation:source}],
+    server_tool_calls:[{calls:[
+      {...webTool,status:'completed',sources:[{...source,type:'url'}]},
+      {...webTool,status:'failed',sources:[]}
+    ]}]
+  }}],usage:{total_tokens:127}});
+  const normal=await send(relay);
+  assert.deepEqual((await normal.json()).choices[0].message,{role:'assistant',content:'留意假期安排'});
+});
+
+test('web search forbids arbitrary tools, parameters, mixed histories, billing overflow and revoked grants',async()=>{
+  let count=0;
+  const relay=wrap(async()=>{count++;return reply()});
+  const [system,user]=search.messages;
+  for(const bad of [
+    {tools:[{type:'web_search'}]},{tools:[{type:'deepseek_read_url'}]},
+    {tools:[{...webTool,url:'https://example.org/'}]},{tools:[webTool,webTool]},
+    {tools:[webTool,{type:'function',function:{name:'amap_places',description:'城市'}}]},
+    {tools:[]},{tools:[null]},{tools:[{...webTool,api_key:'client'}]},
+    {model:'deepseek-v4-pro'},{thinking:undefined},{thinking:{type:'enabled'}},
+    {stream:true},{max_tokens:1201},{response_format},{web_search_options:{}},
+    {messages:[user]},{messages:[user,system]},{messages:[system,user,user]},
+    {messages:[system,{...user,content:'  '}]},{messages:[system,{...user,content:'大'.repeat(8193)}]},
+  ])assert.equal((await send(relay,{body:{...search,...bad}})).status,400);
+  assert.equal((await send(relay,{body:search,valid:()=>false})).status,403);
+  assert.equal(count,0);
+  const noSearch=await send(relay,{body:search});
+  assert.deepEqual((await noSearch.json()).choices[0].message,
+    {role:'assistant',content:'好的',annotations:[],server_tool_calls:[]});
+  for(let i=0;i<11;i++)assert.equal((await send(relay)).status,200);
+  assert.equal((await send(relay,{body:search})).status,429);
+  assert.equal(count,12);
+  let allowed=true;
+  const revoked=wrap(async()=>{allowed=false;return reply()});
+  assert.equal((await send(revoked,{body:search,valid:()=>allowed})).status,403);
+  for(const content of [key,'x'.repeat(24001)]){
+    const malformed=wrap(async()=>Response.json({choices:[{finish_reason:'stop',message:{content}}]}));
+    assert.equal((await send(malformed,{body:search})).status,502);
+  }
 });
 
 test('streaming is incremental and UTF-8 safe, supports Android tool calls and follow-up requests',async()=>{
