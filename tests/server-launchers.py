@@ -40,7 +40,7 @@ with tempfile.TemporaryDirectory() as tmp:
             if not i:
                 assert not get('status')['running']
                 assert get('install',bytes.fromhex(buf))['running']
-            assert get('status')['version']=='3.9.0'
+            assert get('status')['version']=='3.10.0'
             assert get('status')['running']
             finish(run('一键启动'))
             assert json.loads(state.read_bytes())['key']==key
