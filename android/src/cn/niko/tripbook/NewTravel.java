@@ -116,7 +116,7 @@ final class NewTravel {
         e.setMinHeight(k.dp(47));
         e.setBackground(k.shape(BG,13));k.pad(e,12,9);
         e.setOnFocusChangeListener((v,focused)->{
-            GradientDrawable bg=k.shape(focused?0xFFF1FAF8:BG,13);
+            GradientDrawable bg=k.shape(focused?0xFFF3F8FF:BG,13);
             if(focused)bg.setStroke(k.dp(1),BLUE);
             e.setBackground(bg);
         });
@@ -153,7 +153,7 @@ final class NewTravel {
         k.flex(header,k.text("出发日期",16,INK,true));
         k.add(card,header);
         LinearLayout date=k.row();k.bg(date,SKY,13);k.pad(date,13,12);date.setMinimumHeight(k.dp(48));
-        when=k.text("",16,BLUE,true);k.flex(date,when);k.add(date,k.icon("chevronDown",18,BLUE));
+        when=k.text("",16,LINK,true);k.flex(date,when);k.add(date,k.icon("chevronDown",18,BLUE));
         click(date,v->chooseDate());k.add(card,date,10);
         summary=k.text("",13,MUTED,false);
         k.add(card,counter("游玩天数",true),10);
@@ -198,7 +198,7 @@ final class NewTravel {
         return row;
     }
     private TextView stepButton(String label,String desc){
-        TextView v=k.text(label,22,BLUE,false);k.bg(v,SKY,13);
+        TextView v=k.text(label,22,LINK,false);k.bg(v,SKY,13);
         v.setGravity(Gravity.CENTER);v.setContentDescription(desc);
         v.setMinWidth(k.dp(44));v.setMinHeight(k.dp(44));
         return v;

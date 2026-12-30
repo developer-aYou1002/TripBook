@@ -96,7 +96,7 @@ final class Pocket {
         dismissNotice();
         LinearLayout bubble=k.row();k.bg(bubble,INK,15);k.pad(bubble,14,3);bubble.setElevation(k.dp(4));
         k.flex(bubble,k.text(message,14,WHITE,false));
-        TextView undo=k.text("撤销",14,0xff91e9d5,true);k.pad(undo,12,11);k.touch(undo);
+        TextView undo=k.text("撤销",14,0xff97c7ff,true);k.pad(undo,12,11);k.touch(undo);
         undo.setOnClickListener(v->{dismissNotice();k.act("is:undo");});k.add(bubble,undo);
         FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(MATCH,WRAP,Gravity.BOTTOM);
         lp.setMargins(k.dp(14),0,k.dp(14),k.dp(72));
@@ -214,7 +214,7 @@ final class Pocket {
                 if(config.screenWidthDp>=360&&config.fontScale<=1.1f){
                     k.bg(scan,SKY,16);k.pad(scan,10,7);
                     k.add(scan,k.icon("scan",18,BLUE));k.gap(scan,5);
-                    k.add(scan,k.one("扫一扫",13,BLUE,true));
+                    k.add(scan,k.one("扫一扫",13,LINK,true));
                 }else{
                     scan.addView(k.icon("scan",22,BLUE),k.dp(22),k.dp(22));
                 }

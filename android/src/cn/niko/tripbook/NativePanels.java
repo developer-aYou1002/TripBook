@@ -198,7 +198,7 @@ final class NativePanels {
             case "field":return field(d);
             default:{
                 boolean muted=style.equals("muted"),title=style.equals("title"),warn=style.equals("warn"),note=style.equals("note");
-                TextView text=k.text(label,title?17:muted?13:14,warn?RED:note?BLUE:muted?MUTED:INK,title);
+                TextView text=k.text(label,title?17:muted?13:14,warn?RED:note?LINK:muted?MUTED:INK,title);
                 text.setLineSpacing(dp(3),1.05f);
                 if(warn||note){k.bg(text,warn?0xffffefe5:SKY,13);k.pad(text,12,10);}
                 if(row)text.setGravity(Gravity.CENTER);
@@ -334,7 +334,7 @@ final class NativePanels {
         return block;
     }
     private TextView picker(String title){
-        TextView v=k.text(title,15,BLUE,true);k.bg(v,SKY,14);v.setMinHeight(dp(47));v.setGravity(Gravity.CENTER_VERTICAL);k.pad(v,12,10);k.touch(v);
+        TextView v=k.text(title,15,LINK,true);k.bg(v,SKY,14);v.setMinHeight(dp(47));v.setGravity(Gravity.CENTER_VERTICAL);k.pad(v,12,10);k.touch(v);
         android.graphics.drawable.Drawable arrow=k.icon("chevronDown",18,BLUE).getDrawable();
         if(arrow!=null)arrow.setBounds(0,0,dp(18),dp(18));v.setCompoundDrawables(null,null,arrow,null);
         return v;

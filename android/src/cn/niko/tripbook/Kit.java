@@ -11,8 +11,8 @@ import android.widget.*;
 import org.json.JSONObject;
 
 final class Kit {
-    static final int BLUE=0xff086963, INK=0xff122f3c, MUTED=0xff56707b, BG=0xfff3f6f6, WHITE=Color.WHITE,
-        SKY=0xffe1f2ef, ORANGE=0xffcd6037, RED=0xffae392e, GREEN=0xff08795b, LINE=0xffdfe9e7;
+    static final int BLUE=0xff1764ef, LINK=0xff1557c0, INK=0xff132e42, MUTED=0xff576b82, BG=0xfff5f7f9, WHITE=Color.WHITE,
+        SKY=0xffe8f1ff, ORANGE=0xffcd6037, RED=0xffae392e, GREEN=0xff08795b, LINE=0xffe3e9f0;
     static final int MATCH=-1, WRAP=-2;
     final Activity ctx;
     private final Pocket app;
@@ -28,7 +28,7 @@ final class Kit {
     }
     GradientDrawable ocean(){
         GradientDrawable d=new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                new int[]{0xff102f40,0xff114d56,0xff086963});
+                new int[]{INK,0xff164276,0xff1354a4});
         d.setCornerRadius(dp(20));return d;
     }
     void pad(View v,int n){pad(v,n,n);}
@@ -76,7 +76,7 @@ final class Kit {
     }
     void touch(View v){
         v.setFocusable(true);v.setClickable(true);
-        if(v.getForeground()==null)v.setForeground(new RippleDrawable(ColorStateList.valueOf(0x2a319e94),null,shape(WHITE,14)));
+        if(v.getForeground()==null)v.setForeground(new RippleDrawable(ColorStateList.valueOf(0x24134da6),null,shape(WHITE,14)));
     }
     void tap(View v,String action){
         if(action==null||action.isEmpty())return;
@@ -85,13 +85,13 @@ final class Kit {
     void act(String action){send(action,null);}
     void send(String action,JSONObject payload){app.command(action,payload);}
     TextView btn(String label,String action,boolean primary){
-        TextView v=text(label,14,primary?WHITE:BLUE,true);
+        TextView v=text(label,14,primary?WHITE:LINK,true);
         v.setGravity(Gravity.CENTER);pad(v,12,10);v.setMinHeight(dp(43));bg(v,primary?BLUE:SKY,14);tap(v,action);
         return v;
     }
     TextView pill(String label,boolean active,String action){
         TextView v=text(label,13,active?WHITE:INK,active);v.setGravity(Gravity.CENTER);pad(v,12,7);v.setMinHeight(dp(38));
-        bg(v,active?BLUE:0xffe9f0ef,20);tap(v,action);return v;
+        bg(v,active?BLUE:0xffeef2f7,20);tap(v,action);return v;
     }
     ImageView photoFrame(int heightDp){
         ImageView iv=new ImageView(ctx);

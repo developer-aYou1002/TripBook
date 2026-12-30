@@ -33,7 +33,7 @@ import static cn.niko.tripbook.Kit.*;
 /** Local-only scanner. The main activity always asks for confirmation before joining. */
 public final class ScanActivity extends Activity implements ScanCamera.Listener {
     private static final int PHOTO=31,PERMISSION=32;
-    private static final int PINE=0xff103433,SOFT=0xffd9f7eb,MINT=0xff8ff5ce;
+    private static final int PINE=0xff132e42,SOFT=0xffe8f1ff,MINT=0xff9bd2ff;
     private final HandlerThread thread=new HandlerThread("TripBookScan");
     private Handler worker;
     private Kit kit;
@@ -86,10 +86,10 @@ public final class ScanActivity extends Activity implements ScanCamera.Listener 
         lamp.setVisibility(View.INVISIBLE);
         top.addView(cancel,kit.dp(82),WRAP);kit.flex(top,title);top.addView(lamp,kit.dp(82),WRAP);kit.add(root,top);
 
-        FrameLayout area=new FrameLayout(this);area.setBackgroundColor(0xff0b2426);
+        FrameLayout area=new FrameLayout(this);area.setBackgroundColor(0xff0a1d34);
         surface=new TextureView(this);area.addView(surface,MATCH,MATCH);
         guide=new FrameGuide();guide.setVisibility(View.GONE);area.addView(guide,MATCH,MATCH);
-        fallback=new ScrollView(this);fallback.setFillViewport(true);fallback.setBackgroundColor(0xff0b2426);
+        fallback=new ScrollView(this);fallback.setFillViewport(true);fallback.setBackgroundColor(0xff0a1d34);
         LinearLayout controls=kit.col();controls.setGravity(Gravity.CENTER);kit.pad(controls,22,10);
         controls.addView(kit.icon("camera",36,MINT),kit.dp(38),kit.dp(38));
         info=kit.text("准备相机…",15,SOFT,true);info.setGravity(Gravity.CENTER);kit.add(controls,info,12);
@@ -103,7 +103,7 @@ public final class ScanActivity extends Activity implements ScanCamera.Listener 
         LinearLayout options=kit.row();
         kit.flex(options,button("相册识别",MINT,PINE,this::selectPicture));
         kit.gap(options,12);
-        kit.flex(options,button("手动粘贴",0xff28514f,WHITE,()->finishWith(RESULT_FIRST_USER,null)));
+        kit.flex(options,button("手动粘贴",0xff284a76,WHITE,()->finishWith(RESULT_FIRST_USER,null)));
         kit.add(bottom,options,13);kit.add(root,bottom);
     }
     private TextView button(String title,int bg,int color,Runnable action){
@@ -273,7 +273,7 @@ public final class ScanActivity extends Activity implements ScanCamera.Listener 
             int w=getWidth(),h=getHeight();
             float side=Math.min(kit.dp(330),.80f*Math.min(w,h));
             float l=(w-side)/2,t=(h-side)/2,r=l+side,b=t+side;
-            ink.setColor(0x80061f21);
+            ink.setColor(0x80071629);
             c.drawRect(0,0,w,t,ink);c.drawRect(0,b,w,h,ink);c.drawRect(0,t,l,b,ink);c.drawRect(r,t,w,b,ink);
             ink.setColor(MINT);ink.setStrokeWidth(kit.dp(4));ink.setStrokeCap(Paint.Cap.ROUND);
             float arm=Math.min(kit.dp(26),side*.15f);

@@ -137,7 +137,7 @@ final class AccountPanel {
         photo.setImageResource(R.drawable.welcome_bay);banner.addView(photo,MATCH,MATCH);
         LinearLayout overlay=k.col();
         overlay.setBackground(new GradientDrawable(GradientDrawable.Orientation.BL_TR,
-                new int[]{0xe30b3441,0x7d0e4148,0x080e4148}));
+                new int[]{0xed081e42,0x9c0c376c,0x190c4687}));
         overlay.setMinimumHeight(k.dp(149));k.pad(overlay,20,18);
         LinearLayout brand=k.row();
         brand.addView(k.icon("book",20,WHITE),k.dp(20),k.dp(20));k.gap(brand,7);
@@ -449,7 +449,7 @@ final class AccountPanel {
                 nested("保存注册邀请码");p.back=this::invitations;
                 LinearLayout card=card("请私下发给受邀人");
                 String formatted=AccountInput.invitation(code).replaceAll("(.{4})(?!$)","$1-");
-                TextView value=k.text(formatted,16,BLUE,true);k.bg(value,SKY,12);k.pad(value,8,16);
+                TextView value=k.text(formatted,16,LINK,true);k.bg(value,SKY,12);k.pad(value,8,16);
                 value.setGravity(Gravity.CENTER);k.add(card,value,12);
                 p.note(card,"仅显示一次  ·  "+date(result.optLong("expires"))+" 前可注册 "+result.optInt("remaining")+" 人");
                 k.add(card,p.button("复制注册邀请码",true,()->p.copy("注册邀请码",formatted,true)),12);
@@ -477,8 +477,8 @@ final class AccountPanel {
         k.bg(icon,0x35ffffff,17);banner.addView(icon,k.dp(50),k.dp(50));k.gap(banner,12);
         LinearLayout label=k.col();
         k.add(label,k.text(account.nickname(),20,WHITE,true));
-        k.add(label,k.text("用户名  "+account.name(),13,0xffd3eeeb,false),4);
-        if(!account.profileId().isEmpty())k.add(label,k.text("ID  "+account.profileId(),12,0xffd3eeeb,false),3);
+        k.add(label,k.text("用户名  "+account.name(),13,0xffe0edff,false),4);
+        if(!account.profileId().isEmpty())k.add(label,k.text("ID  "+account.profileId(),12,0xffe0edff,false),3);
         k.flex(banner,label);k.gap(banner,7);
         k.add(banner,k.tintIcon("edit",WHITE,0x28ffffff));
         banner.setContentDescription("编辑个人资料，"+account.nickname()+"，用户名 "+account.name()+"，"+account.profileId());

@@ -110,7 +110,7 @@ final class PlannerScreens {
     private EditText input(String name,String value,String hint,int limit,int type){
         EditText field=new EditText(k.ctx);
         boolean multiline=(type&InputType.TYPE_TEXT_FLAG_MULTI_LINE)!=0;
-        field.setTextSize(15);field.setTextColor(INK);field.setHintTextColor(0xff78899c);
+        field.setTextSize(15);field.setTextColor(INK);field.setHintTextColor(MUTED);
         field.setSingleLine(!multiline);field.setInputType(type);
         field.setFilters(new InputFilter[]{new InputFilter.LengthFilter(limit)});
         if(multiline){field.setGravity(Gravity.TOP|Gravity.START);field.setMinLines(3);}
@@ -149,7 +149,7 @@ final class PlannerScreens {
             }
             final int next=value+i;
             boolean enabled=next>0&&next<=max;
-            TextView v=centered(i<0?"−":"+",21,enabled?BLUE:MUTED,true);
+            TextView v=centered(i<0?"−":"+",21,enabled?LINK:MUTED,true);
             v.setContentDescription((i<0?"减少":"增加")+label);
             v.setMinHeight(k.dp(39));v.setMinWidth(k.dp(39));k.bg(v,enabled?SKY:BG,12);
             if(enabled)click(v,x->change(key,next));
@@ -259,7 +259,7 @@ final class PlannerScreens {
         click(link(box,"发车或起飞",departure.isEmpty()?"选择时间":departure,"clock"),v->timePicker(departure,true,x->change("departure",x)));
         if(!departure.isEmpty()){
             click(link(box,"提前到达",d.optInt("buffer")+" 分钟",""),v->bufferDialog());
-            TextView summary=k.text("最晚 "+s("target")+" 到达返程地点",15,s("target").startsWith("前日")?RED:BLUE,true);
+            TextView summary=k.text("最晚 "+s("target")+" 到达返程地点",15,s("target").startsWith("前日")?RED:LINK,true);
             k.pad(summary,12);k.bg(summary,SKY,12);k.add(box,summary,6);
         }else note(box,"选填。指定返程时刻后，按提前到达的目标倒排行程。");
         primary("核对旅行条件","ps:next");
@@ -405,11 +405,11 @@ final class PlannerScreens {
     private void planCard(JSONObject plan,int index,int chosen){
         boolean active=index==chosen;
         LinearLayout box=card(),header=k.row();
-        GradientDrawable bg=k.shape(active?0xfff1faf8:WHITE,20);
+        GradientDrawable bg=k.shape(active?0xfff5f9ff:WHITE,20);
         if(active)bg.setStroke(k.dp(2),BLUE);
         box.setBackground(bg);box.setSelected(active);
         k.add(box,header);
-        TextView letter=centered(String.valueOf((char)('A'+index)),15,active?WHITE:BLUE,true);
+        TextView letter=centered(String.valueOf((char)('A'+index)),15,active?WHITE:LINK,true);
         k.bg(letter,active?BLUE:SKY,10);header.addView(letter,k.dp(30),k.dp(30));k.gap(header,10);
         k.flex(header,k.text(plan.optString("title"),16,INK,true));
         if(active)k.add(header,k.icon("check",20,BLUE));

@@ -64,7 +64,7 @@ final class SharingStrip extends LinearLayout {
         boolean owner=mode==ShareTarget.Action.INVITE;
         boolean create=mode==ShareTarget.Action.CREATE;
         boolean issue=mode==ShareTarget.Action.CONFLICT||mode==ShareTarget.Action.REVOKED;
-        int tint=issue?RED:create?BLUE:GREEN;
+        int tint=issue?RED:create?LINK:GREEN;
         LinearLayout lead=k.row();
         k.add(lead,k.icon("companions",21,tint));k.gap(lead,7);
         String title=queued?"等待云同步":owner?"管理共享":create?"与旅伴同行":mode==ShareTarget.Action.CONFLICT?"待核对修改":issue?"授权已失效":

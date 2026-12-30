@@ -56,7 +56,7 @@ final class IslandLedger {
     private View content(JSONObject sharing){
         LinearLayout hero=k.card();
         hero.setBackground(k.ocean());k.pad(hero,17,17);
-        int pale=0xffcbe7e3;
+        int pale=0xffd4e4f4;
         k.add(hero,k.text("方案 "+s("active")+"   ·   两人实付  "+data.optInt("count")+" 笔",14,pale,false));
         k.add(hero,k.text(s("paid"),31,WHITE,true),5);
         LinearLayout numbers=k.row();
@@ -72,7 +72,7 @@ final class IslandLedger {
         k.flex(buttons,add("记一笔",null,true));k.gap(buttons,9);
         k.add(buttons,k.btn("账本工具","ledgerTools",false));k.add(root,buttons,12);
         LedgerReview.add(k,root,sharing);
-        LinearLayout tabs=k.row();k.bg(tabs,0xffe1ebe9,16);k.pad(tabs,4);
+        LinearLayout tabs=k.row();k.bg(tabs,0xffe7edf4,16);k.pad(tabs,4);
         String[] keys={"entries","budget","aa"},titles={"实付明细","预算对照","双人 AA"};
         for(int i=0;i<keys.length;i++){
             boolean active=keys[i].equals(s("tab"));
@@ -172,7 +172,7 @@ final class IslandLedger {
         Spinner spinner=new Spinner(k.ctx,Spinner.MODE_DIALOG);
         ArrayAdapter<String> adapter=new ArrayAdapter<String>(k.ctx,android.R.layout.simple_spinner_item,labels){
             @Override public View getView(int position,View reuse,android.view.ViewGroup parent){
-                TextView label=k.one(labels[position],15,BLUE,true);
+                TextView label=k.one(labels[position],15,LINK,true);
                 label.setGravity(Gravity.CENTER_VERTICAL);label.setMinHeight(k.dp(46));k.pad(label,5,6);
                 android.graphics.drawable.Drawable down=k.icon("chevronDown",18,BLUE).getDrawable();
                 if(down!=null)down.setBounds(0,0,k.dp(18),k.dp(18));

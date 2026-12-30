@@ -20,7 +20,7 @@ final class IslandReturn {
     private final Kit k;
     private final JSONObject d;
     private final LinearLayout root;
-    private static final int PALE=0xffd1efea, PEACH=0xffffede1, AMBER=0xff935018;
+    private static final int PALE=0xffdceaff, PEACH=0xffffede1, AMBER=0xff935018;
 
     static View build(Kit k,JSONObject data) {
         IslandReturn screen=new IslandReturn(k,data);
@@ -59,7 +59,7 @@ final class IslandReturn {
         LinearLayout title=k.row();
         k.add(title,k.icon("train",20,PALE));k.gap(title,7);
         k.flex(title,k.text("汕头 → 深圳北",17,WHITE,true));
-        TextView time=k.text(s("train")+" 发车",14,WHITE,true);k.bg(time,0x3359ccb8,12);k.pad(time,9,7);
+        TextView time=k.text(s("train")+" 发车",14,WHITE,true);k.bg(time,0x332e98ff,12);k.pad(time,9,7);
         k.add(title,time);k.add(banner,title);
         LinearLayout times=k.row();
         stat(times,"结束游玩",s("end"));stat(times,s("verb"),s("leave"));stat(times,"到汕头站",s("arrival"));

@@ -77,7 +77,7 @@ final class TravelForms {
         e.setFilters(new InputFilter[]{new InputFilter.LengthFilter(max)});
         k.bg(e,BG,13);k.pad(e,11,10);
         e.setOnFocusChangeListener((v,focus)->{
-            GradientDrawable bg=k.shape(focus?0xfff1faf8:BG,13);
+            GradientDrawable bg=k.shape(focus?0xfff3f8ff:BG,13);
             if(focus)bg.setStroke(k.dp(1),BLUE);
             v.setBackground(bg);
         });
@@ -120,7 +120,7 @@ final class TravelForms {
     private LinearLayout date(){
         LinearLayout box=k.row();box.setMinimumHeight(k.dp(46));k.bg(box,SKY,13);k.pad(box,12,10);
         k.add(box,k.icon("calendar",19,BLUE));k.gap(box,8);
-        TextView choice=k.text(get("start").replace('-','.'),16,BLUE,true);
+        TextView choice=k.text(get("start").replace('-','.'),16,LINK,true);
         k.flex(box,choice);k.add(box,k.icon("chevronDown",17,BLUE));
         tap(box,v->{
             LocalDate day=LocalDate.parse(get("start"));
@@ -134,7 +134,7 @@ final class TravelForms {
     private LinearLayout lock(){
         LinearLayout box=k.row();k.bg(box,SKY,13);box.setMinimumHeight(k.dp(46));
         box.setPadding(k.dp(12),0,0,0);
-        TextView time=k.text(get("lock").isEmpty()?"自动顺延":get("lock"),15,BLUE,true);
+        TextView time=k.text(get("lock").isEmpty()?"自动顺延":get("lock"),15,LINK,true);
         k.flex(box,time);
         View clear=k.tool("close","解除时间锁定",null);
         clear.setVisibility(get("lock").isEmpty()?View.GONE:View.VISIBLE);
@@ -193,7 +193,7 @@ final class TravelForms {
         pair(select("day","消费日期"),select("payer","谁付的钱"));
         if(model.optBoolean("linked")){
             LinearLayout details=k.col();k.bg(details,SKY,13);k.pad(details,10,9);
-            k.add(details,k.text(model.optString("linkText"),13,BLUE,true));
+            k.add(details,k.text(model.optString("linkText"),13,LINK,true));
             closed=new CheckBox(k.ctx);closed.setChecked(values.optBoolean("closed"));
             closed.setText("结清这段行程，预计只计实付");closed.setTextSize(14);closed.setTextColor(INK);
             k.add(details,closed,4);k.add(body,details,11);

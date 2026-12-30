@@ -171,11 +171,11 @@ final class Chat {
         if(thread==0){
             heading.setText("AI 旅行助手");
             LinearLayout hero=k.card();
-            hero.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{0xffdcefe9,0xfff0f7f3}));
+            hero.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{0xffe0eeff,0xfff3f8ff}));
             ((GradientDrawable)hero.getBackground()).setCornerRadius(k.dp(22));k.pad(hero,19,19);
             k.add(hero,k.icon("spark",30,BLUE));
             k.add(hero,k.text(general()?"下一站，想去哪里？":"一起优化这趟行程",22,INK,true),14);
-            k.add(hero,k.text(general()?"聊聊目的地，或告诉我日期和人数，生成一份可编辑的旅行。":"开启高德联查，可按天气与交通调整行程。每次改动都由你确认。",14,0xff365c60,false),8);
+            k.add(hero,k.text(general()?"聊聊目的地，或告诉我日期和人数，生成一份可编辑的旅行。":"开启高德联查，可按天气与交通调整行程。每次改动都由你确认。",14,0xff375671,false),8);
             k.add(feed,hero);
             k.add(feed,k.text("试试这样问",13,MUTED,true),20);
             String[] prompts=general()?new String[]{"从深圳出发，周末两天去哪看海？","帮我新建一次旅行，出发日期是","两个人出发，怎么分配交通和住宿预算？"}:new String[]{"查天气和交通，优化路线并保留返程时间","我比计划晚了 30 分钟，帮我重排剩余行程","把第一天的午饭时间缩短 10 分钟","记一笔，第一天午饭 128 元，我付的","按类别分析目前的花费"};

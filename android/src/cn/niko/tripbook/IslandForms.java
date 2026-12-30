@@ -131,7 +131,7 @@ final class IslandForms {
         current.setText(v.optString("current"));
         String level=v.optString("level"),more=v.optString("explain");
         boolean warn="danger".equals(level)||"warn".equals(level);
-        k.bg(preview,warn?PEACH:SKY,14);summary.setTextColor(warn?RED:BLUE);
+        k.bg(preview,warn?PEACH:SKY,14);summary.setTextColor(warn?RED:LINK);
         summary.setText(v.optString("impact"));explanation.setText(more);
         explanation.setVisibility(more.isEmpty()?View.GONE:View.VISIBLE);
         explanation.setTextColor(warn?RED:INK);
@@ -169,7 +169,7 @@ final class IslandForms {
         }
         LinearLayout row=k.row();k.bg(row,SKY,13);k.pad(row,12,10);row.setMinimumHeight(dp(46));k.add(box,row,7);
         TextView rule=k.text("",14,INK,false);
-        clock=k.text(s("clock").isEmpty()?s("suggestion"):s("clock"),16,BLUE,true);
+        clock=k.text(s("clock").isEmpty()?s("suggestion"):s("clock"),16,LINK,true);
         k.add(row,k.icon("clock",18,BLUE));k.gap(row,7);k.flex(row,rule);k.add(row,clock);k.gap(row,6);k.add(row,k.icon("next",16,BLUE));
         Runnable choose=()->askTime(clock.getText().toString(),clock,()->sendSchedule("preview"));
         click(row,v->choose.run());
@@ -274,7 +274,7 @@ final class IslandForms {
         }
         LinearLayout impact=k.col();k.bg(impact,SKY,15);k.pad(impact,13);
         LinearLayout head=k.row();k.flex(head,k.text("两人全程预计",14,INK,true));
-        k.add(head,k.text(s("total"),21,BLUE,true));k.add(impact,head);
+        k.add(head,k.text(s("total"),21,LINK,true));k.add(impact,head);
         k.add(impact,k.text(s("impact"),13,INK,true),5);k.add(impact,muted(s("change")),5);k.add(box,impact,12);
         if(!s("warning").isEmpty())warning(box,s("warning"));
         for(int i=0;i<rows.length();i++){

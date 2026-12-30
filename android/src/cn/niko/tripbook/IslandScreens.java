@@ -243,7 +243,7 @@ final class IslandScreens {
         if (!transit.isEmpty()) {
             LinearLayout strip=k.row();k.pad(strip,12,12);k.bg(strip,SKY,13);
             k.add(strip,k.icon("swap",18,BLUE));k.gap(strip,6);
-            k.add(strip,k.text("选择交通",14,BLUE,true));k.gap(strip,8);
+            k.add(strip,k.text("选择交通",14,LINK,true));k.gap(strip,8);
             TextView desc=lines(transit,13,INK,false,2);desc.setGravity(Gravity.END);k.flex(strip,desc);
             k.gap(strip,5);k.add(strip,k.icon("next",15,BLUE));k.tap(strip,"is:transit");k.add(root,strip,9);
         }

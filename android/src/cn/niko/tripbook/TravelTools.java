@@ -123,12 +123,12 @@ final class TravelTools {
         JSONObject live=data[0],forecast=data[1];
         String region=field(live,"province")+" "+field(live,"city");
         LinearLayout card=k.col();k.pad(card,15);card.setBackground(k.ocean());
-        k.add(card,k.text(region+"  ·  实况",14,0xffcdeae8,true));
+        k.add(card,k.text(region+"  ·  实况",14,0xffcbe3fb,true));
         String now=field(live,"temperature")+"℃   "+field(live,"weather");
         k.add(card,k.text(now,26,WHITE,true),8);
         String wind=field(live,"winddirection")+"风 "+field(live,"windpower")+" 级    湿度 "+field(live,"humidity")+"%";
         k.add(card,k.text(wind,14,WHITE,false),6);
-        k.add(card,k.text("高德  ·  "+field(live,"reporttime"),12,0xffcdeae8,false),10);k.add(result,card);
+        k.add(card,k.text("高德  ·  "+field(live,"reporttime"),12,0xffcbe3fb,false),10);k.add(result,card);
         StringBuilder report=new StringBuilder(region+" "+field(live,"reporttime")+" 实况 "+now+" "+wind);
         JSONArray days=forecast==null?null:forecast.optJSONArray("casts");boolean match=false;
         if(days!=null){
@@ -139,7 +139,7 @@ final class TravelTools {
                 String date=field(d,"date"),detail=field(d,"dayweather")+" / "+field(d,"nightweather")+"    "+field(d,"nighttemp")+" – "+field(d,"daytemp")+"℃";
                 boolean exact=date.equals(target);match|=exact;
                 LinearLayout line=k.row();k.pad(line,10,11);k.bg(line,exact?SKY:BG,12);
-                k.flex(line,k.text(date+(exact?" · 行程日":""),13,exact?BLUE:INK,true));k.add(line,k.text(detail,13,INK,false));k.add(result,line,6);
+                k.flex(line,k.text(date+(exact?" · 行程日":""),13,exact?LINK:INK,true));k.add(line,k.text(detail,13,INK,false));k.add(result,line,6);
                 report.append("\n").append(date).append(" 昼夜 ").append(detail);
             }
         }

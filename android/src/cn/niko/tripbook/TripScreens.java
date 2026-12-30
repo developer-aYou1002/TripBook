@@ -29,7 +29,7 @@ import static cn.niko.tripbook.Kit.*;
 
 /** Native travel workspace. Changes always go through the planner's action dispatcher. */
 final class TripScreens {
-    private static final int PALE=0xFFCBE7E3, WARM=0xFFFFF0E6, MINT=0xFFE4F6EF;
+    private static final int PALE=0xFFD4E4F4, WARM=0xFFFFF0E6, MINT=0xFFE4F6EF;
     private final Kit k;
     private final JSONObject d;
     private final LinearLayout root;
@@ -225,9 +225,9 @@ final class TripScreens {
             boolean done=day.optBoolean("done");
             k.bg(date,done?MINT:SKY,13);
             date.setMinimumWidth(dp(57));date.setGravity(Gravity.CENTER);
-            TextView dayNo=label("D"+(i+1),17,done?GREEN:BLUE,true);
+            TextView dayNo=label("D"+(i+1),17,done?GREEN:LINK,true);
             dayNo.setGravity(Gravity.CENTER);k.add(date,dayNo);
-            TextView stamp=label(day.optString("date"),12,done?GREEN:BLUE,false);
+            TextView stamp=label(day.optString("date"),12,done?GREEN:LINK,false);
             stamp.setGravity(Gravity.CENTER);k.add(date,stamp,1);
             k.add(row,date);k.gap(row,12);
             LinearLayout col=k.col();
@@ -453,7 +453,7 @@ final class TripScreens {
         k.add(hero,label(str("balance"),13,yes("over")?0xFFFFCEBA:WHITE,true),9);
         k.add(root,hero);k.add(root,k.btn("记一笔","bill",true),11);
         LedgerReview.add(k,root,d);
-        LinearLayout tabs=k.row();k.pad(tabs,4);k.bg(tabs,0xFFE1EBE9,16);
+        LinearLayout tabs=k.row();k.pad(tabs,4);k.bg(tabs,0xFFE7EDF4,16);
         String[] keys={"entries","budget","aa"},names={"实付明细","预算对照","AA 分摊"};
         for(int i=0;i<keys.length;i++){
             boolean sel=keys[i].equals(str("tab"));

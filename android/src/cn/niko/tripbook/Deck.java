@@ -30,7 +30,7 @@ final class Deck {
             case "trash":return k.tintIcon(icon,RED,0xfffcece8);
             case "folder-error":return k.tintIcon("folder",RED,0xfffcece8);
             case "ticket":case "wallet":case "folder":case "sunrise":return k.tintIcon(icon,0xffb65023,0xfffff0e7);
-            case "devices":case "spark":case "export":case "weather":return k.tintIcon(icon,0xff31678c,0xffe8f2fa);
+            case "devices":case "spark":case "export":case "weather":return k.tintIcon(icon,0xff275697,0xffeaf2ff);
             default:return k.tintIcon(icon,BLUE,SKY);
         }
     }
@@ -148,20 +148,20 @@ final class Deck {
         }
         LinearLayout overlay=k.col();overlay.setMinimumHeight(dp(height));
         overlay.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{0x33062230,0x10062230,0xa5082633,0xf8092633}));
+                new int[]{0x33041432,0x14041432,0xb1082045,0xf8081c35}));
         overlay.setPadding(dp(17),dp(11),dp(13),dp(19));
         LinearLayout top=k.row();
-        TextView status=k.one(t.optString("state"),12,BLUE,true);
+        TextView status=k.one(t.optString("state"),12,LINK,true);
         k.bg(status,0xf5ffffff,18);k.pad(status,12,7);k.add(top,status);
         k.flex(top,new Space(k.ctx));FrameLayout more=k.tool("more","管理旅行","more:"+id);
-        ((ImageView)more.getChildAt(0)).setColorFilter(WHITE);k.bg(more,0x78092330,22);k.add(top,more);k.add(overlay,top);
+        ((ImageView)more.getChildAt(0)).setColorFilter(WHITE);k.bg(more,0x78081b33,22);k.add(top,more);k.add(overlay,top);
         overlay.addView(new Space(k.ctx),new LinearLayout.LayoutParams(MATCH,dp(30),1));
         LinearLayout bottom=k.row(),desc=k.col(),date=k.row();
         k.add(date,k.icon("calendar",15,WHITE));k.gap(date,6);
         k.flex(date,k.one(t.optString("date"),13,WHITE,true));k.add(desc,date);
         TextView title=k.text(t.optString("title"),compact()?22:25,WHITE,true);
         title.setMaxLines(2);title.setEllipsize(TextUtils.TruncateAt.END);k.add(desc,title,6);
-        k.add(desc,k.one(t.optInt("days")+" 天   ·   "+t.optInt("people")+" 人   ·   "+t.optInt("plans")+" 套方案",13,0xffe1f4ef,false),7);
+        k.add(desc,k.one(t.optInt("days")+" 天   ·   "+t.optInt("people")+" 人   ·   "+t.optInt("plans")+" 套方案",13,0xffeaf2ff,false),7);
         k.flex(bottom,desc);k.gap(bottom,5);
         ImageView go=k.icon("arrow",22,BLUE);k.bg(go,WHITE,22);k.pad(go,11);bottom.addView(go,dp(44),dp(44));
         k.add(overlay,bottom);wrap.addView(overlay,MATCH,WRAP);k.tap(wrap,"open:"+id);return wrap;
@@ -177,7 +177,7 @@ final class Deck {
         int height=compact()?92:107;
         FrameLayout shot=new FrameLayout(k.ctx);ImageView photo=k.photo(a?"pic:0":"pic:3",height);
         photo.setClipToOutline(false);shot.addView(photo,MATCH,dp(height));
-        TextView tag=k.text(a?"A":"B",13,BLUE,true);k.bg(tag,0xf5ffffff,13);tag.setGravity(Gravity.CENTER);
+        TextView tag=k.text(a?"A":"B",13,LINK,true);k.bg(tag,0xf5ffffff,13);tag.setGravity(Gravity.CENTER);
         FrameLayout.LayoutParams pos=new FrameLayout.LayoutParams(dp(26),dp(26));pos.leftMargin=pos.topMargin=dp(9);shot.addView(tag,pos);
         k.add(c,shot);LinearLayout label=k.col();k.pad(label,compact()?10:13,13);
         k.add(label,k.one(a?"南澳两天一夜":"汕头＋南澳",compact()?15:16,INK,true));
@@ -230,7 +230,7 @@ final class Deck {
         LinearLayout root=k.col();JSONArray rows=d.optJSONArray("rows");
         LinearLayout summary=k.card();summary.setBackground(k.ocean());k.pad(summary,19,21);
         LinearLayout label=k.row();k.add(label,k.icon("wallet",19,WHITE));k.gap(label,8);
-        k.add(label,k.text("全部旅行累计实付",14,0xffe1f4ef,true));k.add(summary,label);
+        k.add(label,k.text("全部旅行累计实付",14,0xffeaf2ff,true));k.add(summary,label);
         TextView total=k.text(d.optString("total"),32,WHITE,true);
         total.setMaxLines(1);total.setAutoSizeTextTypeUniformWithConfiguration(14,32,1,android.util.TypedValue.COMPLEX_UNIT_SP);
         k.add(summary,total,9);
@@ -258,19 +258,19 @@ final class Deck {
         bay.setImageResource(R.drawable.welcome_bay);cover.addView(bay,MATCH,MATCH);
         LinearLayout identity=k.row(),name=k.col();
         identity.setBackground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-                new int[]{0xf0092939,0xcb104852,0x6b093446}));
+                new int[]{0xf0092249,0xd011407f,0x700d3766}));
         identity.setMinimumHeight(dp(100));k.pad(identity,compact()?13:18,22);
         TextView icon=k.text(AccountPanel.avatar(account),27,INK,false);
-        icon.setGravity(Gravity.CENTER);k.bg(icon,0xfff3faf8,28);
+        icon.setGravity(Gravity.CENTER);k.bg(icon,0xfff4f8ff,28);
         identity.addView(icon,dp(56),dp(56));k.gap(identity,compact()?10:14);
         k.add(name,k.one(account.nickname(),21,WHITE,true));
         String id=account.profileId().isEmpty()?account.name():"ID "+account.profileId();
         LinearLayout caption=k.row();
-        k.add(caption,k.one(online?"已登录":"离线使用",12,0xffd2fff0,true));k.gap(caption,6);
-        k.flex(caption,k.one(id,12,0xffe3f8f4,false));k.add(name,caption,5);
+        k.add(caption,k.one(online?"已登录":"离线使用",12,0xffe1eeff,true));k.gap(caption,6);
+        k.flex(caption,k.one(id,12,0xfff0f6ff,false));k.add(name,caption,5);
         k.flex(identity,name);k.gap(identity,5);
         ImageView edit=k.icon("edit",17,WHITE);
-        k.bg(edit,0x77092c37,19);k.pad(edit,9);identity.addView(edit,dp(36),dp(36));
+        k.bg(edit,0x83092349,19);k.pad(edit,9);identity.addView(edit,dp(36),dp(36));
         identity.setContentDescription("编辑个人资料，"+account.nickname()+"，"+id);
         link(identity,"account:profile");cover.addView(identity,MATCH,WRAP);k.add(card,cover);
         LinearLayout numbers=k.row();k.pad(numbers,4,14);
@@ -334,7 +334,7 @@ final class Deck {
         if(!d.optBoolean("hasIsland"))entry(info,"sunrise","恢复内置南澳攻略","","restoreIsland");
         entry(info,"info","关于旅行手记","3.7.1 · 使用说明与图片来源","about");
         LinearLayout actions=k.row();
-        k.flex(actions,sessionAction("swap","切换账号","account:switch",BLUE));k.gap(actions,10);
+        k.flex(actions,sessionAction("swap","切换账号","account:switch",LINK));k.gap(actions,10);
         k.flex(actions,sessionAction("logout","退出登录","account:logout",RED));
         k.add(root,actions,18);return root;
     }

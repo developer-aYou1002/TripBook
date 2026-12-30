@@ -109,7 +109,7 @@ final class AdvancedSchedule {
             GradientDrawable bg=k.shape(0xfffff8f3,18);bg.setStroke(dp(1),0xffffbc99);card.setBackground(bg);
         }
         LinearLayout row=k.row();
-        TextView number=center(done?"✓":Integer.toString(index+1),13,done?WHITE:BLUE);
+        TextView number=center(done?"✓":Integer.toString(index+1),13,done?WHITE:LINK);
         k.bg(number,done?GREEN:SKY,12);
         row.addView(number,dp(25),dp(25));k.gap(row,8);
         LinearLayout body=k.col();k.pad(body,0,6);
@@ -173,7 +173,7 @@ final class AdvancedSchedule {
         TextView v=center(title,13,color);v.setMinHeight(dp(38));k.tap(v,action);k.flex(row,v);return v;
     }
     private void increment(LinearLayout row,String label,String action){
-        TextView adjust=center(label,13,action==null?MUTED:BLUE);
+        TextView adjust=center(label,13,action==null?MUTED:LINK);
         adjust.setContentDescription(label+" 分钟");k.bg(adjust,SKY,11);
         adjust.setEnabled(action!=null);if(action==null)adjust.setAlpha(.55f);
         k.tap(adjust,action);row.addView(adjust,dp(45),dp(37));
