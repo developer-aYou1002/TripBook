@@ -1,6 +1,6 @@
 
 ;(()=>{
- if(!window.Native?.mobile)return;
+ if(!window.Native?.mobile&&!window.TripAI)return;
  const sea=typeof IslandHost!=='undefined', free=()=>!sea&&!['overview','ledger','day','checks'].includes(page);
  const guard=(v,msg='建议不完整，请补充信息后重试。')=>{if(!v)throw Error(msg)};
  const copy=x=>JSON.parse(JSON.stringify(x));
