@@ -45,7 +45,11 @@ async function openTripBookStore(name,keysOnly=false){
    close(){connection.close();channel?.close()},
    get length(){return memory.size},key(i){return [...memory.keys()][i]??null},
    keys(){return [...memory.keys()]},getItem(k){return memory.get(k)??null},
-   setItem(k,v){v=String(v);if(memory.get(k)===v)return;commit(s=>s.put(v,k));memory.set(k,v)},
+   setItem(k,v){
+     v=String(v);if(memory.get(k)===v)return;
+     commit(s=>s.put(v,k));memory.set(k,v);
+     if(k.startsWith('tb_'))queueMicrotask(()=>window.dispatchEvent(new Event('tripbookedit')));
+   },
    removeItem(k){if(!memory.has(k))return;commit(s=>s.delete(k));memory.delete(k)},
    async flush(){await tail;if(writeFailure)throw writeFailure},
    async replace(values){

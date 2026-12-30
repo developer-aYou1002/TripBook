@@ -7,6 +7,32 @@
  const shareIcon='<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20v-1.5C2.5 12.7 15.5 12.7 15.5 18.5V20M16 5a3.4 3.4 0 0 1 0 6.5M18 14.5Q22 15 22 19"/></svg>';
  const scanIcon='<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 9V5q0-1 1-1h4M15 4h4q1 0 1 1v4M20 15v4q0 1-1 1h-4M9 20H5q-1 0-1-1v-4M4 12h16"/></svg>';
  const collaboration=()=>sync?.status(activeId()).viewers?'只读 · 修改仅留本机':'一起排行程、记账';
+ const receipts=()=>sync&&activeId()?
+   '<section class="web-receipts" aria-label="全部方案的账目与记录">'+
+   '<div><button type="button" data-review="status" class="web-queue"></button>'+
+   '<button type="button" data-review="history">修改历史</button>'+
+   '<button type="button" data-review="trash">回收站</button></div>'+
+   '<button type="button" data-review="duplicates" hidden></button></section>':'';
+ function showReceipts(){
+   const id=activeId(),bars=document.querySelectorAll('.web-receipts');
+   if(!id||!bars.length||!sync?.activity)return;
+   const info=sync.activity(id);
+   for(const bar of bars){
+     const status=bar.querySelector('[data-review="status"]');
+     status.textContent=info.label;
+     status.classList.toggle('web-waiting',!!info.pending);
+     const duplicate=bar.querySelector('[data-review="duplicates"]');
+     duplicate.hidden=!info.duplicates;
+     if(!duplicate.hidden)duplicate.textContent='疑似重复消费 '+info.duplicates+' 组 · 点此核对 ›';
+     const trash=bar.querySelector('[data-review="trash"]');
+     trash.textContent=info.trash?'回收站 '+info.trash:'回收站';
+   }
+ }
+ document.addEventListener('click',e=>{
+   const button=e.target.closest('.web-receipts [data-review]');
+   if(button&&activeId())sync.review(activeId(),button.dataset.review);
+ });
+ window.addEventListener('tripbookedit',showReceipts);
  const tripBar=()=>sync&&activeId()?'<div class="web-companions">'+shareIcon+
    '<span>同行协作<small>'+collaboration()+'</small></span><button type="button" class="web-share-trip" data-a="webShareTrip">'+sync.shortcut(activeId())+'</button></div>':'';
 
@@ -31,6 +57,7 @@
        label.hidden=!linked.count&&!linked.waiting;
      }
    }
+   showReceipts();
    const status=document.getElementById('web-offline');
    if(status)status.textContent=window.tripOffline||'联网打开一次，等待离线缓存就绪';
  }
@@ -42,6 +69,7 @@
      share.className='web-sync';share.type='button';share.onclick=()=>sync.open();
      document.querySelector('.mast .utilities')?.prepend(share);
      document.querySelector('.plan-switch')?.insertAdjacentHTML('afterend',tripBar());
+     document.querySelector('#budget .ledger-head')?.insertAdjacentHTML('afterend',receipts());
      const shortcut=document.querySelector('.web-share-trip');
      if(shortcut)shortcut.onclick=()=>sync.openTrip();
    }
@@ -51,7 +79,11 @@
  const share=()=>sync?btn('webSync',syncLabel(),'web-sync'):'';
  const scan=()=>sync&&window.tripScanner?'<button type="button" data-a="scanInvite" class="web-scan">'+scanIcon+'扫一扫</button>':'';
  libraryHeader=()=>'<header class="top web-home">'+mark+'<div class="web-tools">'+scan()+share()+'</div></header>';
- const overview=overviewPage,library=homePage;
+ const overview=overviewPage,library=homePage,ledger=ledgerPage;
+ ledgerPage=()=>{
+   queueMicrotask(showReceipts);
+   return ledger().replace('</section>',m=>m+receipts());
+ };
  overviewPage=()=>overview().replace('</header>',share()+'</header>').replace('<div class="selector planBar">',m=>tripBar()+m);
  const cover=hero,line=lineCard;
  const badgeFor=t=>'<span hidden class="web-linked" data-web-trip="'+text(t.id)+'"></span>';
@@ -83,7 +115,7 @@
    '<div class="web-steps"><p>用 Safari 打开本页，点「分享」。</p><p>选「添加到主屏幕」，如有「作为网页 App 打开」请开启，再点「添加」。</p><p>从主屏幕图标重新打开，点「扫一扫」扫描朋友的二维码，或粘贴邀请链接。</p></div>'+
    message('Safari 和桌面图标的本机资料可能分开保存。建议先添加到主屏幕，再加入旅行或开始记账。')+
    hint('首次保持联网，等「我的」显示可离线使用。回到前台会继续同步。'));
- actions.about=()=>modal('旅行手记 · 3.7.0',hint('行程与账本按账号保存在此设备。新建旅行默认联网后自动同步，也可选择仅本机。照片、AI 聊天和 API 密钥不参与同步。')+
+ actions.about=()=>modal('旅行手记 · 3.7.0',hint('行程与账本按账号保存在此设备。新建旅行默认联网后自动同步，也可选择仅本机。修改记录和账目回收站随旅行同步，照片、AI 聊天和 API 密钥保留在设备上。')+
    message('清除网站数据会移除本机记录和设备授权。换机前请导出旅行库，并在「账号与云端」检查同步与备份。')+
    hint('封面摄影 · 三囱崖灯塔 Dust Chan 塵寞賢，汕头小公园 Sgnpkd，青澳湾 燕难飞。来自 Wikimedia Commons，按 CC BY-SA 4.0 或 3.0 许可裁切。详见南澳攻略。'));
  for(const key of ['profile','codes','security','backups','sessions','migration','switch','logout']){
@@ -110,7 +142,7 @@
  filesPage=()=>sectionTop(sync?'我的':'资料与备份')+
    (sync?identityCard():'<article class="card menu">')+
    menu('install','add','添加到主屏幕',installed?'已在独立窗口打开':'先安装，再输入邀请码')+'</article>'+
-   heading('文件备份')+'<article class="card menu">'+menu('webExport','export','导出整个旅行库','含已归档行程、照片和账本 · JSON')+
+   heading('文件备份')+'<article class="card menu">'+menu('webExport','export','导出整个旅行库','含已归档行程、照片、账本、修改历史和回收站 · JSON')+
    (sync?menu('webMove','folder','从旧地址迁移','先恢复云端旅行，再按需补回本机资料'):'')+
    menu('import','import','导入旅行或备份','可勾选旅行，另存为独立本机副本')+menu('example','trips','体验普通旅行','导入周末漫游示例')+
    menu('about','info','关于旅行手记','版本 3.7.0 · 本机存储与共享范围')+'</article>'+

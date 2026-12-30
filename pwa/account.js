@@ -2,7 +2,7 @@
 // and the local-only edition never initialize an account or contact an API.
 function accountClient(){
  const changedUser='当前账号已切换，请重新打开账号页面。';
- const privateScope='只包含这趟旅行的方案、清单、同行人称呼和账本。照片、聊天、密钥与设备授权不上传。';
+ const privateScope='包含这趟旅行的方案、清单、同行人称呼和账本，也包括带昵称的近期修改和账目回收站。照片、聊天、密钥与设备授权不上传。';
  const restored='已另存到本机，原有旅行未改变。';
  const deviceName=()=>/Android/i.test(navigator.userAgent)?'我的安卓手机':/iPad/i.test(navigator.userAgent)?'我的 iPad':'我的 iPhone';
  const channel=typeof BroadcastChannel==='function'?new BroadcastChannel('tripbook-account-v1'):null;

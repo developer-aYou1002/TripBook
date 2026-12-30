@@ -395,7 +395,8 @@
    const unchanged=()=>ensure(snapshot(m.id)===c.local,'本机有新修改，请返回并重新比较。');
    unchanged();
    let chosen;
-   if(typeof choices==='string')chosen=choices==='local'?c.local:c.remote;
+   if(choices==='remote')chosen=c.remote;
+   else if(choices==='local')chosen=size(parse(engine.plan(m.id,m.base,c.remote,json({whole:'local'}))).merged);
    else{
      const agreed=parse(engine.plan(m.id,m.base,c.remote,json(choices)));
      ensure(agreed.local===c.local&&['merge','pull','push','same'].includes(agreed.status)&&agreed.merged,agreed.summary||'这些选择无法组合，请调整后重试。');
@@ -409,7 +410,7 @@
      latest=await push(m,latest,chosen);
      valid(epoch);unchanged();
    }
-   if(replacingLocal)chosen=parse(engine.apply(m.id,c.local,chosen,true)).snapshot;
+   if(replacingLocal)chosen=parse(engine.apply(m.id,c.local,chosen,choices!=='local')).snapshot;
    await accept(m,epoch,latest,chosen);
    await home('已同步所选内容。替换前的版本已在这台设备的「已归档」中保留。');
  }
@@ -456,7 +457,7 @@
    lastFocus?.focus({preventScroll:true});
    queueMicrotask(showPendingInvite);
  }
- function open(invitation='',target='',manual=false,showAccount=false){
+ function open(invitation='',target='',manual=false,showAccount=false,review=null){
    if(stop())return;
    lastFocus=document.activeElement;
    inactive=[...document.body.children].filter(el=>!el.inert&&el.matches('div,main,header,section,footer,nav,button,aside'));
@@ -466,11 +467,12 @@
    panel.id='tb-sync';panel.tabIndex=-1;panel.setAttribute('role','dialog');panel.setAttribute('aria-modal','true');
    panel.onkeydown=e=>{if(e.key==='Escape'){e.preventDefault();if(!busy&&!panel.querySelector('.ts-rescue'))close()}};
    panel.onclick=e=>{if(e.target===panel&&!busy&&!panel.querySelector('.ts-rescue'))close()};
-   layout(showAccount?'账号与云端':'同行同步',false);
+   layout(review?'同步与记录':showAccount?'账号与云端':'同行同步',false);
    // Wait until an existing automatic request settles before reading links.
    const show=async()=>{
      await refresh();
-     if(showAccount)await cloud.open('',typeof showAccount==='string'?showAccount:'');
+     if(review)reviewPage(review.id,review.tab);
+     else if(showAccount)await cloud.open('',typeof showAccount==='string'?showAccount:'');
      else if(target)await showTrip(target);
      else if(invitation||manual)await form(false,invitation);
      else await home();
@@ -499,7 +501,7 @@
    const banner=node('div',main,undefined,'hero');
    node('small',banner,navigator.onLine?location.host:'已离线 · 本机仍可编辑');
    node('h2',banner,empty?'和旅伴一起出发':'共享中的旅行 · '+visible().length);
-   hint(banner,empty?'共享行程、清单和账本，照片、私聊和密钥留在本机。':'关闭此面板后，前台约每 10 秒同步一次。离线编辑会在联网后重试。');
+   hint(banner,empty?'行程、清单、账本、修改历史和回收站会共享。照片、私聊和密钥留在本机。':'关闭此面板后，前台约每 10 秒同步一次。离线编辑会在联网后重试。');
    const row=group(banner);
    if(!sea)button(row,'凭码加入',()=>form(false),'light');
    if(books().some(t=>!links.has(t.id)))button(row,'发起共享',()=>form(true),'ghost');
@@ -519,6 +521,14 @@
        if(m.ledgerTime)hint(card,'最近独立同步账本 · '+formatTime(m.ledgerTime));
      }
      if(issues.get(m.id))node('p',card,issues.get(m.id),'error');
+     if(engine.review&&books().some(t=>t.id===m.id)){
+       const badge=reviewBadge(m.id);
+       const check=node('button',card,undefined,'audit');
+       check.type='button';check.onclick=()=>run(()=>reviewPage(m.id,badge.duplicates?'duplicates':'history'));
+       node('span',check,badge.label);
+       node('strong',check,badge.duplicates?'疑似重复 '+badge.duplicates+' 组 ›':'修改历史 ›');
+       if(badge.duplicates)check.classList.add('ts-warning');
+     }
      const row=group(card);
      if(launch&&!m.accountTag){
        if(sea)button(row,'返回旅行库绑定',()=>IslandHost.exit(),'primary');
@@ -598,7 +608,7 @@
    let secret;
    if(account){
      node('small',card,'同步到 '+account.username);
-     hint(card,'将这趟旅行的全部方案、清单、同行人称呼与账单同步到账号。只有受邀者可以加入。');
+     hint(card,'会同步所有方案、清单、同行人称呼和账本，包括带昵称的近期修改与账目回收站。只有受邀者可加入。');
      if(!launch)button(card,'改用创建密钥',()=>form(true,'',target,true),'plain');
    }else if(owner){
      const prompt=()=>{
@@ -610,7 +620,7 @@
        node('small',row,'已保存创建密钥');
        button(row,'更换密钥',()=>{row.remove();prompt();secret.focus()},'plain');
      }else prompt();
-     hint(card,'确认后向本站共享这趟旅行的所有方案、清单、称呼及账单。');
+     hint(card,'确认后向本站共享所有方案、清单、称呼和账单，包括近期修改和账目回收站。');
    }else if(invitation){
      // The short code should never appear in a text field on the direct path.
      const source=node('details',card,undefined,'source');
@@ -762,19 +772,99 @@
    hint(main,'也可分开发送站点地址和邀请码。旅伴在相同站点选择「凭码加入」。');
    node('code',main,location.origin);
  }
+ // Render the same signed-in, device-local journal on both ledger pages.
+ // Opening the journal and restoring a receipt never require a round trip.
+ function reviewData(id){
+   ensure(id&&books().some(t=>t.id===id),'请重新打开这趟旅行。');
+   return parse((engine||window.tripSync).review(id,links.get(id)?.base||''));
+ }
+ function reviewBadge(id,data){
+   const m=links.get(id);
+   try{data=data||reviewData(id)}catch{return {label:'暂时无法核对账目'}}
+   const pending=data.pending;
+   const label=!m?queued(id)?needsReview(id)?'待核对云端旅行':'待开启云同步':'仅保存在本机'
+      :m.revoked?'授权失效 · 仅本机':readOnly(m)?'只读 · 修改仅留本机'
+      :pending?pending+' 笔账目待上传':m.conflict?'无待传账目 · 有冲突'
+      :data.dirty?'本机有修改待同步':'账目已同步';
+   return {label,pending,duplicates:data.duplicates.length,trash:data.trash.length};
+ }
+ const reviewTabs={history:'修改历史',duplicates:'重复提醒',trash:'回收站'};
+ function reviewPage(id,tab='history',notice=''){
+   const m=links.get(id),data=reviewData(id),badge=reviewBadge(id,data);
+   if(!Object.hasOwn(reviewTabs,tab))tab='history';
+   const main=layout('同步与记录',()=>home());
+   const title=node('div',main,undefined,'hero');
+   node('small',title,books().find(t=>t.id===id).title+' · 全部方案');
+   node('h2',title,badge.label);
+   if(m){
+     const info=[roleName(m),'上次完整同步 '+formatTime(m.time)];
+     if(!navigator.onLine)info.push('手机离线');
+     if(!m.auto)info.push('自动同步已暂停');
+     hint(title,info.join(' · '));
+     if(m.ledgerTime)hint(title,'最近独立同步账本 · '+formatTime(m.ledgerTime));
+     if(!m.revoked&&(!launch||m.accountTag))
+       button(title,m.conflict?'处理冲突':'立即同步',()=>checkNow(m),'light');
+     if(issues.get(id))node('p',main,issues.get(id),'error');
+   }
+   const tabs=node('div',main,undefined,'switch');tabs.classList.add('ts-review');
+   for(const [key,name] of Object.entries(reviewTabs)){
+     const option=button(tabs,name,()=>reviewPage(id,key));
+     option.setAttribute('aria-pressed',String(key===tab));
+   }
+   const rows=data[tab];
+   if(tab==='history'){
+     hint(main,'保留最近 120 条修改，按设备记录的时间排列。设置与用户名不同的昵称，同行人就能看到你的昵称。');
+     if(!rows.length)hint(main,'还没有修改记录。旧版已有数据会保留，后续改动从这里查看。');
+     const feed=node('ol',main,undefined,'feed');
+     for(const item of rows){
+       const li=node('li',feed);
+       node('small',li,formatTime(item.at)+' · '+item.who);
+       node('div',li,item.text);
+     }
+   }else{
+     const trash=tab==='trash';
+     hint(main,trash?'仅可恢复最近 120 条修改中的已删账目。恢复前请核对是否已重新记账。':
+       '同一方案内，日期、金额及类别或项目相同的消费可能重复。所有记录都会保留，请核对后在对应方案里修改。');
+     if(!rows.length)node('p',main,trash?'暂无可恢复的账目。':'暂未发现疑似重复的消费。','empty');
+     for(const item of rows){
+       const card=node('section',main,undefined,'card');
+       node('strong',card,item.title);
+       node('p',card,item.detail,'receipt');
+       if(trash)button(card,'恢复这笔',()=>{
+         const back=()=>reviewPage(id,tab);
+         const body=layout('恢复账目？',back);
+         node('strong',body,item.title);node('p',body,item.detail,'receipt');
+         hint(body,'这笔费用会重新计入对应方案的实付。'+
+           (m&&!m.revoked&&!readOnly(m)?'同步后同行人也能看到。':'本次恢复将保存在本机。'));
+         button(body,'确认恢复',async()=>{
+           await flush();if(launch)await cloud.exact(activeLogin);
+           ensure(engine.safe(id),'请先完成当前编辑。');
+           engine.recover(id,item.key);
+           await flush();
+           reviewPage(id,tab,'已恢复这笔费用。请到相应方案的账本核对。');
+         },'primary');
+         button(body,'取消',back,'plain');
+       });
+     }
+   }
+   announce(notice);
+ }
  function conflictView(m,c){
    const main=layout('比较修改',true),fields=c.conflicts||[];
    node('h2',main,m.title);
    if(m.ledgerTime)hint(main,'最近独立同步账本 · '+formatTime(m.ledgerTime));
+   const offerWhole=parent=>{
+     const whole=(choice,label)=>confirm('替换整趟旅行？','选择「'+label+'」会同步整趟旅行，并放弃另一版尚未合并的改动。另一份会保存在本机「已归档」。',
+       ()=>resolveConflict(m,c,choice),'确认'+label);
+     button(parent,'采用同行版本',()=>whole('remote','采用同行版本'));
+     button(parent,'采用本机版本',()=>whole('local','采用本机版本'));
+   };
    if(!fields.length){
      // Shape changes (e.g. an ambiguous cross-day move) may have no safe
      // field-level solution. Make the scope clear and confirm before replacing.
      node('p',main,c.summary,'diff');
-     hint(main,'旅行结构不兼容，无法逐项合并。以下操作将替换整趟旅行。请先核对未同步的账目。');
-     const whole=(choice,label)=>confirm('替换整趟旅行？','选择「'+label+'」将同步这份旅行的所有内容。另一份会保存在本机「已归档」。',
-       ()=>resolveConflict(m,c,choice),'确认'+label);
-     button(main,'采用同行版本',()=>whole('remote','采用同行版本'));
-     button(main,'采用本机版本',()=>whole('local','采用本机版本'));
+     hint(main,'当前内容无法逐项合并。以下操作将替换整趟旅行。请先核对未同步的账目。');
+     offerWhole(main);
    }else{
      hint(main,'逐项选择要保留的内容。没有冲突的修改自动合并，替换前的版本将保存在本机「已归档」。');
      const picks=Object.create(null),controls=[];
@@ -795,18 +885,32 @@
          button(shortcuts,title,()=>{for(const f of fields)picks[f.key]=side;update()});
        }
      }
-     for(const [i,f] of fields.entries()){
-       const card=node('section',list,undefined,'card');
-       node('strong',card,(i+1)+' · '+f.label);
-       const select=node('div',card,undefined,'choice');
-       select.setAttribute('role','group');select.setAttribute('aria-label',f.label);
-       for(const [side,title] of [['local','本机'],['remote','同行']]){
-         const btn=button(select,'',()=>{picks[f.key]=side;update()});
-         node('small',btn,title);node('span',btn,f[side]);
-         controls.push({key:f.key,side,btn});
+     const pageSize=8,shown=node('div',list,undefined,'stack');
+     const showPage=offset=>{
+       shown.replaceChildren();controls.length=0;
+       for(const [i,f] of fields.slice(offset,offset+pageSize).entries()){
+         const card=node('section',shown,undefined,'card');
+         node('strong',card,(i+1+offset)+' · '+f.label);
+         const select=node('div',card,undefined,'choice');
+         select.setAttribute('role','group');select.setAttribute('aria-label',f.label);
+         for(const [side,title] of [['local','本机'],['remote','同行']]){
+           const btn=button(select,'',()=>{picks[f.key]=side;update()});
+           node('small',btn,title);node('span',btn,f[side]);
+           controls.push({key:f.key,side,btn});
+         }
        }
-     }
-     update();
+       if(fields.length>pageSize){
+         const row=group(shown);
+         button(row,'上一页',()=>showPage(offset-pageSize)).disabled=offset===0;
+         button(row,'下一页',()=>showPage(offset+pageSize)).disabled=offset+pageSize>=fields.length;
+         panel.querySelector('.ts-sheet').scrollTop=0;
+       }
+       update();
+     };
+     showPage(0);
+     const more=node('details',main,undefined,'source');
+     node('summary',more,'需要保留整趟版本？');
+     offerWhole(group(more));
    }
    button(main,'稍后处理',()=>home(),'plain');
  }
@@ -851,6 +955,8 @@
  /* gate */
  if(launch){await enterAccount();await refresh()}
  window.TripSync=Object.freeze({
+   activity:id=>reviewBadge(id),
+   review:(id,tab)=>open('','',false,false,{id,tab}),
    author:()=>activeLogin?.nickname&&activeLogin.nickname!==activeLogin.username?activeLogin.nickname:'网页用户',
    open:()=>open(),account:action=>{if(cloud&&!sea)open('','',false,action||true)},schedule,profile:()=>cloud?.profile(),avatar:id=>avatarIcon(id).outerHTML,status,forget,reset:()=>forget(),shortcut,
    openTrip:()=>{const id=active();if(id)open('',id)},

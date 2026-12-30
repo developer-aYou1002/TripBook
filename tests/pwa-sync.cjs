@@ -199,7 +199,7 @@ async function test(){
    const edit=(p,id,title,money)=>p.evaluate(({id,title,money})=>{
      const copy=normalize(allTrips.get(id));copy.title=title;
      if(money)copy.plans[0].entries.push({id:'bill-'+money,item:'',title:'餐费',category:'food',amount:money,day:0,payer:0,memo:'同行'});
-     put(normalize(copy));
+     put(normalize(copy),true);
    },{id,title,money});
    await owner.evaluate(()=>put(normalize({...sample.trip,id:'custom1'})));
    const companion=await setup('custom1');
@@ -216,7 +216,7 @@ async function test(){
      await p.evaluate(({id,start})=>{
        const copy=normalize(allTrips.get(id));
        copy.plans[0].days[0].start=start;
-       put(copy);
+       put(copy,true);
      },{id,start});
    };
    const values=(p,id)=>p.evaluate(id=>{
@@ -256,6 +256,11 @@ async function test(){
    await click(guest,'关闭');await sync(owner);
    for(const [device,id] of [[owner,'custom1'],[guest,companion]])
      assert.deepEqual(await values(device,id),['海边','07:00',10,12,15,35,40,80]);
+   const journals=await Promise.all([[owner,'custom1'],[guest,companion]].map(([p,id])=>p.evaluate(
+     id=>JSON.parse(tripSync.review(id)).history,id)));
+   assert.deepEqual(journals[0],journals[1]);
+   assert.match(JSON.stringify(journals[0]),/处理了 2 处冲突/);
+   assert.doesNotMatch(JSON.stringify(journals),/旅人[a-f0-9]{12}/);
    console.log('OK · outage, independent bills, pinned revision across reload, stale choices refused, mixed field choices and archives');
    await open(owner);await click(owner,'管理共享');await click(owner,'管理设备');await click(owner,'移除');await click(owner,'确认移除');await click(owner,'关闭');
    assert.match(await sync(guest),/失效/);

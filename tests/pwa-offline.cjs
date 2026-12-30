@@ -43,9 +43,45 @@ async function main(){
    await p.getByText('离线午餐',{exact:false}).first().waitFor();
    await click('bill');await p.fill('#fields [name=title]','海边公交');await p.fill('#fields [name=amount]','7.08');
    await p.click('#fields [type=submit]');await p.evaluate(()=>PWAStore.flush());
+   const tab=async name=>{
+     await p.locator('.web-receipts [data-review="'+name+'"]').click();
+     await panel.locator('.ts-review').waitFor();
+   };
+   const panel=p.locator('#tb-sync');
+   const choose=label=>panel.getByRole('button',{name:label,exact:true}).click();
+   const width=async()=>assert.ok(await panel.locator('.ts-sheet').evaluate(x=>x.scrollWidth<=x.clientWidth+1));
+   const restore=async title=>{
+     await tab('trash');await width();
+     assert.match(await panel.innerText(),new RegExp(title));
+     await choose('恢复这笔');await choose('确认恢复');
+     await panel.getByText(/已恢复这笔费用/).waitFor();await choose('关闭');
+     await tab('history');await width();
+     assert.match(await panel.innerText(),/恢复账目/);await choose('关闭');
+   };
+   await p.setViewportSize({width:320,height:690});
+   assert.match(await p.locator('.web-queue').innerText(),/仅保存在本机/);
+   await click('bill');await p.fill('#fields [name=title]','再乘公交');await p.fill('#fields [name=amount]','7.08');
+   await p.click('#fields [type=submit]');
+   await tab('duplicates');await width();
+   assert.match(await panel.innerText(),/海边公交.*再乘公交/);await choose('关闭');
+   assert.equal(await p.evaluate(()=>plan().entries.length),3);
+   const last=await p.evaluate(()=>plan().entries.at(-1).id);
+   await click('billEdit:'+last);await click('billRemove:'+last);await click('confirm');
+   await p.evaluate(()=>PWAStore.flush());await p.reload();await ready();await click('open:'+id);await click('ledger');
+   await restore('再乘公交');
+   assert.equal(await p.evaluate(()=>plan().entries.filter(x=>x.amount===7.08).length),2);
    await click('overview');await click('home');await click('open:nanao');
    await p.waitForURL('**/nanao.html*');await ready();
    await p.click('[data-select-plan=A]');await p.click('[data-select-plan=B]');
+   await p.click('.dock a[href="#budget"]');
+   for(const memo of ['小吃','甜点']){
+     await p.fill('#amount','12.50');await p.fill('#memo',memo);await p.click('#submitExpense');
+   }
+   await tab('duplicates');await width();assert.match(await panel.innerText(),/小吃.*甜点/);await choose('关闭');
+   p.once('dialog',dialog=>dialog.accept());
+   await p.locator('.entry-actions button.danger').first().click();
+   await restore('甜点');
+   assert.equal(await p.evaluate(()=>state().entries.filter(x=>x.amount===1250).length),2);
    await p.click('.book-home');await p.waitForURL('**/index.html');await ready();
    const records=()=>p.evaluate(()=>portfolio().map(t=>[t.id,t.plans?.[0]?.entries.at(-1)?.amount]));
    const original=await records();assert.ok(original.some(([key,x])=>key===id&&x===7.08));
@@ -55,6 +91,7 @@ async function main(){
    await click('files');const file=await save('webExport');
    const data=JSON.parse(fs.readFileSync(file,'utf8'));
    assert.equal(Object.keys(data.values).length,2);
+   for(const value of Object.values(data.values))assert.ok(JSON.parse(value).journal.events.some(e=>e.type==='restore'));
    assert.deepEqual(Object.keys(data).sort(),['format','values','version']);
    await p.setInputFiles('#pick',file);await click('confirm');
    await p.waitForFunction(()=>allTrips.size===4);await p.reload();await ready();

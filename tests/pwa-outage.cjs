@@ -118,6 +118,8 @@ async function test() {
     await save();
     await p.waitForFunction(() => plan().entries.some((e) => e.amount === 7.08));
     await p.evaluate(() => PWAStore.flush());
+    await click('ledger');
+    assert.match(await p.locator('.web-queue').innerText(), /1 笔账目待上传/);
     await reopen();
     await click('open:' + id);
     function check(plan) {
@@ -137,6 +139,8 @@ async function test() {
     await up();
     await pushed;
     await p.waitForFunction(() => !TripSync.status().busy);
+    await click('ledger');
+    assert.match(await p.locator('.web-queue').innerText(), /账目已同步/);
     const after = await room();
     check(after.plan);
     assert.equal(after.rev, before.rev + 1);

@@ -82,3 +82,17 @@ html.tb-locked body{overflow:hidden;background:#eff4ef}
 .web-leave button{flex:1;border:none;border-radius:15px;min-height:48px;background:#e3efea;color:#0a665f;font-size:15px;font-weight:600}
 .web-leave button+button{background:#f8e8df;color:#a64424}
 #web-offline{text-align:center;color:#497773}
+
+/* One compact row with a second line only when receipts need review. */
+.web-receipts{display:grid;gap:5px;margin:8px 0 14px}
+.web-receipts>div{display:flex;align-items:center;gap:2px}
+.web-receipts button,.journal .web-receipts button{
+  min-width:0;min-height:42px;padding:7px 8px;background:transparent;color:#096961;
+  border:none;border-radius:13px;font:620 13px/1.4 system-ui;letter-spacing:0
+}
+.web-receipts button+button{flex:none}
+.web-receipts button.web-queue{flex:1;color:#476a65;text-align:left;font-size:12px;padding-left:2px}
+.web-receipts button.web-queue:before{display:inline-block;content:'';width:7px;height:7px;border-radius:50%;margin-right:6px;background:currentColor}
+.web-receipts button.web-waiting{color:#ad501e}
+.web-receipts button[data-review=duplicates]{background:#fff0d9;color:#8e3e19}
+.web-receipts button[hidden]{display:none}

@@ -170,3 +170,19 @@ html.ts-active,html.ts-active body{overflow:hidden}
   padding:12px 0 calc(12px + env(safe-area-inset-bottom));background:#f6f7f2
 }
 #tb-sync .ts-decision small{flex:none}
+
+/* Trip activity uses the same sheet for cloud trips and offline local copies. */
+#tb-sync button.ts-audit{justify-content:space-between;gap:8px;text-align:left;font-size:13px}
+#tb-sync button.ts-audit strong{flex:none}
+#tb-sync button.ts-warning{background:#fff2e2;color:#94421e}
+#tb-sync .ts-review{grid-template-columns:repeat(3,minmax(0,1fr))}
+#tb-sync .ts-review button{padding:7px 4px;font-size:14px;min-height:43px}
+#tb-sync .ts-receipt{white-space:pre-line}
+#tb-sync .ts-empty{text-align:center;padding:24px 8px;background:#fff;border-radius:17px}
+#tb-sync .ts-feed{padding:0;margin:0 4px 0 12px;list-style:none}
+#tb-sync .ts-feed li{position:relative;border-left:2px solid #cee1d8;padding:0 0 20px 17px}
+#tb-sync .ts-feed li:before{
+  position:absolute;content:'';width:9px;height:9px;top:6px;left:-6px;border-radius:50%;
+  background:#20766d;box-shadow:0 0 0 3px #f6f7f2
+}
+#tb-sync .ts-feed li div{margin-top:4px;white-space:pre-line}
