@@ -42,7 +42,7 @@
       const from=balance>0?1:0;
       data.transfer=balance?names[from]+' 补给 '+names[1-from]:entries.length?'已平摊，无需补款':'记账时选付款人即可计算补款';
       data.amount=balance?money(Math.abs(balance)):'';
-      data.rule='共同支付和旧账按已均摊计算。'+(odd?'总额或共付款合计有单分时，'+names[0]+' 多计 0.01 元。':'');
+      data.rule=splitRuleText(entries,names,odd);
     }
     return data;
   };

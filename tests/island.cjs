@@ -1,5 +1,46 @@
 const {start}=require('./browser.cjs');
 const assert=require('node:assert/strict');
+async function checkSplit(page,native){
+ const result=await page.evaluate(native=>{
+   const original=state().entries, names=splitNames(), results=[];
+   const previousTab=native?window.nativeLedger().tab:null;
+   if(native)window.islandLedgerAction('il:tab:aa');
+   try{
+     for(const [me,other,common] of [[10001,0,1001],[0,10001,1001],[101,100,1],[0,0,11],[0,0,0]]){
+       const entries=[{payer:'me',amount:me},{payer:'other',amount:other},{amount:common}].filter(e=>e.amount);
+       state().entries=entries.map((e,i)=>({...e,id:'split-'+i,item:'extra-food',day:'01-02',memo:''}));
+       showSplit();
+       const rule=byId('splitRule').textContent, transfer=byId('splitResult').hidden?'':byId('splitResult').textContent;
+       const rows=Array.from(byId('splitPeople').children,r=>r.textContent);
+       const data=native?window.nativeLedger():null;
+       results.push({rule,transfer,rows,nativeRule:data?.rule,nativeTransfer:data&&data.transfer+data.amount});
+     }
+     // Cover both payers, all cent parities, missing payer in old backups, and mixed shared bills.
+     for(const me of [0,1,2,10001])for(const other of [0,1,2,10001])for(const shared of [0,1,2,1001]){
+       const entries=[{payer:'me',amount:me},{payer:'other',amount:other},
+         {payer:'both',amount:shared},{amount:12}].filter(e=>e.amount);
+       const before=JSON.stringify(entries);
+       const {paid,due,balance}=splitTotals(entries);
+       const total=me+other+shared+12;
+       if(balance!==me-Math.ceil((me+other)/2)||paid[0]-due[0]!==balance||paid[1]-due[1]!==-balance||
+          paid[0]+paid[1]!==total||due[0]!==Math.ceil(total/2)||due[1]!==Math.floor(total/2)||
+          JSON.stringify(entries)!==before)throw Error('Incorrect AA split '+before);
+     }
+   }finally{
+     state().entries=original;showSplit();
+     if(native)window.islandLedgerAction('il:tab:'+previousTab);
+   }
+   return {names,results};
+ },native);
+ const {names:[a,b],results}=result;
+ assert.deepEqual(results.map(r=>r.transfer),[b+' 补给 '+a+'¥50',a+' 补给 '+b+'¥50.01','已平摊，无需补款','已平摊，无需补款','']);
+ assert.deepEqual(results[0].rows,[a+'已付 ¥105.01应摊 ¥55.01',b+'已付 ¥5.01应摊 ¥55.01']);
+ assert.ok(results[0].rule.includes(a)&&results[0].rule.includes('垫付'));
+ if(native)for(const r of results){
+   assert.equal(r.nativeRule,r.rule);
+   if(r.transfer)assert.equal(r.nativeTransfer,r.transfer);
+ }
+}
 (async()=>{
 const {p,browser,c,errors}=await start(390,'chrome','about:blank');
 const url='http://127.0.0.1:5219/nanao.html?id=nanao';
@@ -17,8 +58,10 @@ await p.waitForTimeout(260);
 const variables=await p.evaluate(()=>[typeof window.tripBack,model?.active,typeof IslandHost,typeof returnForecast,typeof statusLocal]);
 log(variables);
 log((await state()).data?.active);
+await checkSplit(p,true);
 await click('[data-select-plan=B]');
 log((await state()).data?.active);
+await checkSplit(p,true);
 await click('#toDay0');
 await click('#day1-add');await p.fill('#activityTitle','下午茶');await p.fill('#editDuration','25');await p.selectOption('#editMode','lock');await p.fill('#editEarliest','15:05');
 await click('#scheduleForm button[type=submit]');
@@ -68,6 +111,7 @@ self.on('pageerror',e=>selfErrors.push(e.message));
 await self.goto(require('node:url').pathToFileURL(require('node:path').resolve('tests/island-saved.html')).href);
 assert.equal(await self.evaluate(()=>model.B.entries[0].amount),6855);
 assert.equal(await self.evaluate(()=>typeof IslandHost),'undefined');
+await checkSplit(self,false);
 assert.deepEqual(selfErrors,[]);log('HTML standalone verified');
 }finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});
