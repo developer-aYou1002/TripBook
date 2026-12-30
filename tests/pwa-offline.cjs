@@ -21,7 +21,10 @@ async function main(){
    const p=await ctx.newPage();p.setDefaultTimeout(12000);
    p.on('pageerror',e=>errors.push(e.message));
    const click=a=>p.locator('[data-a="'+a+'"]').first().click();
-   const ready=()=>p.waitForFunction(()=>window.PWAStore&&window.TripSync&&navigator.serviceWorker.controller&&window.tripOffline);
+   // TripSync is published before the encrypted AI settings are read. The
+   // library scripts (including portfolio) run only after that async step.
+   const ready=()=>p.waitForFunction(()=>window.PWAStore&&window.TripSync&&window.tripSync&&
+     !document.documentElement.classList.contains('tb-locked')&&navigator.serviceWorker.controller&&window.tripOffline);
    const save=async a=>{
      const [file]=await Promise.all([p.waitForEvent('download'),click(a)]);
      const out=path.join(tmp,file.suggestedFilename());await file.saveAs(out);return out;
