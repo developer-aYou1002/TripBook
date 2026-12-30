@@ -1,5 +1,6 @@
 // Shared by both packaged, local-only WebView documents. No API key crosses the bridge.
 const DS=(()=>{
+ if(window.TripAI)return window.TripAI;
  const native=window.Native, enabled=typeof native?.aiRequest==='function';
  const choices={'deepseek-flash':'Flash','deepseek-v4-pro':'V4 Pro'};
  const pref='tripbook.ds.model';

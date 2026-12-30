@@ -8,16 +8,32 @@ const AI=(()=>{
  const interests=['自然风景','特色美食','人文古迹','亲子友好','海边日落','摄影打卡','少走路','避开人潮'];
  let draft=blank(),preview=null,stage='form',revision=null,alertText='',from='home',planView=0,loading=0,seconds=0,timer=null,request=null,modelCheck='';
  let checkVersion=0;
- let nativePlanner=false,step=0;
+ let nativePlanner=false,step=0,saveMode='cloud';
+ const web=()=>!standalone&&window.TripAI;
+ const refreshSource=()=>{if(web())web().refresh().catch(()=>{})};
+ const resume=()=>{if(!document.hidden&&page==='ai'&&['form','edit','confirm'].includes(stage))refreshSource()};
+ window.addEventListener('online',resume);
+ document.addEventListener('visibilitychange',resume);
+ const viewer=()=>web()&&revision&&window.TripSync?.status(revision.base.id).viewers;
+ const localNotice=()=>viewer()?message('这趟共享旅行只读。调整只保存在本机，不会同步给同行人。'):'';
  const pick=(items,value,action)=>items.map((s,i)=>btn(action+':'+i,s,value===s?'selected':'','', 'aria-pressed="'+(s===value)+'"')).join('');
  const cover=`<svg viewBox="0 0 136 110" aria-hidden="true" class="flight"><circle cx="109" cy="36" r="30" fill="#e8b775"/><path d="M-4 115Q18 93 23 77T60 70Q73 80 60 90T42 75Q42 59 84 31" stroke="#feffed" stroke-width="1.6" stroke-dasharray="4 5" fill="none"/><path fill="#fcf8e9" d="M72 27l43-14-20 40-6-16z"/><path fill="#87caff" d="M89 37l26-24-30 20-3 11z"/><circle cx="24" cy="77" r="5" stroke="#dfedff" stroke-width="2" fill="#1764ef"/></svg>`;
- function keyButton(){return btn('aiSetup',DS.hasKey()?'已配置 · '+DS.choices[DS.model()]:'设置密钥','pill','setup')}
+ function keyButton(){
+   if(web())return btn('aiSetup',DS.hasKey()?(DS.shared()?'管理员提供':'个人密钥'):'AI 设置','pill','setup');
+   return btn('aiSetup',DS.hasKey()?'已配置 · '+DS.choices[DS.model()]:'设置密钥','pill','setup');
+ }
  const title=label=>sectionTop(label,'aiBack',stage==='busy'?'':keyButton());
  const header=(name,lead)=>`<div class="aiCover">${cover}<div><small>${icon('spark')} DeepSeek · ${DS.choices[DS.model()]}</small><h1>${text(name)}</h1><p>${text(lead)}</p></div></div>`;
  const part=(name,html,side='')=>`<section class="card aiBox"><div class="row"><h3>${text(name)}</h3>${side}</div>${html}</section>`;
  const cap=(l,items)=>`<div class="labelText">${text(l)}</div><div class="dsOpts">${items}</div>`;
- const fine=()=>hint((DS.shared()?'经账号服务器转发给 DeepSeek，管理员付费。':'用本机个人密钥直连 DeepSeek，个人付费。')+'车次、票价和路况请另行核实。');
+ const fine=()=>{
+   if(!web())return hint((DS.shared()?'经账号服务器转发给 DeepSeek，管理员付费。':'用本机个人密钥直连 DeepSeek，个人付费。')+'车次、票价和路况请另行核实。');
+   const billing=DS.hasKey()?(DS.shared()?'经旅行手记服务器转发，管理员付费。':'使用个人密钥直连 DeepSeek，费用由你承担。'):
+     !navigator.onLine?'当前离线，联网后可继续规划。':DS.shared()?'等待管理员配置密钥。':'请在 AI 设置中确认可用的密钥。';
+   return '<p class="hint dsBilling">'+billing+'车次、票价和路况请另行核实。</p>';
+ };
  function setup(tip=''){
+   if(web())return web().settings();
    const has=DS.hasKey(),shared=DS.shared(),personal=DS.personal();
    const notice=shared?(has?'管理员提供 · 请求经账号服务器转发，管理员付费。':'共享已暂停，请联系管理员。'):
      (personal?'个人密钥 · 已加密保存在本机。':'请在这台手机上设置自己的 DeepSeek API Key。');
@@ -30,6 +46,24 @@ const AI=(()=>{
    ${personal?btn('aiErase','删除本机个人密钥','minibtn warn','trash'):''}${btn('close','完成','secondary full')}`);
  }
  window.addEventListener('tripbook-ai-source',()=>{
+   if(web()){
+     if(page!=='ai'||stage==='busy')return;
+     // A policy refresh must not replace a focused field, undo a selection
+     // or close a fixed-booking dialog while the traveller is typing.
+     if(stage==='confirm'){
+       const opened=ui.querySelector('.dsDetail')?.open;
+       render();
+       if(opened)ui.querySelector('.dsDetail').open=true;
+       return;
+     }
+     const key=ui.querySelector('.dsRoot .top [data-a="aiSetup"]');
+     if(key)key.outerHTML=keyButton();
+     const billing=ui.querySelector('.dsBilling');
+     if(billing)billing.outerHTML=fine();
+     const model=ui.querySelector('.aiCover small');
+     if(model)model.innerHTML=icon('spark')+' DeepSeek · '+text(DS.choices[DS.model()]);
+     return;
+   }
    if(sheet.open&&$('aiSettings'))setup();
    else if(page==='ai'&&stage==='confirm'&&!sheet.open)render();
  });
@@ -110,7 +144,7 @@ const AI=(()=>{
     check(ids.includes(id),'这段行程受保护，不能由 AI 改动');chosen=[id];
    }
    revision={base:current,index,ids:chosen,words:''};
-   stage='edit';request=null;preview=null;alertText='';go('ai');
+   stage='edit';request=null;preview=null;alertText='';go('ai');refreshSource();
  }
  function protectedReason(a,p){
    if(a.done)return '已完成';if(a.lock)return '已锁时';if(a.closed||p.entries.some(e=>e.item===a.id))return '已有账目';if(a.photo)return '含照片';
@@ -124,7 +158,7 @@ const AI=(()=>{
     const ok=allowed.includes(a.id),why=ok?'':protectedReason(a,p);
     return `<label class="dsItem ${!ok?'dsLocked':''}"><input type="checkbox" name="chosen" value="${a.id}" ${ok?r.ids.includes(a.id)?'checked':'':'disabled'}><span>${text(a.title)}<small>${time(start)} – ${time(end)} · ${fmt(T.cost(a))}</small></span>${ok?'':badge(why,'lock')}</label>`;
    }).join('');
-   return title('局部修改')+`<div class="aiForm">${part(p.title,select('revDay','选择日期',opts,r.index)+hint('只修改勾选的行程。其他时段可能随之顺延，锁定时间会保留。')+
+   return title('局部修改')+localNotice()+`<div class="aiForm">${part(p.title,select('revDay','选择日期',opts,r.index)+hint('只修改勾选的行程。其他时段可能随之顺延，锁定时间会保留。')+
    (list||message('当天还没有行程。可直接描述想去哪里，生成这一天的安排。')),btn('aiChoose',r.ids.length&&r.ids.length===allowed.length?'取消全选':'全选可改项','minibtn'))}
    ${part('想怎么改？','<textarea id="aiWords" placeholder="例如午饭后想多逛半小时，帮我把后面的公交改成打车。" rows="3" maxlength="500">'+text(r.words)+'</textarea><div class="dsOpts dsFree">'+suggestions.map((s,i)=>btn('aiSay:'+i,s)).join('')+'</div>')}
    ${fine()}<p class="formWarn" id="formWarn" role="alert">${text(alertText)}</p>${btn('aiReviewEdit','核对修改范围','primary full','spark',allowed.length||!list?'':'disabled')}</div>`;
@@ -148,7 +182,7 @@ const AI=(()=>{
    return title('发送前核对')+(alertText?message(alertText,true):'')+recap+
     part('发给 DeepSeek',`<div class="row dsTeam"><b>${DS.choices[DS.model()]}</b><small>最多输出 ${request.maxTokens.toLocaleString()} tokens</small></div>${fine()}
       <details class="dsDetail"><summary>查看本次发送的旅行数据</summary><pre>${text(JSON.stringify(json,null,2))}</pre></details>${hint('另附固定的规划与格式说明。请勿发送证件、订单号或联系方式。')}`)+
-    (has?'':message('请先添加个人 API Key，确认后再发起生成。'))+
+    (has||web()?'':message('请先添加个人 API Key，确认后再发起生成。'))+
     btn(has?'aiSend':'aiSetup',has?(r?'生成修改建议':'生成旅行方案'):'设置 DeepSeek','primary full',has?'spark':'lock')+btn('aiBack','返回修改','minibtn full');
  }
  function busyPage(){
@@ -191,6 +225,7 @@ const AI=(()=>{
      (p.departure?moneyline(p.station||'末日返程',time(s.target)+' 前到达 · '+p.departure+' 发车'):'')+
      p.days.map((d,i)=>displayDay(d,i,t.start,i===0)).join('')+notices(verify)+hint(tokens()))+
     (s.issues.length?message('这套安排有时间冲突，保存后请先手动调整。',true):'')+
+    (!demo&&web()&&window.TripSync?'<div class="aiForm dsDestination">'+select('syncMode','保存方式',{cloud:'本机和云端 · 联网后自动同步',local:'仅保存在本机'},saveMode)+'</div>':'')+
     (demo?btn('aiBack','回到规划','primary full'):`<div class="dsSave">${btn('aiSave:one',m===1?'保存这趟旅行':'只保存方案 '+String.fromCharCode(65+planView),'primary full','check')}${m>1?btn('aiSave:all','保留全部 '+m+' 套','secondary full','copy'):''}${btn('aiAgain','修改条件','minibtn full')}</div>`);
  }
  function changeRows(before,after){
@@ -231,13 +266,18 @@ const AI=(()=>{
       (B.spare!=null?moneyline('返程余量',A.spare+' 分 → '+B.spare+' 分'):'')+
       (bad?message('建议会增加时间冲突或挤占返程预留，不能应用。请修改要求后重试。',true):''))+
      part('变动明细',diff(D,E)+displayDay(p.days[i],i,preview.trip.start)+notices(preview.verify)+hint(tokens()))+
-     btn('aiApply','确认应用到当天','primary full','check',bad?'disabled':'')+
+     localNotice()+btn('aiApply','确认应用到当天','primary full','check',bad?'disabled':'')+
      two(btn('aiAgain','调整要求','minibtn'),btn('aiLeave','保留原安排','minibtn'));
  }
  function screen(){
    return '<div class="dsRoot">'+({form:genPage,edit:revisionPage,confirm:reviewPage,busy:busyPage,result:comparePage,change:changePage})[stage]()+'</div>';
  }
  function mount(){
+   if(web()){
+     ui.dataset.view='ai';
+     const mode=ui.querySelector('.dsDestination select');
+     if(mode)mode.onchange=()=>{saveMode=mode.value};
+   }
    if($('aiForm')){
      const form=$('aiForm');
      form.onsubmit=e=>{e.preventDefault();guard(requestGeneration)};
@@ -306,8 +346,11 @@ const AI=(()=>{
  }
  function save(type){
    check(stage==='result'&&!preview.demo);
+   const cloud=web()&&ui.querySelector('.dsDestination select')?.value==='cloud';
    const t=T.normalize({...preview.trip,id:unique(),modified:Date.now(),archived:false,active:type==='one'?0:planView,plans:type==='one'?[preview.trip.plans[planView]]:preview.trip.plans});
-   put(t);archive=false;preview=null;request=null;draft=blank();step=0;stage='form';goTrip(t.id);toast('已保存到旅行库');
+   put(t);archive=false;preview=null;request=null;draft=blank();saveMode='cloud';step=0;stage='form';goTrip(t.id);
+   if(cloud)window.TripSync.schedule(t.id);
+   toast(cloud?'已在本机保存，等待同步':'已保存到旅行库');
  }
  function apply(){
    check(stage==='change'&&revision&&preview);
@@ -322,7 +365,7 @@ const AI=(()=>{
    capture();Object.assign(draft,changes);alertText='';render();
  }
  Object.assign(actions,{
-  ai:()=>{if(!enabled())return;from='home';revision=null;step=0;present('form')},
+  ai:()=>{if(!enabled())return;from='home';revision=null;step=0;present('form');refreshSource()},
   aiBack:back,aiLeave:leave,aiSetup:()=>{if(page==='ai'&&stage==='form')capture();setup()},
   aiEditKey:()=>DS.editKey(),aiModel:id=>{DS.setModel(id);if(page==='ai')render();setup()},
   aiErase:()=>confirmAction('移除密钥？',hint('仅从本机删除。不会删除你在 DeepSeek 平台上的密钥。'),()=>DS.erase(),'确定删除',true),

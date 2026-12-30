@@ -1,7 +1,10 @@
 
 // 内置攻略专用。比较与排程在手机上完成，DeepSeek 只建议用户勾选段的停留分钟数。
 ;(()=>{
- if(!window.Native?.aiRequest||typeof DS==='undefined')return;
+ if(typeof DS==='undefined'||!DS.enabled||(!window.Native?.aiRequest&&(!window.TripAI||standalone)))return;
+ const web=window.TripAI;
+ const setup=()=>web?web.settings():DS.editKey();
+ const readOnly=()=>web&&window.TripSync?.status(IslandHost.record.id).viewers;
  const style=make('style',`
  .na-plan-tools{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin:-4px auto 14px;max-width:540px}
  .journal .na-plan-tools button,.journal #na-planner button.na-main,.journal #na-planner button.na-minor{min-height:44px;border-radius:13px;padding:8px 10px;font-size:14px;font-weight:680;border:0;background:#e8f1ff;color:#134bad;line-height:1.35;display:flex;justify-content:center;align-items:center;gap:6px}
@@ -56,6 +59,9 @@
  const abort=()=>{generation++;if(busy){busy=false;DS.cancel()}};
  sheet.addEventListener('close',()=>{onKey=null;abort()});
  window.addEventListener('tripbook-ai-source',()=>{if(sheet.open&&onKey)onKey()});
+ const resume=()=>{if(web&&sheet.open&&onKey&&!document.hidden)web.refresh().catch(()=>{})};
+ window.addEventListener('online',resume);
+ document.addEventListener('visibilitychange',resume);
  document.addEventListener('dskey',e=>{if(sheet.open&&onKey)onKey(e.detail)});
  const block=n=>make('div','',n);
  const small=s=>make('p',s,'na-small');
@@ -187,6 +193,7 @@
       line('抵达汕头站',timeDiff(b.arrival,a.arrival)),line(showTime(a.departure)+' 发车',a.margin>0?'剩余 '+a.margin+' 分钟':'预计赶不上'),
       line('两人全程预计',money(estimate)+' · 不变'));
    box.append(summary);
+   if(readOnly())box.append(note('这趟共享旅行只读。调整只保存在本机。'));
    if(reason)box.append(note(reason));
    if(warnings.length)box.append(note('暂不能应用。'+warnings.join('。')+'。请缩短停留或先处理冲突。',true));
    box.append(headline('建议改动'));
@@ -212,7 +219,7 @@
  }
  async function ask(ctx,selected){
    if(ctx.signature!==JSON.stringify(model))return edit(ctx,'行程已修改，请重新选择。');
-   if(!DS.hasKey())return DS.editKey();
+   if(!DS.hasKey())return setup();
    const {dayIndex,allowBreak}=ctx;
    const base=scenario(),rows=base.groups[dayIndex],f=base.forecast;
    const deadline=dayIndex?f.floor:22*60;
@@ -247,6 +254,7 @@
    }
    box.append(days);
    if(message)box.append(note(message,true));
+   if(readOnly())box.append(note('这趟共享旅行只读。调整只保存在本机。'));
    const rows=flexible(dayIndex);
    if(lockedSave||!rows.length){
     box.append(note(lockedSave?'本机保存已暂停。请先备份当前行程并检查文件。':'当天没有可调整的内置游玩或用餐段。固定、已完成、已记账、交通和自定义行程均受保护。'));
@@ -269,7 +277,7 @@
    const info=small('');
    const problem=note('',true);problem.hidden=true;
    const send=button('生成建议','na-main',()=>{
-     if(!DS.hasKey())return DS.editKey();
+     if(!DS.hasKey())return setup();
      const selected=rows.filter((_,i)=>choices[i].checked);
      const instruction=text.value.trim();
      if(!selected.length||!instruction){
@@ -278,16 +286,22 @@
      }
      ctx.instruction=instruction;ctx.allowBreak=pause.input.checked;ctx.keys=selected.map(r=>r.key);ask(ctx,selected);
    });
+   const settings=web?button('AI 设置','na-minor',setup):null;
    const sync=event=>{
      const configured=DS.hasKey();
-     send.textContent=configured?'生成建议':'设置 API Key';
+     if(settings)settings.hidden=!configured;
+     send.textContent=configured?'生成建议':web?'设置 DeepSeek':'设置 API Key';
      problem.hidden=true;
      if(event?.ok===false&&event.message){problem.textContent=event.message;problem.hidden=false;problem.scrollIntoView({block:'nearest'})}
-     info.textContent=(configured?'DeepSeek · '+(DS.model()==='deepseek-v4-pro'?'Pro':'Flash')+(DS.shared()?'，经账号服务器转发，管理员付费。':'，使用个人密钥计费。'):'先在手机设置自己的 DeepSeek API Key。')+'生成时仅发送日期、所选段名称和时间、可用余量及本次要求。请勿输入个人信息。';
+     const missing=web?(!navigator.onLine?'当前离线，联网后可继续规划。':DS.shared()?'等待管理员配置密钥。':'请在 AI 设置中确认可用的密钥。'):'先在手机设置自己的 DeepSeek API Key。';
+     info.textContent=(configured?'DeepSeek · '+(DS.model()==='deepseek-v4-pro'?'Pro':'Flash')+(DS.shared()?'，经账号服务器转发，管理员付费。':'，使用个人密钥计费。'):missing)+'生成时仅发送日期、所选段名称和时间、可用余量及本次要求。请勿输入个人信息。';
    };
    onKey=sync;sync();
    box.append(info,problem);
-   actions.append(closeBtn(),send);
+   if(web){
+     actions.append(settings,send);
+     resume();
+   }else actions.append(closeBtn(),send);
  }
  const tools=block('na-plan-tools');
  const compareBtn=button('方案对比','',compare);compareBtn.id='na-compare';compareBtn.prepend(ico('rows'));

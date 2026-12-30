@@ -1,0 +1,71 @@
+/* Shared planner markup, adapted to the iPhone notebook. Keep the header
+   reachable through long previews, leaving room for the on-screen keyboard. */
+#screen[data-view=ai]{padding-bottom:calc(22px + env(safe-area-inset-bottom))}
+.dsRoot{margin:0 auto;max-width:580px;padding:0}
+.dsRoot .top{position:sticky;top:0;z-index:4;background:var(--paper);min-height:64px}
+.dsRoot .top button{min-height:42px}
+.dsRoot .top .pill{min-height:40px;color:#1555c8;gap:5px}
+.dsRoot .top .pill svg{width:17px}
+.dsRoot :is(.aiBox,.formWarn,input,select,textarea){scroll-margin-top:74px}
+.dsRoot .aiCover{
+ background:linear-gradient(105deg,#0e2f63f7 2%,#14449ac9 42%,#1555c826 97%),var(--bay-photo) center 52% / cover;
+ min-height:145px;padding:20px;border-radius:22px;box-shadow:var(--sea-shadow)
+}
+.aiCover .flight{display:none}
+.aiCover small{color:#fff;font-weight:580}
+.aiCover small svg{color:#ffe2ad}
+.aiCover h1{font-family:inherit;letter-spacing:.025em;font-weight:750}
+.aiCover p{color:#eef5ff}
+.dsRoot .aiBox{margin-block:14px}
+.aiBox .row h3,.dsStop b,.dsPlan h3,.dsItem>span,.fixRow b{min-width:0;overflow-wrap:anywhere}
+.aiForm :is(input[type=date],input[type=time])::-webkit-date-and-time-value{text-align:left}
+.aiForm input[type=number]::-webkit-inner-spin-button{appearance:none}
+.dsRoot .aiForm select{
+ appearance:none;min-height:46px;padding-inline-end:34px;
+ background-image:linear-gradient(45deg,transparent 50%,#536881 50%),linear-gradient(135deg,#536881 50%,transparent 50%);
+ background-position:right 18px center,right 13px center;background-size:5px 5px;background-repeat:no-repeat
+}
+.aiForm input[type=checkbox]{min-height:0;padding:0}
+.aiForm .dsItem{color:var(--ink)}
+.aiForm .dsLocked{color:var(--muted)}
+.aiForm .dsItem .tag svg{width:12px}
+.dsOpts button,.dsRoot .minibtn,.dsRoot .dsDetail summary{min-height:42px}
+.aiBox .dsOpts button.selected{border-color:var(--teal);color:#1555c8}
+.dsRoot .dsFree button{font-size:13px;padding-inline:5px}
+.dsRoot .dsBilling{font-size:13px;margin-bottom:12px}
+.dsRoot .formWarn:empty{margin:0;height:0}
+.dsRoot .dsLead{margin-top:5px}
+.dsRoot .dsLead h2{letter-spacing:.02em}
+.dsPlan{border:1px solid white;box-shadow:var(--sea-shadow);padding:16px;margin-block:12px}
+.dsPlan.chosen{border-color:var(--teal);background:linear-gradient(155deg,#e8f1ff,#fff 70%)}
+.dsPlan .dsLetter{
+ display:grid;place-items:center;border-radius:10px;background:var(--faint);color:#1555c8;
+ width:29px;min-width:29px;height:29px;font:700 16px/1 system-ui
+}
+.dsPlan.chosen .dsLetter{background:var(--teal);color:white}
+.dsPlan .dsNumbers{grid-template-columns:minmax(0,1.22fr) repeat(2,minmax(0,1fr))}
+.dsPlan .dsNumbers b{font:700 clamp(15px,4.4vw,18px)/1.35 system-ui;letter-spacing:-.02em}
+.dsPlan .dsTags .tag{font-size:12px}
+.dsStop{grid-template-columns:48px minmax(0,1fr)}
+.dsDay summary,.dsDiff,.dsStop .row{font-size:15px}
+.dsStop time{font-family:system-ui;font-size:14px}
+.dsDestination{margin:15px 0}
+.dsRoot .dsDestination select{background-color:white}
+.dsRoot .dsSave .full{margin:0}
+.dsRoot .dsSave button,.dsRoot .primary.full{min-height:48px}
+body.journal #top .na-plan-tools{max-width:none;margin:12px 0 14px}
+body.journal #top .na-plan-tools button{border-radius:15px;min-height:46px}
+body.journal #top .na-plan-tools .na-main,body.journal #na-planner button.na-main{background:#1764ef}
+body.journal #na-planner .na-content{background:var(--paper)}
+body.journal #na-planner .na-group{border:0;box-shadow:var(--sea-shadow)}
+body.journal #na-planner .na-duo button{min-height:42px}
+body.journal #na-planner .na-duo button[aria-pressed=true]{background:#1555c8}
+@media(max-width:360px){
+ #screen .dsRoot .top{gap:6px}
+ .dsRoot .top .pill{padding-inline:8px}
+ .dsRoot .aiCover{min-height:129px;padding:16px}
+ .dsRoot .dsPlan{padding:13px}
+ .dsRoot .dsTags{gap:5px}
+ .dsRoot .dsTags .tag{font-size:11px;padding-inline:7px}
+ .dsRoot .dsFree button{font-size:12px}
+}
