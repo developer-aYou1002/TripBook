@@ -1,4 +1,4 @@
-// Account boundary and real service worker replacement. Use --from-370 or --from-362 for
+// Account boundary and real service worker replacement. Use --from-371, --from-370 or --from-362 for
 // an earlier source with account-scoped data (the default old source is 3.5).
 // Run after node pwa/build.mjs. TRIPBOOK_PREVIOUS_WEB may point to the old
 // build folder containing pwa-assets.json. Uses loopback and synthetic data.
@@ -10,7 +10,8 @@ const {invite}=require('./pwa-login.cjs');
 async function main(){
  const proc=spawn(process.execPath,['pwa/serve.mjs'],{env:{...process.env,PORT:0,TRIPBOOK_TEST_INVITE:invite,TRIPBOOK_ADMIN:randomBytes(32).toString('hex')}});
  const previous=process.env.TRIPBOOK_PREVIOUS_WEB,from370=!!previous&&process.argv.includes('--from-370');
- const scopedUpgrade=from370||(!!previous&&process.argv.includes('--from-362'));
+ const from371=!!previous&&process.argv.includes('--from-371');
+ const scopedUpgrade=from371||from370||(!!previous&&process.argv.includes('--from-362'));
  let browser,proxy,upgrading=!!previous;
  try{
    const [line]=await Promise.race([once(proc.stdout,'data'),once(proc,'exit').then(()=>{throw Error('Preview failed')})]);
@@ -74,7 +75,7 @@ async function main(){
    await p.locator('#tb-sync select').selectOption('weekend');await tap('确认开启');
    await p.locator('#tb-sync').getByText('管理共享',{exact:true}).waitFor();await tap('关闭');
    if(scopedUpgrade){
-     assert.equal(await p.evaluate(()=>typeof window.tripSync.review),from370?'function':'undefined');
+     assert.equal(await p.evaluate(()=>typeof window.tripSync.review),(from371||from370)?'function':'undefined');
      await click('home');
      // Leave an unsynced legacy edit in the account's private database.
      await p.locator('.web-sync').first().click();await tap('管理共享');await tap('暂停自动同步');await tap('关闭');
@@ -101,7 +102,7 @@ async function main(){
      await p.locator('#tb-sync [role=status]').getByText(/已上传|双方已同步/).waitFor();
      await tap('关闭');assert.equal(await p.evaluate(()=>TripSync.status().pending),0);
      assert.deepEqual(failures,[]);
-     console.log('OK '+(from370?'3.7.0':'3.6.2')+' -> 3.7.1 worker refresh, account, paused grant, unsynced title, old receipt + memo, offline restart, restore and resync');
+     console.log('OK '+(from371?'3.7.1':from370?'3.7.0':'3.6.2')+' -> 3.7.2 worker refresh, account, paused grant, unsynced title, old receipt + memo, offline restart, restore and resync');
      return;
    }
    if(upgrading){

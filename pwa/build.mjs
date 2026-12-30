@@ -65,7 +65,7 @@ for(const name of ['index.html','nanao.html']){
  });
  const policy="default-src 'none'; script-src "+hashes.join(' ')+"; style-src 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; connect-src 'self'; worker-src 'self'; frame-src 'none'; manifest-src 'self'";
  html=html.replace(/<meta http-equiv="Content-Security-Policy"[^>]*>/,'<meta http-equiv="Content-Security-Policy" content="'+policy+'">');
- html=html.replace(/<meta name="theme-color" content="[^"]+">/,'<meta name="theme-color" content="#f3f6f6">');
+ html=html.replace(/<meta name="theme-color" content="[^"]+">/,'<meta name="theme-color" content="#f5f7f9">');
  html=patch(html,'</head>',`<meta name="referrer" content="no-referrer"><meta name="robots" content="noindex,nofollow">
  <link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/icon-180.png">
  <meta name="apple-mobile-web-app-title" content="旅行手记"><meta name="apple-mobile-web-app-capable" content="yes">
