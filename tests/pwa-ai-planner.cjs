@@ -44,7 +44,19 @@ const change=(itemId,duration)=>({reason:'调整游玩时间，保留返程预�
      if(target.endsWith('/policy'))return route.fulfill({json:{mode,ready:mode==='shared',revision:'v1'}});
      if(!direct&&(mode!=='shared'||!target.endsWith('/chat'))){errors.push('unexpected AI endpoint');return route.abort()}
      const body=req.postDataJSON(),input=JSON.parse(body.messages.at(-1).content);
-     if(body.stream!==false||body.response_format?.type!=='json_object'||body.messages.length!==2)errors.push('invalid planner request');
+     if(body.tools?.[0]?.type==='deepseek_web_search'){
+       assert.equal(body.model,'deepseek-flash');
+       assert.deepEqual(Object.keys(input).sort(),['date','dayCount','destination','origin']);
+       const source={type:'url',title:'景区游览提醒',url:'https://visit.example.org/notices'};
+       const message={content:'留意节日客流及现场通告。',server_tool_calls:[{calls:[
+         {type:'deepseek_web_search',status:'completed',sources:[source]}]}]};
+       return require('./pwa-ai-relay.cjs')(route,Response.json({choices:[{finish_reason:'stop',message}]}));
+     }
+     if(body.messages.length===3){
+       assert.equal(body.model,'deepseek-v4-pro');
+       assert.equal(JSON.parse(body.messages[1].content).web_reference,'留意节日客流及现场通告。');
+     }
+     if(body.stream!==false||body.response_format?.type!=='json_object'||![2,3].includes(body.messages.length))errors.push('invalid planner request');
      calls.push(input);
      const content=JSON.stringify(typeof reply==='function'?reply(input):reply);
      if(hold)await hold;
@@ -97,16 +109,31 @@ const change=(itemId,duration)=>({reason:'调整游玩时间，保留返程预�
    await Promise.all([p.waitForRequest(r=>r.url().endsWith('/v1/ai/chat')),go('aiSend')]);
    await go('aiCancel');release();hold=null;
    assert.equal(await p.evaluate(()=>allTrips.size),1);
+   const toggleWeb=async on=>{
+     await go('aiSetup');
+     await at('#tb-ai-settings [data-opt=web]').click();
+     await p.waitForFunction(value=>TripAI.webSearch()===value,on);
+     await at('#tb-ai-settings [data-opt=close]').click();
+   };
+   await toggleWeb(true);
+   await p.locator('.dsBilling').filter({hasText:'联网搜索'}).waitFor();
    await go('aiSend');await act('aiSave:all').waitFor();
+   const reference=at('.ds-web-sources a');
+   assert.equal(await reference.getAttribute('href'),'https://visit.example.org/notices');
+   assert.equal(await reference.getAttribute('rel'),'noreferrer noopener');
    assert.equal(calls.at(-1).target,'17:30');
    assert.equal(calls.at(-1).fixed[0].title,'深圳北至汕头站');
    assert.equal(await p.evaluate(()=>allTrips.size),1);
    await check('plan-compare-small');
    await p.setViewportSize({width:390,height:844});await check('plan-compare');
+   await reference.evaluate(el=>el.scrollIntoView({block:'center'}));await check('web-reference');
+   await toggleWeb(false);
+   assert.ok(await reference.isVisible(),'a completed plan retains its sources when settings change');
    await at('[name=syncMode]').selectOption('local');await go('aiView:1');
    assert.equal(await at('[name=syncMode]').inputValue(),'local');
    await go('aiSave:all');await act('aiRevise').waitFor();
    const original=await snapshot(),t=JSON.parse(original);
+   assert.ok(!original.includes('visit.example.org'));
    assert.equal(t.plans.length,2);assert.equal(t.active,1);
    assert.ok(t.plans.every(v=>v.days[0].items[0].lock==='07:54'&&v.departure==='19:00'&&v.buffer===90));
    assert.equal(await p.evaluate(()=>!!TripSync.status(current.id).waiting||!!TripSync.status(current.id).count),false);
