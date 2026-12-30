@@ -1,30 +1,32 @@
 # TripBook · 旅行手记
 
-一款本地优先的旅行规划应用，支持 Android 原生版和 iPhone 主屏幕网页版。Android 版支持多趟旅行、每日行程编排、费用记录、AA 分摊、返程时间保护和文件夹备份。内置汕头与南澳岛两套旅行方案。安卓可选择个人或经授权的共享 DeepSeek 服务。配置个人高德 Web 服务密钥后，可以让助手查询天气、对比路线并提出日程调整。修改前需确认。
+一款本地优先的旅行规划应用，支持 Android 原生版和 iPhone 主屏幕网页版。Android 版支持多趟旅行、每日行程编排、费用记录、AA 分摊、返程时间保护和文件夹备份。内置汕头与南澳岛两套旅行方案。安卓和 iPhone 均可选择个人或经授权的共享 DeepSeek 服务。配置个人高德 Web 服务密钥后，可以让助手查询天气、对比路线并提出日程调整。修改前需确认。
 
-**[下载 Android v3.8.0](https://github.com/developer-aYou1002/TripBook/releases/download/v3.8.0/TripBook-v3.8.0.apk)** · [原 Neon 网页版](https://br-spring-resonance-br6asvmx-tripbook.compute.c-6.ap-southeast-1.aws.neon.tech/) · [Windows 与 iPhone 迁移](deploy/windows-server/GUIDE.md) · [升级与账号说明](docs/V3.6账号与个人中心.md) · [扫一扫](docs/V3.3扫一扫.md) · [Linux 服务器安装包](https://github.com/developer-aYou1002/TripBook/releases/tag/v3.6.1) · [智能规划](docs/V2.5智能规划.md) · [换机与备份](docs/V2.4使用指南.md) · [构建说明](docs/构建与维护.md)
+**[下载 Android v3.9.0](https://github.com/developer-aYou1002/TripBook/releases/download/v3.9.0/TripBook-v3.9.0.apk)** · [原 Neon 网页版](https://br-spring-resonance-br6asvmx-tripbook.compute.c-6.ap-southeast-1.aws.neon.tech/) · [Windows 与 iPhone 迁移](deploy/windows-server/GUIDE.md) · [升级与账号说明](docs/V3.6账号与个人中心.md) · [扫一扫](docs/V3.3扫一扫.md) · [Linux 服务器安装包](https://github.com/developer-aYou1002/TripBook/releases/tag/v3.6.1) · [智能规划](docs/V2.5智能规划.md) · [换机与备份](docs/V2.4使用指南.md) · [构建说明](docs/构建与维护.md)
 
-## 3.8.0 · 按账号选择由谁提供 DeepSeek
+## 3.9.0 · iPhone AI 旅行助手
 
-[查看双端截图与升级步骤](docs/V3.8.0界面更新.md) · [离线图文指南](https://github.com/developer-aYou1002/TripBook/releases/download/v3.8.0/TripBook-3.8.0-Guide.html)
+[八张界面示例与升级步骤](docs/V3.9.0界面更新.md) · [离线图文指南](https://github.com/developer-aYou1002/TripBook/releases/download/v3.9.0/TripBook-3.9.0-Guide.html) · [Windows 更新包，内含 iPhone PWA](https://github.com/developer-aYou1002/TripBook/releases/download/v3.9.0/TripBook-v3.9.0-Windows-x64.zip)
 
 <p>
-<img src="docs/screenshots/v3.8.0/android-accounts.png" width="29%" alt="安卓管理授权">
-<img src="docs/screenshots/v3.8.0/android-result.png" width="29%" alt="授权给选中账号">
-<img src="docs/screenshots/v3.8.0/iphone-ai-policy.png" width="24%" alt="iPhone 账号状态">
+<img src="docs/screenshots/v3.9.0/chat-welcome.png" width="29%" alt="iPhone AI 助手">
+<img src="docs/screenshots/v3.9.0/iphone-plan-compare.png" width="29%" alt="比较旅行方案">
+<img src="docs/screenshots/v3.9.0/chat-bill.png" width="29%" alt="确认后入账">
 </p>
 
-默认每人用自己的密钥。需要共享时，先在 Windows 本机管理页配置 DeepSeek，再由全局管理员在「我的 → AI 使用方式」选择账号并授权。安卓和 iPhone 都能管理授权，AI 对话与生成在安卓使用。共享请求经过账号服务器，管理员承担用量，密钥不下发给手机。
+从「AI 规划」按日期、人数、预算和偏好生成 1 至 3 套攻略。点「AI 助手」连续对话，在旅行内可以调整日程、保护返程、登记支出。先核对再应用。聊天只保存在当前账号的本机，iPhone 整库导出时可选是否包含聊天。
 
-同一账号的设备在线时自动刷新。即使页面仍显示旧状态，服务端也会在每次共享调用时验证权限。旧客户端先升级一次，此后变更无需重装。详见[启用与撤销步骤](docs/V3.8.0界面更新.md)。
+管理员在 Windows 本机配置 DeepSeek 后，到「我的 → AI 使用方式」按账号授权。共享请求经过账号服务器，由管理员付费，手机拿不到共享密钥。自行配置时，在「我的 → DeepSeek 设置」填写个人密钥，手机直连 DeepSeek。切换来源无需重装。高德联查另填个人 Web 服务 Key。
+
+**iPhone 请更新自己的 Windows 服务，沿用原图标和站点。** 原 Neon 入口不包含新版 PWA 和 Windows 专用的授权接口。
 
 ### 离线记账与逐项同步
 
-[两台手机如何升级和核账](docs/V3.7精细化同步.md) · [Windows x64 正式包，含 iPhone 网页版](https://github.com/developer-aYou1002/TripBook/releases/download/v3.8.0/TripBook-v3.8.0-Windows-x64.zip) · [发布与校验](https://github.com/developer-aYou1002/TripBook/releases/tag/v3.8.0)
+[两台手机如何升级和核账](docs/V3.7精细化同步.md) · [Windows x64 正式包，含 iPhone 网页版](https://github.com/developer-aYou1002/TripBook/releases/download/v3.9.0/TripBook-v3.9.0-Windows-x64.zip) · [发布与校验](https://github.com/developer-aYou1002/TripBook/releases/tag/v3.9.0)
 
 两人把出发时间改成不同值时，各自新增的账目能先合并。冲突逐项确认，重复消费仅提醒。账本展示待上传笔数、最近 120 条修改和可恢复的已删账目。自动归档的新版冲突副本不计入总账。
 
-**升级顺序**　两端各自备份，Windows 备份并停旧服务，用原账号从新目录启动，再安装安卓更新和刷新原 iPhone 主屏幕应用。从 3.6.2 升级时，等双方都更新再编辑。3.7.0 至 3.8.0 共用同步协议。
+**升级顺序**　两端各自备份，Windows 备份并停旧服务，用原账号从新目录启动，再安装安卓更新和刷新原 iPhone 主屏幕应用。从 3.6.2 升级时，等双方都更新再编辑。3.7.0 至 3.9.0 共用同步协议。
 
 ## 技术架构与离线使用
 
@@ -41,7 +43,7 @@
 
 ## Windows 私人服务器与首次配置
 
-[Windows x64 正式包](https://github.com/developer-aYou1002/TripBook/releases/download/v3.8.0/TripBook-v3.8.0-Windows-x64.zip) · [迁移与回退指南](deploy/windows-server/GUIDE.md) · [发布文件与校验](https://github.com/developer-aYou1002/TripBook/releases/tag/v3.8.0) · [Windows 验收](https://github.com/developer-aYou1002/TripBook/actions/runs/52745293848)
+[Windows x64 正式包](https://github.com/developer-aYou1002/TripBook/releases/download/v3.9.0/TripBook-v3.9.0-Windows-x64.zip) · [迁移与回退指南](deploy/windows-server/GUIDE.md) · [发布文件与校验](https://github.com/developer-aYou1002/TripBook/releases/tag/v3.9.0) · [Windows 验收](https://github.com/developer-aYou1002/TripBook/actions/runs/52745293848)
 
 Windows 在本机运行 PostgreSQL、API 和 iPhone 网页版。公开安装包不含私人地址、数据库内容、备份解锁码或管理员注册码。首次启动需要另行准备加密的 TripBook 迁移包和解锁码。自有数据仅从本机管理页导入，只将 3000 端口映射为 HTTPS。切换期间暂停在旧站写入。原服务保留切换前的内容，两端不会自动互相复制。
 
@@ -74,14 +76,14 @@ Windows 在本机运行 PostgreSQL、API 和 iPhone 网页版。公开安装包�
 
 在旅行总览打开共享管理，为同行人选择编辑或只读权限，私下发出一次性链接或二维码。每份邀请有效 15 分钟。已绑定的同行人可在另一台设备登录原账号，恢复已加入的旅行。旧设备共享请在「我的 → 账号与云端」绑定。
 
-安卓与网页版共用同一 HTTPS 服务。两端支持本地旅行库、南澳双方案、行程编排、清单、账本、AA、离线访问和导入导出。DeepSeek、高德联查、AI 聊天与文件夹自动备份继续在安卓上使用。旅行共享不包含照片、聊天、API 密钥或本机备份文件。
+安卓与网页版共用同一 HTTPS 服务。两端支持本地旅行库、南澳双方案、行程编排、清单、账本、AA、离线访问和导入导出。两端均提供 DeepSeek 对话、攻略生成和高德联查。安卓可定期备份到文件夹，iPhone 可选导出本机聊天。旅行共享不包含照片、聊天、API 密钥或本机备份文件。
 
 独立 [Linux 服务](deploy/README.md)提供原有 [Go + SQLite 协议](server/README.md)，供自建共享兼容使用。账号登录、个人中心和注册邀请码可使用 Windows 正式服务或原 Neon 服务。
 
 ## 安装与数据
 
 - 支持 Android 8.0（API 26）及以上，包名为 `cn.niko.tripbook`。升级前先做整库备份，打开新 APK 选择更新，无需卸载。
-- v2.4 起，整库备份包含聊天记录。恢复会替换本机对应数据。备份未加密，请妥善保管，不要提交至仓库。单次攻略导出不含聊天。
+- 安卓 v2.4 起，整库备份包含聊天记录。恢复会替换本机对应数据。iPhone 3.9.0 支持导入含聊天的 PWA 备份，恢复为副本。备份未加密，请妥善保管，不要提交至仓库。单次攻略导出不含聊天。
 - 本地规划和记账可离线使用。智能联查会将查询条件发往高德，并将结果交给 DeepSeek。两项服务可能收费。个人密钥保存在手机，管理员密钥只在 Windows 私人服务上设置。
 - 交通耗时是估算值。出发前请核对票面、天气和道路状况。
 
@@ -124,6 +126,7 @@ bash tests/run.sh
 
 | 标签 | 主要内容 |
 | --- | --- |
+| [v3.9.0](https://github.com/developer-aYou1002/TripBook/tree/v3.9.0) | iPhone 连续 AI 对话、智能记账、生成与比较攻略、个人或共享密钥、可选聊天备份 |
 | [v3.8.0](https://github.com/developer-aYou1002/TripBook/tree/v3.8.0) | Windows 保存共享密钥，安卓和 iPhone 按账号授权，安卓在发送前确认来源并核对权限 |
 | [v3.7.4](https://github.com/developer-aYou1002/TripBook/tree/v3.7.4) | 双端组合查账与跨页小计，修正南澳 AA 尾分，普通旅行自动定位出行当天 |
 | [v3.7.3](https://github.com/developer-aYou1002/TripBook/tree/v3.7.3) | 精简安卓与 iPhone 登录、注册、个人中心及云端管理，保留蓝色主题和原有数据 |
