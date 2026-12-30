@@ -356,9 +356,15 @@ public final class AccountTest {
                         AccountTest.check(args[1].equals(base));
                         if(args.length==4){
                             JSONObject picks=new JSONObject((String)args[3]);
-                            AccountTest.check("local".equals(picks.getString("title"))&&"remote".equals(picks.getString("time")));
-                            expect("PUT","trip",DEVICE,200,"{\"revision\":6}");
-                            plan.put("status","merge").put("merged",resolved);
+                            if("local".equals(picks.optString("whole"))){
+                                expect("PUT","trip",DEVICE,200,"{\"revision\":8}");
+                                String merged=new JSONObject(local).put("journal",new JSONObject((String)args[2]).get("journal")).toString();
+                                plan.put("status","push").put("merged",merged);
+                            }else{
+                                AccountTest.check("local".equals(picks.getString("title"))&&"remote".equals(picks.getString("time")));
+                                expect("PUT","trip",DEVICE,200,"{\"revision\":6}");
+                                plan.put("status","merge").put("merged",resolved);
+                            }
                         }
                     }
                     return plan.toString();
@@ -408,6 +414,23 @@ public final class AccountTest {
         check(bills.resolved.equals(state.getString("base"))&&bills.resolved.equals(bills.local));
         check(bills.peerCopy.equals(incoming.getJSONObject("trip").toString()));
         check(bills.myCopy.equals(bills.download)&&expectedPath==null);
+
+        // Older local contents must not erase the journal of an upgraded peer.
+        bills=new Bills();
+        state=new JSONObject().put("base",bills.base).put("id","trip1").put("revision",6)
+            .put("origin",TripInvite.ORIGIN).put("owner",true);
+        SyncSession upgraded=new SyncSession(state,DEVICE,bills);
+        incoming.put("revision",7).getJSONObject("trip").put("journal",new JSONObject().put("version",1));
+        expect("GET","trip?since=6",DEVICE,200,incoming.toString());
+        try{upgraded.sync();throw new AssertionError();}
+        catch(SyncSession.Conflict c){
+            expect("GET","trip?since=7",DEVICE,204,"");
+            upgraded.resolve(c,true);
+        }
+        JSONObject combined=sent().getJSONObject("trip");
+        check(combined.getString("title").equals("本机")&&combined.has("journal"));
+        check(state.getString("base").equals(bills.local)&&new JSONObject(bills.local).has("journal"));
+        check(state.getLong("revision")==8&&bills.myCopy.isEmpty()&&bills.peerCopy.contains("journal"));
     }
     private static void migrateService()throws Exception{
         String host="https://private.example.invalid:4422",anotherPort=host.replace(":4422",":4423");

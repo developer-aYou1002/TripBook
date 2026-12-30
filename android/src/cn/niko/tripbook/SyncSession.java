@@ -176,6 +176,9 @@ final class SyncSession {
             String v=choices.optString(c.fields.getJSONObject(i).getString("key"));
             if(!"local".equals(v)&&!"remote".equals(v))throw new IOException();
         }
+        decide(c,choices,true);
+    }
+    private void decide(Conflict c,JSONObject choices,boolean archiveLocal)throws Exception{
         // Resolve against fresh data, never an editable text value supplied by the UI.
         JSONObject plan=new JSONObject(engine.call("plan",id,state.getString("base"),c.remote,choices.toString()));
         if(!c.local.equals(plan.getString("local")))throw new SyncTransport.Failure(0,"本机记录有变化，请重新核对。");
@@ -192,12 +195,16 @@ final class SyncSession {
             latest=api.push(token,latest,merged);
         }
         if(!merged.equals(c.local))
-            merged=new JSONObject(engine.call("apply",id,c.local,merged,true)).getString("snapshot");
+            merged=new JSONObject(engine.call("apply",id,c.local,merged,archiveLocal)).getString("snapshot");
         accept(latest,merged);
     }
     void resolve(Conflict c,boolean useLocal)throws Exception{
         recheck(c);
-        if(useLocal){
+        if(useLocal&&(new JSONObject(c.local).has("journal")||new JSONObject(c.remote).has("journal"))){
+            // A restored 3.6 snapshot can be missing the peer's newer activity.
+            // Keep local business fields while carrying both journals forward.
+            decide(c,new JSONObject().put("whole","local"),false);
+        }else if(useLocal){
             // Keep the displaced server version as an independent travel before publishing.
             engine.call("apply","","",c.remote,true);
             if(!c.local.equals(engine.call("snapshot",id)))
