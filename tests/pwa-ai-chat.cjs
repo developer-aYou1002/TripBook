@@ -32,7 +32,7 @@ const {webkit,chromium,devices}=require(process.env.PLAYWRIGHT_MODULE||'playwrig
      const frame=(text,end=null)=>'data: '+JSON.stringify({choices:[{delta:{content:text},finish_reason:end}]})+'\n\n';
      const body=frame(reply.slice(0,4))+frame(reply.slice(4),'stop')+'data: [DONE]\n\n';
      if(wait)await new Promise(resolve=>release=resolve);
-     return route.fulfill({contentType:'text/event-stream',body});
+     return require('./pwa-ai-relay.cjs')(route,new Response(body,{headers:{'Content-Type':'text/event-stream'}}));
    });
    const dlg=p.locator('#tb-chat');
    const btn=name=>dlg.getByRole('button',{name,exact:true});

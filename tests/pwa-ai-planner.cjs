@@ -48,7 +48,9 @@ const change=(itemId,duration)=>({reason:'调整游玩时间，保留返程预�
      calls.push(input);
      const content=JSON.stringify(typeof reply==='function'?reply(input):reply);
      if(hold)await hold;
-     return route.fulfill({headers,json:{choices:[{finish_reason:'stop',message:{content}}],usage:{total_tokens:2016}}}).catch(()=>{});
+     const response={choices:[{finish_reason:'stop',message:{content}}],usage:{total_tokens:2016}};
+     if(!direct)return require('./pwa-ai-relay.cjs')(route,Response.json(response));
+     return route.fulfill({headers,json:response});
    });
    const at=s=>p.locator(s).first(),act=k=>at('[data-a="'+k+'"]'),go=k=>act(k).click();
    const sheet=p.locator('#tb-sync'),press=name=>sheet.getByRole('button',{name,exact:true}).click();
