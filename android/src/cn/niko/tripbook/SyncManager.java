@@ -112,10 +112,14 @@ final class SyncManager {
                         }catch(Deferred e){break;}
                         catch(Exception e){
                             String before=notices.put(uid,reason(e));
-                            if(e instanceof SyncSession.Conflict || (e instanceof SyncTransport.Failure &&
-                                    ((SyncTransport.Failure)e).status==401)) {
+                            if(e instanceof SyncSession.Conflict){
+                                if(!item.optBoolean("conflict")){
+                                    main.post(SyncManager.this::detailChanged);
+                                    tell("「"+item.optString("title")+"」有冲突，可在旅行总览逐项处理。");
+                                }
+                            }else if(e instanceof SyncTransport.Failure && ((SyncTransport.Failure)e).status==401){
                                 main.post(()->detailChanged());
-                                tell("「"+item.optString("title")+"」同步已暂停，可在旅行总览处理。");
+                                tell("「"+item.optString("title")+"」授权失效，请在旅行总览核对。");
                             }else if(before==null||!before.equals(reason(e)))tell("同步未完成，保留本机修改，稍后自动重试。");
                         }
                     }
@@ -140,7 +144,7 @@ final class SyncManager {
     void close(){closed=true;foreground(false);panel.close();worker.shutdown();}
     private void tell(String text){main.post(()->{if(active&&!closed)Toast.makeText(activity,text,Toast.LENGTH_SHORT).show();});}
     static String reason(Exception e){
-        if(e instanceof SyncSession.Conflict)return "双方修改冲突，请点「立即同步」处理。";
+        if(e instanceof SyncSession.Conflict)return "有修改需要逐项核对，其他账目仍可同步。";
         if(e instanceof SyncTransport.Failure||e instanceof CreatorFailure)return e.getMessage();
         if(e instanceof Deferred)return "请完成编辑并返回旅行库，再重新同步。";
         if(e instanceof SSLException)return "HTTPS 证书校验或握手失败，请检查证书是否匹配域名或 IP。";
@@ -222,6 +226,9 @@ final class SyncManager {
         return state;
     }
     String sync(String uid,boolean auto,SyncSession.Conflict resolution,boolean useLocal)throws Exception{
+        return sync(uid,auto,resolution,useLocal,null);
+    }
+    String sync(String uid,boolean auto,SyncSession.Conflict resolution,boolean useLocal,JSONObject picks)throws Exception{
         JSONObject state=links.load(uid);
         account.renew(state);
         SyncTransport service=account.transport(state);
@@ -229,25 +236,42 @@ final class SyncManager {
         String role=SyncSession.role(state);
         SyncSession s=new SyncSession(state,links.token(AccountStore.grant(state)),engine(uid,auto),service);
         String result;
-        if(resolution!=null){
-            s.resolve(resolution,useLocal);
-            result="已同步所选版本，另一版已存入已归档旅行。";
-        }else{
-            try{result=s.sync();}
-            catch(SyncSession.Conflict conflict){links.hold(uid,false);throw conflict;}
-            catch(SyncTransport.Failure failure){
-                if(failure.status==401){
-                    if(state.has("session"))account.me();
-                    links.hold(uid,true);
+        try{
+            if(picks!=null){
+                s.resolveFields(resolution,picks);
+                result="已按选择合并，替换前的版本已归档。";
+            }else if(resolution!=null){
+                s.resolve(resolution,useLocal);
+                result="已同步所选版本，另一版已存入已归档旅行。";
+            }else{
+                for(int pass=0;;pass++){
+                    try{result=s.sync();break;}
+                    catch(SyncSession.Conflict conflict){
+                        if(!state.optBoolean("conflict")){
+                            links.hold(uid,false);
+                            state.put("conflict",true);
+                        }
+                        if(!conflict.partial)throw conflict;
+                        links.save(state,false);
+                        main.post(this::detailChanged);
+                        if(auto)throw conflict;
+                        // Fetch once more to display choices against the latest bills.
+                        // Bound retries if multiple companions are still editing.
+                        if(pass>0)throw new SyncTransport.Failure(0,"账目已更新，同行仍在编辑，请再核对一次。");
+                    }
                 }
-                throw failure;
             }
+        }catch(SyncTransport.Failure failure){
+            if(failure.status==401){
+                if(state.has("session"))account.me();
+                links.hold(uid,true);
+            }
+            throw failure;
         }
-        boolean changed=!role.equals(SyncSession.role(state));
-        if(initial!=state.getLong("revision")||changed)links.save(state,false);
-        if(changed)main.post(this::detailChanged);
+        boolean changed=!role.equals(SyncSession.role(state))||initial!=state.getLong("revision");
+        if(changed)links.save(state,false);
         if(state.optBoolean("conflict"))links.resumeAfterResolution(uid);
-        notices.remove(uid);
+        if(notices.remove(uid)!=null||changed||state.optBoolean("conflict"))main.post(this::detailChanged);
         return result;
     }
     JSONObject manage(JSONObject m,String action,String id)throws Exception{

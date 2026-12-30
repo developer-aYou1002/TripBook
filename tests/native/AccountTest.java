@@ -4,6 +4,7 @@ import java.io.*;
 import java.net.*;
 import java.security.cert.Certificate;
 import javax.net.ssl.HttpsURLConnection;
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 /** Tests the production account transport and permission transitions in an
@@ -320,6 +321,94 @@ public final class AccountTest {
         resumed.guard(row);
         check(row.getLong("revision")==4&&edited.equals(row.getString("base"))&&INITIAL.equals(travel.snapshot));
     }
+    /** Keep the HTTP and revision handling real. The browser suite exercises
+     * the JS planner, so this fake supplies its two successive conflict plans. */
+    private static final class Bills implements SyncSession.Engine {
+        final String mine="{\"title\":\"本机\",\"bills\":[35]}";
+        final String upload="{\"title\":\"同行\",\"bills\":[35,80]}";
+        final String download="{\"title\":\"本机\",\"bills\":[35,80]}";
+        final String base="{\"title\":\"海岛\",\"bills\":[35,80]}";
+        final String resolved="{\"title\":\"本机\",\"bills\":[35,80],\"time\":8}";
+        String local=mine,peerCopy="",myCopy="";
+        boolean failUpload=true;
+        public void check(){}
+        public String call(String method,Object... args)throws Exception{
+            switch(method){
+                case "snapshot":return local;
+                case "apply":
+                    if(args[0].equals("")){
+                        AccountTest.check(Boolean.TRUE.equals(args[3]));
+                        peerCopy=(String)args[2];
+                    }else{
+                        AccountTest.check(args[1].equals(local));
+                        if(Boolean.TRUE.equals(args[3]))myCopy=local;
+                        local=(String)args[2];
+                    }
+                    return new JSONObject().put("snapshot",args[2]).toString();
+                case "plan":
+                    JSONObject plan=new JSONObject().put("status","conflict").put("local",local)
+                        .put("conflicts",new JSONArray().put(new JSONObject().put("key","time"))
+                            .put(new JSONObject().put("key","title")));
+                    if(args[1].equals(INITIAL)){
+                        expect("PUT","trip",DEVICE,failUpload?409:200,"{\"revision\":5}");
+                        plan.put("partial",new JSONObject().put("upload",upload).put("download",download).put("base",base));
+                    }else{
+                        AccountTest.check(args[1].equals(base));
+                        if(args.length==4){
+                            JSONObject picks=new JSONObject((String)args[3]);
+                            AccountTest.check("local".equals(picks.getString("title"))&&"remote".equals(picks.getString("time")));
+                            expect("PUT","trip",DEVICE,200,"{\"revision\":6}");
+                            plan.put("status","merge").put("merged",resolved);
+                        }
+                    }
+                    return plan.toString();
+                default:throw new AssertionError();
+            }
+        }
+    }
+    private static void separateBills()throws Exception{
+        Bills bills=new Bills();
+        JSONObject state=new JSONObject().put("base",INITIAL).put("id","trip1").put("revision",3)
+            .put("origin",TripInvite.ORIGIN).put("owner",true);
+        SyncSession session=new SyncSession(state,DEVICE,bills);
+        JSONObject incoming=new JSONObject().put("revision",4).put("trip",new JSONObject().put("title","同行"));
+        expect("GET","trip?since=3",DEVICE,200,incoming.toString());
+        rejected(409,session::sync);
+        check(bills.local.equals(bills.mine)&&state.getString("base").equals(INITIAL));
+        bills.failUpload=false;
+        expect("GET","trip?since=3",DEVICE,200,incoming.toString());
+        try{session.sync();throw new AssertionError();}
+        catch(SyncSession.Conflict c){
+            check(c.partial);
+            rejected(0,()->session.resolve(c,true));
+        }
+        check(sent().getInt("revision")==4&&sent().getJSONObject("trip").getJSONArray("bills").length()==2);
+        check(bills.local.equals(bills.download)&&state.getString("base").equals(bills.base));
+        check(state.getLong("revision")==3&&state.getLong("partialRevision")==5);
+        expect("GET","trip?since=3",DEVICE,204,"");
+        rejected(0,session::sync);
+        expect("GET","trip?since=3",DEVICE,200,incoming.toString());
+        rejected(0,session::sync);
+        incoming.put("revision",5).put("trip",new JSONObject(bills.upload));
+        expect("GET","trip?since=3",DEVICE,200,incoming.toString());
+        try{session.sync();throw new AssertionError();}
+        catch(SyncSession.Conflict c){
+            check(!c.partial&&c.fields.length()==2&&c.revision==5);
+            JSONObject picks=new JSONObject().put("title","local").put("time","remote");
+            bills.local=bills.mine;
+            rejected(0,()->session.resolveFields(c,picks));
+            bills.local=bills.download;
+            expect("GET","trip?since=5",DEVICE,200,incoming.toString());
+            rejected(409,()->session.resolveFields(c,picks));
+            expect("GET","trip?since=5",DEVICE,204,"");
+            session.resolveFields(c,picks);
+        }
+        check(sent().getLong("revision")==5&&sent().getJSONObject("trip").getJSONArray("bills").length()==2);
+        check(state.getLong("revision")==6&&!state.has("partialRevision"));
+        check(bills.resolved.equals(state.getString("base"))&&bills.resolved.equals(bills.local));
+        check(bills.peerCopy.equals(incoming.getJSONObject("trip").toString()));
+        check(bills.myCopy.equals(bills.download)&&expectedPath==null);
+    }
     private static void migrateService()throws Exception{
         String host="https://private.example.invalid:4422",anotherPort=host.replace(":4422",":4423");
         String user="Migrator",pass="only-a-test-password",newToken="b".repeat(43);
@@ -438,6 +527,8 @@ public final class AccountTest {
         check(last.sent.toString().contains(DEVICE));
         permissions(api);
         check(requests==before+12&&expectedPath==null);
+        separateBills();
+        System.out.println("OK Android partial ledger delivery, stale resolution rejection, revision guards, field picks and two archives");
         sameOriginOutage();
         System.out.println("OK Android server shutdown: retained valid login and edits, resumed at last revision, renewed expired login without replacing edits");
         migrateService();

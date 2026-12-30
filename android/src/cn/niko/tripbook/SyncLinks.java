@@ -112,6 +112,7 @@ final class SyncLinks {
         for(String k:new String[]{"id","origin","device","title","revision","room","time","owner","uid"})
             meta.put(k,data.get(k));
         meta.put("role",SyncSession.role(data));
+        if(data.has("partialRevision"))meta.put("partialRevision",data.getLong("partialRevision"));
         for(String k:new String[]{"session","account","grant"})if(data.has(k))meta.put(k,data.getString(k));
         meta.put("size",bytes.length);
         synchronized(store){
@@ -139,7 +140,7 @@ final class SyncLinks {
         synchronized(store){
             try(Cursor c=db().rawQuery("SELECT meta,valid,auto FROM sync_links ORDER BY rowid DESC",null)){
                 while(c.moveToNext())links.add(new JSONObject(c.getString(0))
-                        .put("valid",c.getInt(1)==1).put("auto",c.getInt(2)==1)
+                        .put("valid",c.getInt(1)==1).put("auto",c.getInt(2)==1||c.getInt(2)==2)
                         .put("conflict",c.getInt(2)==2||c.getInt(2)==3).put("revoked",c.getInt(2)==4));
             }
         }
@@ -179,7 +180,10 @@ final class SyncLinks {
         }
     }
     void setAuto(String uid,boolean on){
-        synchronized(store){db().execSQL("UPDATE sync_links SET auto=? WHERE uid=? AND valid=1 AND auto IN (0,1)",new Object[]{on?1:0,uid});}
+        synchronized(store){
+            db().execSQL("UPDATE sync_links SET auto=CASE WHEN auto IN (2,3) THEN ? ELSE ? END WHERE uid=? AND valid=1 AND auto<>4",
+                    new Object[]{on?2:3,on?1:0,uid});
+        }
     }
     void retire(String uid)throws Exception{vault(uid).erase();}
     void reauthorize(String uid,String token)throws Exception{vault(uid).put(token);}

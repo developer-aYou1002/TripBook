@@ -395,7 +395,7 @@ public final class MainActivity extends Activity {
     // Pass large payloads via temporary Native.part slots. Only normalized travel data,
     // never the server address, invite, device token or administrator key, enters JS.
     void evalSync(String method,Object[] args,java.util.function.Consumer<String> callback){
-        if(!method.matches("snapshot|plan|apply")){callback.accept(null);return;}
+        if(!method.matches("snapshot|plan|apply|review|recover")){callback.accept(null);return;}
         int token=nextToken.incrementAndGet();
         JSONArray list=new JSONArray();
         for(Object a:args)list.put(a);
@@ -587,6 +587,14 @@ public final class MainActivity extends Activity {
             onPlannerPage(()->planner.request(id,"","","",0,true));
         }
         @JavascriptInterface public void aiCancel(String id){onPlannerPage(()->planner.cancel(id));}
+        @JavascriptInterface public String author(){
+            SyncManager current=sync;
+            if(current!=null&&current.account.available()){
+                String display=current.account.nickname().trim();
+                if(!display.isEmpty()&&!display.equalsIgnoreCase(current.account.name()))return display;
+            }
+            return "安卓用户";
+        }
         @JavascriptInterface public String read(String key){return data.store.read(key);}
         @JavascriptInterface public String keys(){return data.store.keys();}
         @JavascriptInterface public boolean write(String key,String value){
@@ -630,7 +638,8 @@ public final class MainActivity extends Activity {
         @JavascriptInterface public void restore(){runOnUiThread(()->pick(RESTORE));}
         @JavascriptInterface public void exit(){runOnUiThread(()->finish());}
         @JavascriptInterface public void syncResult(int token,String value){
-            if(value!=null&&value.length()<=16*1024*1024)syncResults.replace(token,value);
+            // A partial merge can contain four snapshots including escaped JSON.
+            if(value!=null)syncResults.replace(token,value.length()<=48*1024*1024?value:"!本次合并数据过大，请先导出备份。");
         }
         @JavascriptInterface public String part(int token,int offset){
             String value=inbox.get(token);

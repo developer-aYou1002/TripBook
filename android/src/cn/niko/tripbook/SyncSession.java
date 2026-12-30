@@ -1,5 +1,6 @@
 package cn.niko.tripbook;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 import java.io.IOException;
 
@@ -14,8 +15,12 @@ final class SyncSession {
     static final class Conflict extends IOException {
         final String id, local, remote;
         final long revision;
-        Conflict(String id,String local,String remote,long revision,String summary){
-            super(summary); this.id=id; this.local=local; this.remote=remote; this.revision=revision;
+        final JSONArray fields;
+        final boolean partial;
+        Conflict(String id,String local,String remote,long revision,JSONObject plan,boolean partial){
+            super(plan.optString("summary","同一处内容出现不同修改"));
+            this.id=id;this.local=local;this.remote=remote;this.revision=revision;
+            fields=plan.optJSONArray("conflicts");this.partial=partial;
         }
     }
     final SyncTransport api;
@@ -80,6 +85,7 @@ final class SyncSession {
     }
     private static boolean validToken(String t){return t.matches("[a-zA-Z0-9_-]{32,128}");}
     private void accept(long revision,String text)throws Exception{
+        state.remove("partialRevision");
         state.put("base",text).put("title",new JSONObject(text).getString("title"))
             .put("revision",revision).put("time",System.currentTimeMillis());
     }
@@ -89,6 +95,10 @@ final class SyncSession {
         String previous=role(state);
         JSONObject remote=api.fetch(token,revision,previous);
         String base=state.getString("base");
+        // A partially merged ledger advances the server, but the other fields
+        // still need a comparison against the older common revision.
+        if(state.has("partialRevision")&&(remote==null||remote.getLong("revision")<state.getLong("partialRevision")))
+            throw new SyncTransport.Failure(0,"服务器版本回退，请先核对账本与备份。");
         if(remote==null){
             if(previous.equals("viewer"))return VIEWER_IDLE;
             String local=engine.call("snapshot",id);
@@ -122,8 +132,24 @@ final class SyncSession {
         }
         JSONObject plan=new JSONObject(engine.call("plan",id,base,incoming));
         String status=plan.getString("status"),local=plan.getString("local");
-        if(status.equals("conflict"))
-            throw new Conflict(id,local,incoming,latest,plan.optString("summary","同一处内容出现不同修改"));
+        if(status.equals("conflict")){
+            JSONObject part=plan.optJSONObject("partial");
+            boolean progress=false;
+            if(part!=null){
+                String upload=part.getString("upload"),download=part.getString("download");
+                String next=part.getString("base");
+                progress=!upload.isEmpty()||!download.isEmpty()||!next.equals(base);
+                if(!upload.isEmpty()){
+                    engine.check();
+                    latest=api.push(token,latest,upload);
+                }
+                if(!download.isEmpty())engine.call("apply",id,local,download,false);
+                // Keep the old revision so GET never returns 204 while a field
+                // still conflicts. Save this hybrid base only after both writes.
+                if(progress)state.put("base",next).put("partialRevision",latest);
+            }
+            throw new Conflict(id,local,incoming,latest,plan,progress);
+        }
         String merged=plan.getString("merged");
         if(status.equals("merge")||status.equals("push")){
             engine.check();
@@ -137,11 +163,40 @@ final class SyncSession {
         accept(latest,merged);
         return status.equals("merge")?"已合并双方修改":status.equals("same")?"双方已同步":status.equals("push")?"已上传本机修改":"已收到同行人的修改";
     }
-    void resolve(Conflict c,boolean useLocal)throws Exception{
-        if(!id.equals(c.id)||!c.local.equals(engine.call("snapshot",id)))
+    private void recheck(Conflict c)throws Exception{
+        if(c.partial||!id.equals(c.id)||!c.local.equals(engine.call("snapshot",id)))
             throw new SyncTransport.Failure(0,"本机内容已变化，请重新同步后选择。");
         if("viewer".equals(role(state))||api.fetch(token,c.revision,role(state))!=null)
             throw SyncTransport.error(409,"trip");
+    }
+    void resolveFields(Conflict c,JSONObject choices)throws Exception{
+        recheck(c);
+        if(c.fields==null||c.fields.length()==0||choices.length()!=c.fields.length())throw new IOException();
+        for(int i=0;i<c.fields.length();i++){
+            String v=choices.optString(c.fields.getJSONObject(i).getString("key"));
+            if(!"local".equals(v)&&!"remote".equals(v))throw new IOException();
+        }
+        // Resolve against fresh data, never an editable text value supplied by the UI.
+        JSONObject plan=new JSONObject(engine.call("plan",id,state.getString("base"),c.remote,choices.toString()));
+        if(!c.local.equals(plan.getString("local")))throw new SyncTransport.Failure(0,"本机记录有变化，请重新核对。");
+        String status=plan.getString("status");
+        if(!status.matches("merge|push|pull|same"))
+            throw new SyncTransport.Failure(0,"选择的内容无法合并，请更改选择或使用整趟版本。");
+        String merged=plan.getString("merged");
+        long latest=c.revision;
+        if(status.equals("merge")||status.equals("push")){
+            engine.call("apply","","",c.remote,true);
+            if(!c.local.equals(engine.call("snapshot",id)))
+                throw new SyncTransport.Failure(0,"本机内容已变化，请重新核对。");
+            engine.check();
+            latest=api.push(token,latest,merged);
+        }
+        if(!merged.equals(c.local))
+            merged=new JSONObject(engine.call("apply",id,c.local,merged,true)).getString("snapshot");
+        accept(latest,merged);
+    }
+    void resolve(Conflict c,boolean useLocal)throws Exception{
+        recheck(c);
         if(useLocal){
             // Keep the displaced server version as an independent travel before publishing.
             engine.call("apply","","",c.remote,true);
