@@ -627,7 +627,7 @@ function accountClient(){
    node('div',main,undefined,'ai-list');
    explain(main,'更换后，其他设备何时生效？',
      '同一账号的设备联网后获取新设置。旧版请先升级。管理员的密钥仅保存在 Windows 服务端。',
-     '网页版仅查看或管理使用方式。请在安卓版使用 AI 助手。');
+     '在「我的 → DeepSeek 设置」管理本机密钥。AI 助手每次发送前会核对使用方式。');
    void refreshAI();
    if(notice)announce(notice,error);
  }
@@ -636,7 +636,7 @@ function accountClient(){
    const mode=grant?'shared':'personal',label=item.username||'ID '+item.profileId;
    const target='账号「'+label+'」';
    const copy=grant?target+'将通过服务器调用 DeepSeek，费用由管理员承担。密钥不会下发。':
-     target+'将停止使用管理员的额度，需在安卓设备上配置自己的密钥。';
+     target+'将停止使用管理员的额度，需在各自设备上配置自己的密钥。';
    ++aiRead;
    prompt(grant?'授权使用管理员密钥':'撤销共享授权',copy,grant?'确认授权':'确认撤销',async()=>{
      try{
@@ -701,8 +701,8 @@ function accountClient(){
        data.users.every(row=>modeOK(row)&&typeof row.profileId==='string'&&row.profileId));
      const mine=admin?data.users.find(row=>row.profileId===user.profileId):data;
      ensure(modeOK(mine)&&(admin||typeof mine.ready==='boolean'));
-     if(mine.mode==='personal')apply('自行配置','请在安卓版的 DeepSeek 设置中填写自己的密钥。');
-     else if(admin?data.configured:mine.ready)apply('管理员提供','安卓版通过服务器转发 AI 请求，费用由管理员承担。');
+     if(mine.mode==='personal')apply('自行配置','请在「我的 → DeepSeek 设置」填写个人密钥。');
+     else if(admin?data.configured:mine.ready)apply('管理员提供','通过服务器转发 AI 请求，费用由管理员承担。');
      else apply('共享未就绪','已获授权，等待管理员配置服务器密钥。');
      if(admin)aiUsers(list,user,data);
    }catch(e){
