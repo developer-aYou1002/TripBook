@@ -12,15 +12,16 @@ function write(name,data){fs.writeFileSync(dir+name,data);assets[name]=data}
 for(const name of ['icon-180.png','icon-192.png','icon-512.png','manifest.webmanifest'])write(name,fs.readFileSync('pwa/'+name));
 // Use the same bundled photograph on both entry points, even offline.
 const bay=fs.readFileSync('art/scenic-0.jpg').toString('base64');
-const css=read('pwa/app.css')+read('pwa/pocket.css')+(minimal?'':read('pwa/sync.css'))+
+const css=read('pwa/app.css')+read('pwa/pocket.css')+(minimal?'':read('pwa/sync.css')+read('pwa/ai-settings.css')+read('pwa/ai-chat.css')+read('pwa/ai-planner.css'))+
   ':root{--bay-photo:url("data:image/jpeg;base64,'+bay+'")}';
 
 const patch=(s,a,b)=>{
  if(!s.includes(a))throw Error('Missing build target '+a.slice(0,56));return s.replace(a,()=>b);
 };
+const ai=minimal?'':read('pwa/ai-tools.js')+'\n'+patch(read('pwa/ai-client.js'),'/* ai-settings */',read('pwa/ai-settings.js'));
 const session=minimal?"window.PWAStore=await openTripBookStore('tripbook-preview');renderLibrary();":
- 'await '+patch(patch(patch(read('pwa/sync.js').replace(';(async launch','(async launch'),'/* account-client */',read('pwa/account.js')),
-  '/* gate */',read('pwa/gate.js')),'/* enter */','renderLibrary');
+ 'await '+patch(patch(patch(patch(read('pwa/sync.js').replace(';(async launch','(async launch'),'/* account-client */',read('pwa/account.js')),
+  '/* gate */',read('pwa/gate.js')),'/* enter */','renderLibrary'),'/* ai-client */',ai);
 const boot=patch(patch(read('pwa/boot.js'),'/* storage */',read('pwa/storage.js')),'/* launch */',session);
 function appendScript(html,code){
  const at=html.lastIndexOf('</body>');
@@ -38,6 +39,9 @@ for(const name of ['index.html','nanao.html']){
  if(!sea){
    html=patch(html,"seeded=localStorage.getItem('seeded')==='yes'","seeded=!window.PWAStore&&localStorage.getItem('seeded')==='yes'");
    if(!minimal){
+     html=patch(html,"if(base&&AI.enabled())links.splice(1,0,['ai','spark','AI 规划']);",
+       "if(AI.enabled()){if(base)links.splice(1,0,['ai','spark','AI 规划']);links.splice(2,0,['webChat','webChat','AI 助手'])}");
+     html=patch(html,"if(page==='ai'){ui.innerHTML=AI.screen()","if(page==='ai'){ui.dataset.view=page;ui.innerHTML=AI.screen()");
      html=patch(html,"['files','folder','资料与备份']","['files','person','我的']");
      html=patch(html,'ui.innerHTML=screen[page]()+dock(links);','ui.dataset.view=page;ui.innerHTML=screen[page]()+dock(links);');
      html=patch(html,"imageField(t?.cover||'','选择封面照片'),","imageField(t?.cover||'','选择封面照片')+(!id&&window.TripSync?select('syncMode','保存方式',{cloud:'本机和云端 · 联网后自动同步',local:'仅保存在本机'},'cloud'):' '),");
@@ -56,14 +60,14 @@ for(const name of ['index.html','nanao.html']){
  }
  const scanner=sea||minimal?'':read('pwa/jsqr.js')+'\n'+read('pwa/scan.js')+'\n';
  const sharing=minimal?'':read('pwa/qr.js');
- const extra=scanner+sharing+'\n'+read('pwa/app.js');
+ const extra=scanner+sharing+'\n'+read('pwa/app.js')+(minimal?'':'\n'+read('pwa/ai-chat.js'));
  html=appendScript(html,extra);
  const hashes=[hash(boot)];
  html=html.replace(/<script( id="[^"]+")?>([\s\S]*?)<\/script>/g,(_,id,code)=>{
    hashes.push(hash(code));
    return '<script'+(id||'')+' type="application/x-tripbook">'+code+'</script>';
  });
- const policy="default-src 'none'; script-src "+hashes.join(' ')+"; style-src 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; connect-src 'self'; worker-src 'self'; frame-src 'none'; manifest-src 'self'";
+ const policy="default-src 'none'; script-src "+hashes.join(' ')+"; style-src 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; connect-src 'self'"+(minimal?'':' https://api.deepseek.com https://restapi.amap.com')+"; worker-src 'self'; frame-src 'none'; manifest-src 'self'";
  html=html.replace(/<meta http-equiv="Content-Security-Policy"[^>]*>/,'<meta http-equiv="Content-Security-Policy" content="'+policy+'">');
  html=html.replace(/<meta name="theme-color" content="[^"]+">/,'<meta name="theme-color" content="#f5f7f9">');
  html=patch(html,'</head>',`<meta name="referrer" content="no-referrer"><meta name="robots" content="noindex,nofollow">

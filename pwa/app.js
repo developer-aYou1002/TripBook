@@ -72,6 +72,12 @@
      document.querySelector('.mast .utilities')?.prepend(share);
      document.querySelector('.plan-switch')?.insertAdjacentHTML('afterend',tripBar());
      document.querySelector('#budget .ledger-head')?.insertAdjacentHTML('afterend',receipts());
+     if(window.TripAI){
+       const ask=document.createElement('button');
+       ask.className='web-island-chat';ask.type='button';ask.dataset.a='webChat';ask.textContent='AI 助手';
+       ask.onclick=()=>window.openTripChat();
+       document.querySelector('.web-companions')?.append(ask);
+     }
      const shortcut=document.querySelector('.web-share-trip');
      if(shortcut)shortcut.onclick=()=>sync.openTrip();
    }
@@ -81,6 +87,7 @@
  // A travel card is an entry into the existing editor. Switching cards,
  // searching and browsing the archive never mutate a trip or its sync date.
  Object.assign(diagram,{
+   webChat:'M21 11a9 9 0 0 1-9 9 11 11 0 0 1-4-.8L3 21l1.6-5A9 9 0 1 1 21 11ZM8 11h.25m3.6 0h.25m3.6 0h.25',
    companions:'M13.5 8a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0M3 20v-1a7 5 0 0 1 14 0v1M17 5a3 3 0 0 1 0 6m1 3q4 1 4 5',
    swap:'M4 8h16l-4-4M20 16H4l4 4',
    leave:'M10 4H5q-2 0-2 2v12q0 2 2 2h5m0-8h11m-4-4 4 4-4 4',
@@ -171,6 +178,8 @@
  actions.dismissTip=()=>{PWAStore.setItem('@tip','1');render()};
  actions.dismissMove=()=>{window.tripSetupRequested=false;render()};
  window.addEventListener('tripsetup',()=>{if(page==='home')render()});
+ actions.webChat=()=>window.openTripChat();
+ actions.webAiSetup=()=>window.TripAI.settings();
  actions.webSync=()=>sync?.open();
  actions.webAccount=()=>sync?.account();
  actions.webShareTrip=()=>sync?.openTrip();
@@ -179,7 +188,7 @@
    '<div class="web-steps"><p>用 Safari 打开本页，点「分享」。</p><p>选「添加到主屏幕」，如有「作为网页 App 打开」请开启，再点「添加」。</p><p>从主屏幕图标重新打开，点「扫一扫」扫描朋友的二维码，或粘贴邀请链接。</p></div>'+
    message('Safari 和桌面图标的本机资料可能分开保存。建议先添加到主屏幕，再加入旅行或开始记账。')+
    hint('首次保持联网，等「我的」显示可离线使用。回到前台会继续同步。'));
- actions.about=()=>modal('旅行手记 · 3.8.0',hint('行程与账本按账号保存在此设备。新建旅行默认联网后自动同步，也可选择仅本机。修改记录和账目回收站随旅行同步，照片、AI 聊天和个人密钥保留在设备上。管理员提供的密钥仅保存在服务器。')+
+ actions.about=()=>modal('旅行手记 · 3.9.0',hint('行程与账本按账号保存在此设备。新建旅行默认联网后自动同步，也可选择仅本机。修改记录和账目回收站随旅行同步，照片、AI 聊天和个人密钥保留在设备上。管理员提供的密钥仅保存在服务器。')+
    message('清除网站数据会移除本机记录和设备授权。换机前请在「备份与恢复」导出旅行库并核对云端备份。')+
    hint('封面摄影 · 三囱崖灯塔 Dust Chan 塵寞賢，汕头小公园 Sgnpkd，青澳湾 燕难飞。来自 Wikimedia Commons，按 CC BY-SA 4.0 或 3.0 许可裁切。详见南澳攻略。'));
  for(const key of ['profile','codes','aipolicy','security','backups','sessions','migration','switch','logout']){
@@ -226,7 +235,9 @@
      (p.migration?rows('旧版资料',option('webmigration','archive','关联旧版本机资料','<small>仅一次</small>')):'')+
      rows('同步与备份',option('webAccount','cloud','账号与云端','<small id="web-overview-state">'+text(shortStatus())+'</small>')+
        option('webSync','companions','同行同步')+option('webStorage','folder','备份与恢复'))+
-     rows('账号管理',option('webaipolicy','spark','AI 使用方式','<small id="web-ai-state">正在核对</small>')+
+     rows('AI 旅行助手',option('webAiSetup','spark','DeepSeek 设置','<small>密钥与模型</small>')+
+       option('webaipolicy','companions','AI 使用方式','<small id="web-ai-state">正在核对</small>'))+
+     rows('账号管理',
        option('websecurity','lock','账号安全')+option('websessions','phone','登录设备')+
        (p.isAdmin?option('webcodes','ticket','注册邀请码'):''));
  }
@@ -236,21 +247,66 @@
      option('import','import','导入旅行或备份','<small>另存副本</small>')+
      (sync?option('webMove','folder','从旧地址迁移'):''));
  }
- const backupTip=()=>hint('导出包含照片、账本和修改历史。换机或清理网站数据前，请保存并妥善保管文件。');
+ const backupTip=()=>hint('导出包含照片、账本和修改历史，可另选本机 AI 聊天。请妥善保管备份文件。');
  actions.webStorage=()=>modal('备份与恢复',storageOptions()+backupTip());
  actions.webSettings=()=>modal('设置',rows('应用',
    option('install','add','添加到主屏幕',installed?'<small>已安装</small>':'')+
-   option('example','trips','体验示例攻略')+option('about','info','关于旅行手记','<small>3.8.0</small>'))+
+   option('example','trips','体验示例攻略')+option('about','info','关于旅行手记','<small>3.9.0</small>'))+
    hint('离线编辑需要有效登录。首次使用时，请联网打开旅行。'));
  filesPage=()=>sectionTop(sync?'我的':'资料与备份','home',scan()+ib('webSettings','settings','设置','web-scan'))+
    (sync?identityCard():storageOptions()+backupTip())+
    (sync?'<div class="web-leave">'+btn('webswitch','切换账号','','swap')+btn('weblogout','退出登录','','leave')+'</div>':'')+
    '<div id="web-offline" role="status">'+text(offlineNotice())+'</div>';
- actions.webExport=()=>{
-   check(allTrips.size,'还没有可导出的旅行');
-   if(sheet.open)hide();
+ // Keep this optional extension outside values. Android and older web
+ // versions can still read the same tripbook-library v1 travel documents.
+ const chatKey='@ai-chats';
+ const chatLimit='恢复后将超出本机聊天上限，请减少所选旅行或仅导入旅行。';
+ const badChat='聊天记录格式异常，可单独恢复旅行。';
+ const chatSize=list=>list.reduce((sum,t)=>sum+t.label.length+t.title.length+t.scope.length+
+   t.lines.reduce((n,line)=>n+line.body.length,0),0);
+ function copyChats(rows,trips){
+   check(Array.isArray(rows)&&rows.length<=40,badChat);
+   const scopes=new Set(['general']);
+   for(const t of trips)for(const slot of (t.kind==='nanao'?['A','B']:t.plans.keys()))scopes.add(t.id+'/'+slot);
+   function plain(s,max){
+     check(typeof s==='string'&&s.length<=max,badChat);
+     return s.replace(/\bsk-[a-zA-Z0-9_-]{12,}/gi,'[密钥已隐藏]');
+   }
+   // Only transcript text travels. Discard handles, deleted trips and
+   // unknown fields, including any credentials supplied in a crafted file.
+   const list=rows.filter(t=>scopes.has(t?.scope)).map(t=>{
+     check(Array.isArray(t.lines)&&t.lines.length>0&&t.lines.length<=80&&Number.isSafeInteger(t.updated)&&
+       t.updated>=0&&t.updated<=8640000000000000,badChat);
+     const lines=t.lines.map(line=>{
+       check(['assistant','user','note'].includes(line?.role),badChat);
+       return {role:line.role,body:plain(line.body,64000)};
+     });
+     return {scope:t.scope,label:plain(t.label,160),title:plain(t.title,160),updated:t.updated,lines};
+   });
+   check(chatSize(list)<=400000,badChat);
+   return list;
+ }
+ function exportLibrary(threads=[]){
+   check(allTrips.size||threads.length,'还没有可导出的旅行');
    const values=Object.fromEntries(portfolio().map(t=>[prefix+t.id,JSON.stringify(t)]));
-   StoragePort.save('旅行手记-'+T.iso(new Date())+'.json','application/json',JSON.stringify({format:'tripbook-library',version:1,values}));
+   const data={format:'tripbook-library',version:1,values};
+   if(threads.length)data.pwaChats={version:1,threads};
+   if(sheet.open)hide();
+   StoragePort.save('旅行手记-'+T.iso(new Date())+(threads.length?'-含聊天':'')+'.json','application/json',JSON.stringify(data));
+ }
+ actions.webExportTrips=()=>exportLibrary();
+ actions.webExportChats=()=>exportLibrary(copyChats(JSON.parse(PWAStore.getItem(chatKey)),portfolio()));
+ actions.webExport=()=>{
+   const raw=sync&&PWAStore.getItem(chatKey);
+   if(!raw)return exportLibrary();
+   let threads;
+   try{threads=copyChats(JSON.parse(raw),portfolio())}
+   catch{return modal('导出备份',message(badChat)+btn('webExportTrips','仅导出旅行','primary full'))}
+   if(!threads.length)return exportLibrary();
+   modal('导出备份',message('本机有 '+threads.length+' 段可备份的 AI 对话。文件是明文，分享给他人时建议仅导出旅行。')+
+     (allTrips.size?btn('webExportTrips','仅导出旅行','primary full'):'')+
+     btn('webExportChats',allTrips.size?'包含聊天':'仅导出自由对话','full')+
+     hint('聊天含自由对话和对应方案的历史，不含已保存的密钥。仅新版 PWA 可恢复聊天。'));
  };
  actions.webMove=()=>modal('从旧地址迁移',
    hint('当前站点 '+location.host+' · '+(sync.profile()?.username||''))+
@@ -284,7 +340,14 @@
        const t=normalize(T.parse(v));check(k===prefix+t.id,'旅行编号不匹配');
        return t;
      });
-     check(trips.length,'没有可导入的旅行');
+     let chats=[],chatWarning='';
+     if(sync&&data.pwaChats){
+       try{
+         check(data.pwaChats.version===1,badChat);
+         chats=copyChats(data.pwaChats.threads,trips);
+       }catch{chatWarning=badChat}
+     }
+     check(trips.length||chats.length,chatWarning||'没有可导入的旅行');
      // Matching is a suggestion. Two trips can share a name and date or the
      // built-in island ID while having different photos or ledgers.
      const signature=t=>JSON.stringify([t.kind,t.title,t.start]);
@@ -298,27 +361,50 @@
        return '<label><input type="checkbox"'+checked+'><span>'+text(t.title)+'<small>'+text(info.join(' · '))+'</small></span></label>';
      });
      const intro=fromOld?'本机有相同编号或同名同日的旅行时，先不勾选。请核对照片和账本后再决定。':'默认全选。只需部分旅行时，请取消其余勾选。';
-     confirmAction('选择要导入的旅行',hint(intro)+'<div class="web-import">'+options.join('')+'</div>'+
-       message('只创建本机副本，保留现有旅行与同步设置。不会导入账号、共享授权和安卓聊天记录。'),async()=>{
-       const selected=trips.filter((_,i)=>checks[i].checked).map(t=>({...t,id:unique(),modified:Date.now()}));
-       if(!selected.length)return;
-       chooser=null;
+     const chatOption=chats.length?'<div class="web-import"><label><input type="checkbox" id="webRestoreChats">'+
+       '<span>同时恢复 AI 聊天<small>仅含自由对话和勾选旅行的对话。请仅导入可信文件。</small></span></label></div>':'';
+     confirmAction(trips.length?'选择要导入的旅行':'恢复自由对话',(trips.length?hint(intro):'')+
+       '<div class="web-import" id="webRestoreTrips">'+options.join('')+'</div>'+chatOption+
+       (chatWarning?message(chatWarning,true):'')+
+       message('只创建本机副本，保留现有资料和同步设置。不会导入账号、密钥和安卓聊天记录。'),async()=>{
+       const ids=new Map();
+       const selected=trips.filter((_,i)=>checks[i].checked).map(t=>{
+         const id=unique();ids.set(t.id,id);
+         return {...t,id,modified:Date.now()};
+       });
+       const add=chosenChats(ids).map(t=>{
+         const [old,slot]=t.scope.split('/');
+         return {...t,id:unique(),scope:t.scope==='general'?'general':ids.get(old)+'/'+slot};
+       });
+       if(!selected.length&&!add.length)return;
+       submit.disabled=true;
        try{
          await PWAStore.flush();
          const items=Object.fromEntries(PWAStore.keys().map(k=>[k,PWAStore.getItem(k)]));
+         if(add.length){
+           const previous=JSON.parse(items[chatKey]||'[]');
+           check(Array.isArray(previous),badChat);
+           const merged=previous.concat(add);
+           check(merged.length<=40&&chatSize(merged)<=400000,chatLimit);
+           items[chatKey]=JSON.stringify(merged);
+         }
          for(const t of selected)items[prefix+t.id]=JSON.stringify(t);
          await PWAStore.replace(items);
          for(const t of selected)allTrips.set(t.id,t);
-         current=null;archive=false;go('home');toast('已导入 '+selected.length+' 次旅行');
-       }catch(err){fail(err)}
+         current=null;archive=false;go('home');
+         toast('已导入 '+[selected.length&&selected.length+' 次旅行',add.length&&add.length+' 段对话'].filter(Boolean).join('、'));
+       }catch(err){submit.disabled=false;fail(err)}
      },'导入副本');
-     const list=sheet.querySelector('.web-import'),checks=[...list.querySelectorAll('input')];
-     const submit=sheet.querySelector('[data-a="confirm"]');
+     const list=sheet.querySelector('#webRestoreTrips'),checks=[...list.querySelectorAll('input')];
+     const submit=sheet.querySelector('[data-a="confirm"]'),include=sheet.querySelector('#webRestoreChats');
+     const chosenChats=ids=>include?.checked?chats.filter(t=>t.scope==='general'||ids.has(t.scope.split('/')[0])):[];
      list.onchange=()=>{
-       const n=checks.filter(el=>el.checked).length;
-       submit.disabled=!n;
-       submit.textContent=n?'导入 '+n+' 份副本':'请选择旅行';
+       const ids=new Set(trips.filter((_,i)=>checks[i].checked).map(t=>t.id));
+       const n=ids.size,c=chosenChats(ids).length;
+       submit.disabled=!n&&!c;
+       submit.textContent=c?(n?'导入并恢复 '+c+' 段聊天':'恢复 '+c+' 段聊天'):n?'导入 '+n+' 份副本':trips.length?'请选择旅行':'请勾选聊天';
      };
+     if(include)include.onchange=list.onchange;
      list.onchange();
    }catch(err){fail(err)}
  };

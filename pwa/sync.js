@@ -1022,6 +1022,7 @@
      window.tripScanner({parseInvite,submit:code=>open(code,'',!code)});
    }
  });
+ /* ai-client */
  if(launch){
    launch();
    engine=window.tripSync;
