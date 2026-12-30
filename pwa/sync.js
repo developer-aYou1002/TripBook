@@ -91,7 +91,7 @@
        get.onsuccess=()=>{
          const actual=get.result;
          if((expected&&expected.token!==key.token&&expected.accountTag===key.accountTag)||
-            ['token','revision','auto','conflict','revoked','accountTag','role'].some(k=>actual?.[k]!==expected?.[k])){
+            ['token','revision','partialRevision','base','auto','conflict','revoked','accountTag','role'].some(k=>actual?.[k]!==expected?.[k])){
            stale=true;tx.abort();return;
          }
          r=table.put(key);
@@ -113,7 +113,7 @@
    const items=visible().filter(m=>id===undefined||m.id===id);
    const waiting=launch?books().filter(t=>(id===undefined||t.id===id)&&queued(t.id)&&!links.has(t.id)).length:0;
    return {count:items.length,waiting,pending:waiting+items.filter(m=>!readOnly(m)&&unsent(m)).length,viewers:items.filter(readOnly).length,
-     conflicts:items.filter(m=>m.conflict).length,paused:items.filter(m=>!m.auto||m.revoked||m.conflict).length,
+     conflicts:items.filter(m=>m.conflict).length,paused:items.filter(m=>!m.auto||m.revoked).length,
      offline:!navigator.onLine,busy};
  }
  async function refresh(){
@@ -149,7 +149,7 @@
    const m=links.get(id);
    if(!m)return '发起共享';
    if(launch&&!m.accountTag)return '绑定到账号';
-   return m.owner&&!m.revoked&&!m.conflict?'邀请同行人':'管理共享';
+   return m.conflict?'处理冲突':m.owner&&!m.revoked?'邀请同行人':'管理共享';
  }
  async function showTrip(id){
    ensure(id===active()&&books().some(t=>t.id===id),'请重新打开这趟旅行。');
@@ -157,7 +157,8 @@
    if(!m)return form(true,'',id);
    if(launch&&!m.accountTag)return cloud.bind(m);
    m=await renew(m);
-   if(!m.owner||m.revoked||m.conflict)return settings(m);
+   if(m.conflict&&!m.revoked)return checkNow(m);
+   if(!m.owner||m.revoked)return settings(m);
    settings(m,'正在生成新的邀请…');
    await invite(m);
  }
@@ -287,10 +288,12 @@
  }
  async function accept(m,epoch,revision,base){
    await flush();
-   await writeState({...m,revision,base,title:parse(base).title,time:Date.now(),conflict:false},epoch);
+   const next={...m,revision,base,title:parse(base).title,time:Date.now(),conflict:false};
+   delete next.partialRevision;delete next.ledgerTime;delete next.count;
+   await writeState(next,epoch);
    issues.delete(m.id);
  }
- async function sync(m,interactive){
+ async function sync(m,interactive,rechecked=false){
    const epoch=generation;
    try{
      await flush();valid(epoch);
@@ -298,6 +301,7 @@
      m=await renew(m);
      const reply=await pull(m);
      await flush();valid(epoch);
+     if(m.partialRevision)ensure(reply&&rev(reply.revision)>=m.partialRevision,'服务端版本回退，请先核对账本与备份。');
      // Never publish edits made in viewer mode, even if another device
      // later promotes this member. Keep a local archival copy before pulling.
      if(!m.owner&&reply){
@@ -337,9 +341,28 @@
      snapshot(m.id);
      const plan=parse(engine.plan(m.id,m.base,remote));
      if(plan.status==='conflict'){
-       const held={...m,conflict:true};
-       await writeState(held,epoch);
-       if(interactive)conflictView(held,{...plan,latest,remote});
+       // Only the independently merged rows advance their common ancestor.
+       // Keep the old revision so future polls cannot skip the unresolved fields.
+       let base=m.base;
+       const partial=plan.partial&&(plan.partial.upload||plan.partial.download||plan.partial.base!==base)?plan.partial:null;
+       if(partial){
+         base=size(partial.base);
+         if(partial.upload)latest=await push(m,latest,partial.upload);
+         valid(epoch);
+         if(partial.download)engine.apply(m.id,plan.local,size(partial.download),false);
+         await flush();valid(epoch);
+       }
+       const held={...m,base,conflict:true,count:plan.conflicts?.length||0,
+         ...(partial?{ledgerTime:Date.now(),partialRevision:latest}:{})};
+       if(!m.conflict||partial||held.count!==m.count)await writeState(held,epoch);
+       issues.delete(m.id);
+       if(interactive){
+         if(partial){
+           if(rechecked)throw Error('旅伴刚刚还有新修改，请再点一次「处理冲突」。');
+           return sync(held,true,true);
+         }
+         conflictView(held,{...plan,latest,remote});
+       }
        return null;
      }
      ensure(['merge','pull','push','same'].includes(plan.status));
@@ -361,22 +384,34 @@
      throw e;
    }
  }
- async function resolveConflict(m,c,useLocal){
+ // Re-read the server revision, the local snapshot and the session immediately
+ // before applying choices. Never silently reuse choices on a different pair.
+ async function resolveConflict(m,c,choices){
    const epoch=generation;
-   ensure(links.get(m.id)?.token===m.token,'共享已变化，请重新同步。');
-   ensure(!await pull(m,c.latest),'云端有新修改，请重新比较。');
+   await flush();
+   ensure(links.get(m.id)?.token===m.token&&!readOnly(m),'共享已变化，请重新同步。');
+   ensure(!await pull(m,c.latest),'云端有新修改，请返回并重新比较。');
    valid(epoch);
-   ensure(snapshot(m.id)===c.local,'本机有新修改，请重新比较。');
-   if(useLocal){
-     engine.apply('','',c.remote,true);
-     await flush();valid(epoch);
-     ensure(snapshot(m.id)===c.local,'本机有新修改，请重新比较。');
-     await accept(m,epoch,await push(m,c.latest,c.local),c.local);
-   }else{
-     const saved=parse(engine.apply(m.id,c.local,c.remote,true));
-     await accept(m,epoch,c.latest,saved.snapshot);
+   const unchanged=()=>ensure(snapshot(m.id)===c.local,'本机有新修改，请返回并重新比较。');
+   unchanged();
+   let chosen;
+   if(typeof choices==='string')chosen=choices==='local'?c.local:c.remote;
+   else{
+     const agreed=parse(engine.plan(m.id,m.base,c.remote,json(choices)));
+     ensure(agreed.local===c.local&&['merge','pull','push','same'].includes(agreed.status)&&agreed.merged,agreed.summary||'这些选择无法组合，请调整后重试。');
+     chosen=size(agreed.merged);
    }
-   await home('已同步所选版本，另一版已归档。');
+   const replacingServer=chosen!==c.remote,replacingLocal=chosen!==c.local;
+   let latest=c.latest;
+   if(replacingServer){
+     engine.apply('','',c.remote,true);
+     await flush();valid(epoch);unchanged();
+     latest=await push(m,latest,chosen);
+     valid(epoch);unchanged();
+   }
+   if(replacingLocal)chosen=parse(engine.apply(m.id,c.local,chosen,true)).snapshot;
+   await accept(m,epoch,latest,chosen);
+   await home('已同步所选内容。替换前的版本已在这台设备的「已归档」中保留。');
  }
 
  // A separate sheet leaves the itinerary editor's own <dialog> state intact.
@@ -451,6 +486,13 @@
    finally{busy=false;panel?.removeAttribute('aria-busy');changed();showPendingInvite()}
  }
  const formatTime=value=>new Date(value).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'});
+ async function checkNow(m){
+   announce('正在与旅伴同步…');
+   try{
+     const done=await sync(m,true);
+     if(done)await home(done);
+   }catch(e){await home();throw e}
+ }
  async function home(notice=''){
    const empty=visible().length===0;
    const main=layout('同行同步',false);
@@ -471,18 +513,17 @@
      node('h3',card,books().find(t=>t.id===m.id)?.title||m.title);
      hint(card,m.device+' · 上次同步 '+formatTime(m.time));
      if(readOnly(m))hint(card,'仅可查看云端版本。本机修改不会上传。');
+     else if(m.conflict){
+       hint(card,(m.count?m.count+' 项冲突待选择。':'需要核对旅行版本。')+
+         (m.auto?'其余可合并的账目继续同步。':'自动同步已暂停。'));
+       if(m.ledgerTime)hint(card,'最近独立同步账本 · '+formatTime(m.ledgerTime));
+     }
      if(issues.get(m.id))node('p',card,issues.get(m.id),'error');
      const row=group(card);
      if(launch&&!m.accountTag){
        if(sea)button(row,'返回旅行库绑定',()=>IslandHost.exit(),'primary');
        else button(row,'绑定到账号',()=>cloud.bind(m),'primary');
-     }else if(!m.revoked)button(row,m.conflict?'处理冲突':'立即同步',async()=>{
-       announce('正在与旅伴同步…');
-       try{
-         const done=await sync(m,true);
-         if(done)await home(done);
-       }catch(e){await home();throw e}
-     },'primary');
+     }else if(!m.revoked)button(row,m.conflict?'处理冲突':'立即同步',()=>checkNow(m),'primary');
      button(row,'管理共享',async()=>settings(await renew(m)));
    }
    if(launch)for(const t of books().filter(t=>queued(t.id)&&!links.has(t.id))){
@@ -640,7 +681,7 @@
    }
    if(launch&&!m.accountTag&&!sea)button(main,'绑定到账号',()=>cloud.bind(m));
    if(!m.revoked&&(!launch||m.accountTag)){
-     if(!m.conflict)button(main,m.auto?'暂停自动同步':'恢复自动同步',async()=>{
+     button(main,m.auto?'暂停自动同步':'恢复自动同步',async()=>{
        await writeState({...m,auto:!m.auto},generation);await home();
      });
      const action=m.owner?'结束共享':'退出共享';
@@ -722,15 +763,50 @@
    node('code',main,location.origin);
  }
  function conflictView(m,c){
-   const main=layout('比较修改',true);
-   node('h2',main,m.title);node('p',main,c.summary,'diff');
-   hint(main,readOnly(m)?'可先将本机修改存入「已归档」，再使用最新的云端版本。':'请选择保留哪一整趟旅行，另一版会自动存入旅行库的「已归档」。选本机将覆盖服务器上的版本。');
-   if(sea){
-     hint(main,'请回到旅行库的「同行同步」处理，才能为南澳两套方案保留副本。');
-     button(main,'返回旅行库',()=>IslandHost.exit(),'primary');
+   const main=layout('比较修改',true),fields=c.conflicts||[];
+   node('h2',main,m.title);
+   if(m.ledgerTime)hint(main,'最近独立同步账本 · '+formatTime(m.ledgerTime));
+   if(!fields.length){
+     // Shape changes (e.g. an ambiguous cross-day move) may have no safe
+     // field-level solution. Make the scope clear and confirm before replacing.
+     node('p',main,c.summary,'diff');
+     hint(main,'旅行结构不兼容，无法逐项合并。以下操作将替换整趟旅行。请先核对未同步的账目。');
+     const whole=(choice,label)=>confirm('替换整趟旅行？','选择「'+label+'」将同步这份旅行的所有内容。另一份会保存在本机「已归档」。',
+       ()=>resolveConflict(m,c,choice),'确认'+label);
+     button(main,'采用同行版本',()=>whole('remote','采用同行版本'));
+     button(main,'采用本机版本',()=>whole('local','采用本机版本'));
    }else{
-     button(main,readOnly(m)?'归档本机并更新':'采用同行版本',()=>resolveConflict(m,c,false),'primary');
-     if(!readOnly(m))button(main,'采用本机版本',()=>resolveConflict(m,c,true));
+     hint(main,'逐项选择要保留的内容。没有冲突的修改自动合并，替换前的版本将保存在本机「已归档」。');
+     const picks=Object.create(null),controls=[];
+     const list=node('div',main,undefined,'stack');
+     const foot=node('div',main,undefined,'decision');
+     const progress=node('small',foot);
+     progress.setAttribute('aria-live','polite');
+     const save=button(foot,'确认并同步',()=>resolveConflict(m,c,picks),'primary');
+     const update=()=>{
+       const n=Object.keys(picks).length;
+       progress.textContent='已选 '+n+' / '+fields.length+' 项';
+       save.disabled=n!==fields.length;
+       for(const {key,side,btn} of controls)btn.setAttribute('aria-pressed',String(picks[key]===side));
+     };
+     if(fields.length>1){
+       const shortcuts=group(list);
+       for(const [side,title] of [['local','全选本机'],['remote','全选同行']]){
+         button(shortcuts,title,()=>{for(const f of fields)picks[f.key]=side;update()});
+       }
+     }
+     for(const [i,f] of fields.entries()){
+       const card=node('section',list,undefined,'card');
+       node('strong',card,(i+1)+' · '+f.label);
+       const select=node('div',card,undefined,'choice');
+       select.setAttribute('role','group');select.setAttribute('aria-label',f.label);
+       for(const [side,title] of [['local','本机'],['remote','同行']]){
+         const btn=button(select,'',()=>{picks[f.key]=side;update()});
+         node('small',btn,title);node('span',btn,f[side]);
+         controls.push({key:f.key,side,btn});
+       }
+     }
+     update();
    }
    button(main,'稍后处理',()=>home(),'plain');
  }
@@ -760,7 +836,7 @@
      }
      for(const m of visible()){
        if(panel||document.hidden)break;
-       if((launch&&!m.accountTag)||!m.auto||m.conflict||m.revoked||!engine.safe(m.id)||!books().some(t=>t.id===m.id))continue;
+       if((launch&&!m.accountTag)||!m.auto||m.revoked||!engine.safe(m.id)||!books().some(t=>t.id===m.id))continue;
        try{await sync(m,false)}catch{/* next foreground poll retries transient errors */}
      }
    }catch{/* the manual panel reports local storage failures */}
@@ -775,6 +851,7 @@
  /* gate */
  if(launch){await enterAccount();await refresh()}
  window.TripSync=Object.freeze({
+   author:()=>activeLogin?.nickname&&activeLogin.nickname!==activeLogin.username?activeLogin.nickname:'网页用户',
    open:()=>open(),account:action=>{if(cloud&&!sea)open('','',false,action||true)},schedule,profile:()=>cloud?.profile(),avatar:id=>avatarIcon(id).outerHTML,status,forget,reset:()=>forget(),shortcut,
    openTrip:()=>{const id=active();if(id)open('',id)},
    scan:()=>{

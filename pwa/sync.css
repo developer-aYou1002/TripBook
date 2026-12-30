@@ -154,3 +154,19 @@ html.ts-active,html.ts-active body{overflow:hidden}
   #tb-sync .ts-scenery{min-height:177px;padding:calc(20px + env(safe-area-inset-top)) 18px 45px}
   #tb-sync .ts-scenery h2{font-size:24px}
 }
+
+/* Compare values side by side. Long names and notes break inside their half. */
+#tb-sync .ts-choice{display:grid;gap:7px;grid-template-columns:repeat(2,minmax(0,1fr))}
+#tb-sync .ts-choice button{
+  display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-start;
+  text-align:left;background:#f4f6f4;border:2px solid transparent;gap:5px;color:#214749
+}
+#tb-sync .ts-choice button>*{min-width:0;max-width:100%;overflow-wrap:anywhere}
+#tb-sync .ts-choice button[aria-pressed=true]{border-color:#14766a;background:#e2f4ea}
+#tb-sync .ts-choice button[aria-pressed=true] small{color:#0a685e}
+#tb-sync .ts-choice button[aria-pressed=true] small:after{content:' ✓'}
+#tb-sync .ts-decision{
+  position:sticky;bottom:0;display:flex;gap:12px;align-items:center;
+  padding:12px 0 calc(12px + env(safe-area-inset-bottom));background:#f6f7f2
+}
+#tb-sync .ts-decision small{flex:none}

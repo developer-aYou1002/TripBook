@@ -79,7 +79,9 @@ async function test(){
    await once(server,'listening');
    console.log('PWA sync · '+(neon?'Neon API / PGlite':'Go / SQLite'));
    const url='http://127.0.0.1:'+server.address().port;
-   browser=await (process.env.BROWSER==='chromium'?chromium:webkit).launch({headless:true});
+   browser=process.env.BROWSER==='chromium'
+     ?await chromium.launch({executablePath:process.env.CHROMIUM_EXECUTABLE})
+     :await webkit.launch();
    const open=async p=>{
       if(built)await p.locator('.web-sync').first().click();
       else await p.evaluate(()=>window.TripSync.open());
@@ -207,15 +209,54 @@ async function test(){
    await edit(owner,'custom1','同行测试',10);await edit(guest,companion,'同行测试',12);
    assert.match(await sync(owner),/已上传/);assert.match(await sync(guest),/合并/);await sync(owner);
    assert.deepEqual(await owner.evaluate(()=>allTrips.get('custom1').plans[0].entries.slice(-2).map(e=>e.amount).sort()),[10,12]);
-   await edit(owner,'custom1','山里');await edit(guest,companion,'海边');await sync(owner);
-   await open(guest);await click(guest,'立即同步');await click(guest,'采用同行版本');
-   assert.deepEqual(await guest.evaluate(()=>[...allTrips.values()].filter(x=>x.archived).map(x=>x.title)),['海边 · 同步前副本']);
-   await click(guest,'关闭');
-   await edit(owner,'custom1','江边');await edit(guest,companion,'树林');await sync(owner);
-   await open(guest);await click(guest,'立即同步');await click(guest,'采用本机版本');
-   assert.equal(await guest.evaluate(()=>[...allTrips.values()].some(x=>x.archived&&x.title==='江边 · 同行人副本')),true);
+   // Both replicas are writable while the server is shut down. Conflicting
+   // title and start time must not block either independent expense.
+   const revise=async(p,id,title,start,amount)=>{
+     await edit(p,id,title,amount);
+     await p.evaluate(({id,start})=>{
+       const copy=normalize(allTrips.get(id));
+       copy.plans[0].days[0].start=start;
+       put(copy);
+     },{id,start});
+   };
+   const values=(p,id)=>p.evaluate(id=>{
+     const {title,plans:[q]}=allTrips.get(id);
+     return [title,q.days[0].start,...q.entries.map(e=>e.amount).sort((a,b)=>a-b)];
+   },id);
+   const closed=once(server,'close');server.close();server.closeAllConnections();await closed;
+   await revise(owner,'custom1','山里','07:00',80);
+   await revise(guest,companion,'海边','08:00',35);
+   server.listen(Number(new URL(url).port),'127.0.0.1');await once(server,'listening');
+   await sync(owner);await open(guest);await click(guest,'立即同步');
+   const sheet=guest.locator('#tb-sync');
+   const pick=async title=>sheet.locator('.ts-choice button').filter({hasText:title}).click();
+   const decisions=sheet.locator('.ts-choice');
+   const verifyWidth=async()=>assert.ok(await sheet.locator('.ts-sheet').evaluate(x=>x.scrollWidth<=x.clientWidth+1));
+   assert.equal(await decisions.count(),2);await verifyWidth();
+   assert.ok(await button(guest,'确认并同步').isDisabled());
+   await click(guest,'稍后处理');await click(guest,'关闭');
+   await sync(owner);
+   assert.deepEqual(await values(owner,'custom1'),['山里','07:00',10,12,35,80]);
+   assert.deepEqual(await values(guest,companion),['海边','08:00',10,12,35,80]);
+   // Restart with a pinned revision, add another expense while unresolved.
+   await guest.reload();await guest.waitForFunction(()=>!!window.TripSync);
+   await edit(guest,companion,'海边',15);
+   await open(guest);await click(guest,'处理冲突');
+   await pick('海边');await pick('07:00');
+   assert.ok(await button(guest,'确认并同步').isEnabled());
+   // A newer remote edit invalidates the entire set of choices.
+   await edit(owner,'custom1','山里',40);await sync(owner);
+   await click(guest,'确认并同步');
+   assert.match(await sheet.locator('[role=status]').innerText(),/重新比较/);
+   await click(guest,'稍后处理');await click(guest,'处理冲突');
+   await pick('海边');await pick('07:00');await click(guest,'确认并同步');
+   assert.match(await sheet.innerText(),/已同步所选内容/);
+   assert.deepEqual(await guest.evaluate(()=>[...allTrips.values()].filter(x=>x.archived&&x.syncCopy).map(x=>x.title).sort()),
+     ['海边 · 同步前副本','山里 · 同行人副本'].sort());
    await click(guest,'关闭');await sync(owner);
-   assert.equal(await owner.evaluate(()=>allTrips.get('custom1').title),'树林');
+   for(const [device,id] of [[owner,'custom1'],[guest,companion]])
+     assert.deepEqual(await values(device,id),['海边','07:00',10,12,15,35,40,80]);
+   console.log('OK · outage, independent bills, pinned revision across reload, stale choices refused, mixed field choices and archives');
    await open(owner);await click(owner,'管理共享');await click(owner,'管理设备');await click(owner,'移除');await click(owner,'确认移除');await click(owner,'关闭');
    assert.match(await sync(guest),/失效/);
    await open(guest);await click(guest,'管理共享');await click(guest,'仅本机解绑');await click(guest,'确认解绑');await click(guest,'关闭');
