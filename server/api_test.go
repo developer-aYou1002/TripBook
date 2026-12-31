@@ -238,3 +238,33 @@ func TestRegistrationLimit(t *testing.T) {
 	now = now.Add(2 * time.Second)
 	newRoom(t, a)
 }
+
+func TestSharedPlanLock(t *testing.T) {
+	a := testAPI(t, "")
+	token := newRoom(t, a)
+	legacy := `{"kind":"custom","plans":[{},{}]}`
+	body := func(rev, trip string) string {
+		return `{"revision":` + rev + `,"trip":` + trip + `}`
+	}
+	for _, key := range []string{`"A"`, `"2"`, `"01"`, `1`, `null`, `false`} {
+		must(t, a, writeTrip, token, body("1", `{"kind":"custom","plans":[{},{}],"planLock":`+key+`}`), 400)
+	}
+	must(t, a, create, adminForTest, `{"device":"甲","trip":{"kind":"nanao","planLock":"1"}}`, 400)
+	must(t, a, create, adminForTest, `{"device":"甲","trip":{"kind":"nanao","planLock":"B"}}`, 200)
+	must(t, a, writeTrip, token, body("1", `{"kind":"custom","plans":[{}],"planLock":"0"}`), 400)
+	must(t, a, writeTrip, token, body("1", `{"kind":"custom","plans":[{},{}],"planLock":"1"}`), 200)
+	joined := must(t, a, join, "", inviteBody(t, a, token), 200)
+	if joined["trip"].(map[string]any)["planLock"] != "1" {
+		t.Fatal("join lost selection")
+	}
+	if must(t, a, writeTrip, token, body("1", legacy), 409)["error"] != "conflict" ||
+		must(t, a, writeTrip, token, body("2", legacy), 409)["error"] != "upgrade_required" {
+		t.Fatal("legacy write error")
+	}
+	must(t, a, writeTrip, joined["token"].(string), body("2", `{"kind":"custom","plans":[{}],"planLock":"none"}`), 200)
+	must(t, a, writeTrip, token, body("3", legacy), 409)
+	latest := must(t, a, readTrip, token, "", 200)
+	if latest["revision"] != float64(3) || latest["trip"].(map[string]any)["planLock"] != "none" {
+		t.Fatal("unlock was overwritten")
+	}
+}

@@ -310,3 +310,59 @@ test('journal validation applies to create, backup and PUT without advancing the
   assert.deepEqual(await call('GET trip', token), { status: 200, revision: 1, trip: full });
   await call('POST leave', token, {});
 });
+
+test('shared selection survives joins, conflicting writers, explicit unlock and device recovery', async () => {
+  const call = client();
+  const plans = [{ title: '南线', entries: [] }, { title: '北线', entries: [{ amount: 296 }] }];
+  const legacy = { ...initial, plans, journal: { version: 1, events: [] } };
+  const { token, room } = await call('POST cloud/create', admin, { ...input, trip: legacy });
+  const lockB = { ...legacy, planLock: '1' };
+  await call('PUT trip', token, { revision: 1, trip: lockB });
+  const { invite } = await call('POST invite', token, {});
+  const editor = await call('POST join', companion, { invite, device: '同行手机' });
+  assert.deepEqual(editor.trip, lockB);
+  const observer = await call('POST join', await session(), {
+    invite: (await call('POST invite', token, { role: 'viewer' })).invite, device: '只读手机',
+  });
+  const lockA = { ...legacy, planLock: '0' };
+  await call('PUT trip', observer.token, { revision: 2, trip: lockA }, 403);
+  assert.equal((await call('PUT trip', token, { revision: 1, trip: legacy }, 409)).error, 'conflict');
+  assert.equal((await call('PUT trip', token, { revision: 2, trip: legacy }, 409)).error, 'upgrade_required');
+  await call('PUT trip', token, { revision: 2, trip: legacy, hasPlanLock: true }, 400);
+  const noJournal = { ...initial, plans, planLock: '1' };
+  assert.equal((await call('PUT trip', editor.token, { revision: 2, trip: noJournal }, 409)).error, 'upgrade_required');
+  await call('PUT trip', editor.token, { revision: 2, trip: lockA });
+  assert.deepEqual((await call('GET trip?since=2', observer.token)).trip, lockA);
+  const unlocked = { ...legacy, planLock: 'none' };
+  await call('PUT trip', token, { revision: 3, trip: unlocked });
+  assert.equal((await call('PUT trip', editor.token, { revision: 4, trip: legacy }, 409)).error, 'upgrade_required');
+  const saved = (await call('GET cloud/list', admin)).backups.filter((b: { room: string }) => b.room === room);
+  assert.equal(saved.length, 4);
+  assert.deepEqual((await call('POST cloud/read', admin, { id: saved[2].id })).trip, lockB);
+  const restored = await call('POST cloud/restore', admin, { room, device: '新机' });
+  assert.deepEqual(restored.trip, unlocked);
+  await call('POST leave', restored.token, {});
+});
+
+test('lock keys are scoped to trip type, plan count and all snapshot write paths', async () => {
+  const call = client();
+  const island = { kind: 'nanao', planLock: 'B', data: { A: {}, B: { entries: [{ amount: 29600 }] } } };
+  const { token } = await call('POST cloud/create', admin, { ...input, trip: island });
+  await call('POST cloud/backup', admin, { trip: { ...initial, plans: [{}], planLock: 'none' } });
+  await call('POST cloud/backup', admin, { trip: { ...initial, plans: Array(8).fill({}), planLock: '7' } });
+  await call('POST cloud/backup', admin, { trip: { ...island, planLock: '1' } }, 400);
+  await call('POST cloud/create', admin, { ...input, trip: { ...initial, plans: [{}], planLock: '0' } }, 400);
+  for (const trip of [
+    ...[null, ['A'], {}, 'b', '0', 0, '', false].map(planLock => ({ ...island, planLock })),
+    ...['A', 'B', 1, '-1', '01', '2', '8', ' 1'].map(planLock => ({ ...initial, plans: [{}, {}], planLock })),
+    { ...initial, plans: [{}, null], planLock: '1' },
+    { ...initial, plans: Array(9).fill({}), planLock: '8' },
+    { ...initial, planLock: '0' },
+  ]) await call('PUT trip', token, { revision: 1, trip }, 400);
+  assert.deepEqual(await call('GET trip', token), { status: 200, revision: 1, trip: island });
+  await call('PUT trip', token, { revision: 1, trip: { ...island, planLock: 'A' } });
+  const unlocked = { ...island, planLock: 'none' };
+  await call('PUT trip', token, { revision: 2, trip: unlocked });
+  assert.deepEqual((await call('GET trip', token)).trip, unlocked);
+  await call('POST leave', token, {});
+});

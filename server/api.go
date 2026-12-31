@@ -34,12 +34,13 @@ const (
 type object map[string]any
 
 type request struct {
-	ID       string          `json:"id"`
-	Invite   string          `json:"invite"`
-	Device   string          `json:"device"`
-	Trip     json.RawMessage `json:"trip"`
-	Revision int64           `json:"revision"`
-	Since    int64           `json:"-"`
+	ID          string          `json:"id"`
+	Invite      string          `json:"invite"`
+	Device      string          `json:"device"`
+	Trip        json.RawMessage `json:"trip"`
+	Revision    int64           `json:"revision"`
+	Since       int64           `json:"-"`
+	hasPlanLock bool
 }
 
 type failure struct {
@@ -195,6 +196,30 @@ func tokenDigest(r *http.Request) []byte {
 	return digest(s[7:])
 }
 
+// Legacy payloads are opaque. A shared plan selection, when present, must
+// refer to an existing plan. "none" is the only explicit unlock.
+func validPlanLock(t map[string]json.RawMessage) bool {
+	var kind, key string
+	if json.Unmarshal(t["kind"], &kind) != nil || json.Unmarshal(t["planLock"], &key) != nil {
+		return false
+	}
+	if kind == "nanao" {
+		return key == "none" || key == "A" || key == "B"
+	}
+	var plans []json.RawMessage
+	if kind != "custom" || json.Unmarshal(t["plans"], &plans) != nil || len(plans) < 1 || len(plans) > 8 {
+		return false
+	}
+	if key == "none" {
+		return true
+	}
+	if len(key) != 1 || key[0] < '0' || key[0] > '7' || len(plans) < 2 {
+		return false
+	}
+	i := int(key[0] - '0')
+	return i < len(plans) && plans[i][0] == '{'
+}
+
 func (req *request) parse(w http.ResponseWriter, r *http.Request, op string) error {
 	if h := r.Header.Get("Content-Type"); h != "" {
 		mt, _, err := mime.ParseMediaType(h)
@@ -239,7 +264,12 @@ func (req *request) parse(w http.ResponseWriter, r *http.Request, op string) err
 		if len(req.Trip) > maxTrip {
 			return tooLarge
 		}
-		if len(req.Trip) == 0 || req.Trip[0] != '{' {
+		var trip map[string]json.RawMessage
+		if json.Unmarshal(req.Trip, &trip) != nil || trip == nil {
+			return badRequest
+		}
+		_, req.hasPlanLock = trip["planLock"]
+		if req.hasPlanLock && !validPlanLock(trip) {
 			return badRequest
 		}
 	}

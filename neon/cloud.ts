@@ -357,7 +357,7 @@ export async function execute(
     await db.query(
       `SELECT id,revision,CASE WHEN $2 THEN trip END AS previous FROM tripbook.rooms
        WHERE id=(SELECT room FROM tripbook.devices WHERE token=$1) FOR UPDATE`,
-      [token, op === 'PUT /v1/trip' && !body.hasJournal],
+      [token, op === 'PUT /v1/trip' && (!body.hasJournal || !body.hasPlanLock)],
     )
   ).rows;
   if (!lock) unauthorized();
@@ -372,11 +372,14 @@ export async function execute(
   if (!member) unauthorized();
   if (op === 'PUT /v1/trip') {
     if (member.role === 'viewer') fail(403, 'forbidden');
-    // A 3.6 client cannot round-trip the journal. Check against the locked
-    // revision, never a preflight read that another writer could invalidate.
+    // Check the locked revision before guarding fields that older clients
+    // cannot round-trip. Missing planLock is never an explicit unlock.
     if (Number(lock.revision) !== body.revision) fail(409, 'conflict');
-    if (lock.previous != null && Object.hasOwn(JSON.parse(String(lock.previous)), 'journal'))
-      fail(409, 'upgrade_required');
+    if (lock.previous != null) {
+      const old = JSON.parse(String(lock.previous));
+      if ((!body.hasJournal && Object.hasOwn(old, 'journal')) ||
+          (!body.hasPlanLock && Object.hasOwn(old, 'planLock'))) fail(409, 'upgrade_required');
+    }
     const [row] = (
       await db.query(
         `UPDATE tripbook.rooms SET revision=revision+1, trip=$1, title=$2 WHERE id=$3 AND revision=$4

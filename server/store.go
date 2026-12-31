@@ -177,6 +177,25 @@ func process(ctx context.Context, tx *sql.Tx, op string, req request, token []by
 		err = tx.QueryRowContext(ctx, "SELECT trip FROM rooms WHERE id=?", room).Scan(&trip)
 		return object{"trip": json.RawMessage(trip), "revision": rev}, err
 	case writeTrip:
+		// Check the same revision as the CAS, inside its transaction. Missing
+		// fields from a legacy client must not erase a lock or an unlock.
+		if !req.hasPlanLock {
+			var previous []byte
+			err = tx.QueryRowContext(ctx, "SELECT trip FROM rooms WHERE id=? AND revision=?", room, req.Revision).Scan(&previous)
+			if errors.Is(err, sql.ErrNoRows) {
+				return nil, failure{409, "conflict"}
+			}
+			if err != nil {
+				return nil, err
+			}
+			var old map[string]json.RawMessage
+			if err := json.Unmarshal(previous, &old); err != nil {
+				return nil, err
+			}
+			if _, present := old["planLock"]; present {
+				return nil, failure{409, "upgrade_required"}
+			}
+		}
 		var rev int64
 		err = tx.QueryRowContext(ctx, `UPDATE rooms SET revision=revision+1,trip=?
 			WHERE id=? AND revision=? RETURNING revision`, []byte(req.Trip), room, req.Revision).Scan(&rev)

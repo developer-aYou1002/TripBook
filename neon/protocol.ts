@@ -84,6 +84,20 @@ function journal(value: unknown, island: boolean) {
   }
 }
 
+// The lock is shared trip content, separate from the local active tab. An
+// explicit unlock survives later edits, even if only one custom plan remains.
+function planLock(trip: Row) {
+  const { planLock: key, plans, kind } = trip;
+  if (kind === 'nanao') {
+    if (key !== 'none' && key !== 'A' && key !== 'B') invalid();
+    return;
+  }
+  if (kind !== 'custom' || !Array.isArray(plans) || plans.length < 1 || plans.length > 8) invalid();
+  if (key === 'none') return;
+  if (typeof key !== 'string' || !/^[0-7]$/.test(key) || plans.length < 2 || !isObject(plans[Number(key)]))
+    invalid();
+}
+
 // Check bytes while reading as Content-Length may be missing.
 export async function payload(req: Request, op: Operation) {
   const type = req.headers.get('content-type');
@@ -122,9 +136,11 @@ export async function payload(req: Request, op: Operation) {
   }
   if (fields.includes('trip')) {
     if (!isObject(body.trip)) invalid();
-    // Only set this internal flag after checking the request field allowlist.
+    // Only set these internal flags after checking the request field allowlist.
     body.hasJournal = Object.hasOwn(body.trip, 'journal');
     if (body.hasJournal) journal(body.trip.journal, body.trip.kind === 'nanao');
+    body.hasPlanLock = Object.hasOwn(body.trip, 'planLock');
+    if (body.hasPlanLock) planLock(body.trip);
     let trip: string;
     try {
       trip = JSON.stringify(body.trip);
