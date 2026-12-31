@@ -32,8 +32,8 @@ jobs:
           python tests/windows-server-package.py
       - name: Restore, authenticate and test persistence in the actual extracted package
         run: |
-          Expand-Archive -Path build/TripBook-v3.14.1-Windows-x64.zip -DestinationPath build/win
-          $env:TRIPBOOK_PACKAGE=(Resolve-Path "build/win/TripBook-Server-3141").Path
+          Expand-Archive -Path build/TripBook-v3.15.0-Windows-x64.zip -DestinationPath build/win
+          $env:TRIPBOOK_PACKAGE=(Resolve-Path "build/win/TripBook-Server-3150").Path
           # Exercise the shipped runtime. The runner default may predate node:crypto Argon2.
           & "$env:TRIPBOOK_PACKAGE/runtime/node.exe" --test neon/api.test.ts
           if ($LASTEXITCODE -ne 0) { exit 1 }

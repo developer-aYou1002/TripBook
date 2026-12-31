@@ -69,7 +69,7 @@ test('automatic detection, backup failure, actual rollback, upgrade and next boo
   const module=name=>join(dir,'deploy/windows-server',name+'.mjs');
   const {version}=JSON.parse(await readFile(join(source,'update.json')));
   await validateProgram(source,version);
-  const old='3.14.0';
+  const old='3.14.1';
   const zip=resolve('build/TripBook-v'+version+'-Windows-x64.zip');
   // In the isolated OLD copy only: feed the real ZIP to the normal verifier.
   // No custom source URL, test switch or credential is exposed in the product.

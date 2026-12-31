@@ -85,7 +85,7 @@ test('Windows x64 package: install once, sign up, verify persistence and restore
     await server.close();
     server=await start({...options,root});
     const info=server.status();
-    assert.equal(info.version,'3.14.1');
+    assert.equal(info.version,'3.15.0');
     assert.equal(info.running,true);
     assert.equal(info.origin,origin);
     assert.deepEqual(await readFile(join(root,'settings.dpapi')),config);
@@ -121,7 +121,19 @@ test('Windows x64 package: install once, sign up, verify persistence and restore
     server=await start({...options,root});
     const invite=await call('auth/invite',{days:'1',uses:'1'},user.token);
     const member={...who,username:'guest380',password:newKey()};
-    const a=await call('auth/register',{...member,inviteCode:invite.inviteCode});
+    // Preflight contains no form data. An obsolete Host or Origin fails
+    // before registration, and must never spend a use of the private link.
+    for(const [host,ref] of [['stale.example.invalid',origin],[hostname,'https://stale.example.invalid']]){
+      const denied=await mobile(server,'/v1/auth/register',{probe:'connection'},null,host,ref);
+      assert.equal(denied.code,403);assert.equal(denied.text,'');
+    }
+    const probe=await mobile(server,'/v1/auth/register',{probe:'connection'});
+    assert.equal(probe.code,200);assert.equal(JSON.parse(probe.text).registration,'invite');
+    assert.equal((await call('auth/invites',null,user.token)).invites.find(x=>x.id===invite.id).remaining,1);
+    const inviteCode=invite.inviteCode.replaceAll('-','');
+    const a=await call('auth/register',{...member,inviteCode});
+    const spent=await mobile(server,'/v1/auth/register',{...member,inviteCode,username:'otherGuest'});
+    assert.equal(spent.code,403);assert.equal(JSON.parse(spent.text).error,'invalid_invite_code');
     const b=await call('auth/login',{...member,device:'第二台'});
     const check=t=>call('ai/policy',{},t);
     assert.equal((await check(a.token)).mode,'personal');

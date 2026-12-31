@@ -40,7 +40,7 @@ with tempfile.TemporaryDirectory() as tmp:
             if not i:
                 assert not get('status')['running']
                 assert get('install',bytes.fromhex(buf))['running']
-            assert get('status')['version']=='3.14.1'
+            assert get('status')['version']=='3.15.0'
             assert get('status')['running']
             finish(run('一键启动'))
             assert json.loads(state.read_bytes())['key']==key
@@ -57,7 +57,7 @@ with tempfile.TemporaryDirectory() as tmp:
     old=Path(tmp)/'earlier launch'
     shutil.copytree(root,old)
     script=old/'deploy/windows-server/server.mjs'
-    script.write_text(script.read_text('utf8').replace("VERSION='3.14.1'", "VERSION='3.14.0'"),encoding='utf8')
+    script.write_text(script.read_text('utf8').replace("VERSION='3.15.0'", "VERSION='3.14.1'"),encoding='utf8')
     first=run('一键启动',old)
     for _ in range(800):
         if state.exists() and state.stat().st_size:break
@@ -76,7 +76,7 @@ with tempfile.TemporaryDirectory() as tmp:
         finish(first)
         finish(run('打开管理页'))
         info=get('status')
-        assert info['running'] and info['version']=='3.14.1'
+        assert info['running'] and info['version']=='3.15.0'
         assert (state.parent/'settings.dpapi').read_bytes()==dp
         assert any(f.read_bytes()==dp for f in (state.parent/'backups').glob('*.tbk.settings.dpapi'))
     finally:

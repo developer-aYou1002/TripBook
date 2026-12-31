@@ -18,8 +18,8 @@ from zipfile import ZIP_DEFLATED, BadZipFile, ZipFile, ZipInfo
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 BUILD = ROOT / "build"
-ARCHIVE = "TripBook-v3.14.1-Windows-x64.zip"
-PREFIX = "TripBook-Server-3141/"
+ARCHIVE = "TripBook-v3.15.0-Windows-x64.zip"
+PREFIX = "TripBook-Server-3150/"
 PG = "postgresql-17.12-1-windows-x64-binaries.zip"
 PG_URL = "https://get.enterprisedb.com/postgresql/" + PG
 PG_SHA256 = "a2cd8a774389347b70be7748ac4a37ef43cb6ee539c5fc3e85ae264b15e4a04c"
@@ -113,7 +113,7 @@ def inputs():
     for name in ("一键启动.cmd", "一键更新.cmd", "停止服务.cmd", "打开管理页.cmd", "立即备份.cmd"):
         yield name, text(HERE / "launchers" / name).replace("\n", "\r\n").encode("ascii")
     yield "update.json", json.dumps({
-        "product": "TripBook-Windows-x64", "version": "3.14.1", "handler": 1,
+        "product": "TripBook-Windows-x64", "version": "3.15.0", "handler": 1,
         "postgres": 17, "dataFormat": 1, "rollbackSafe": True
     }, sort_keys=True).encode("ascii")
     yield from web_files()

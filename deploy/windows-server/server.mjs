@@ -11,7 +11,7 @@ import {openSnapshot,newKey} from './snapshot.mjs';
 
 import {createUpdater,backupSettings} from './updater.mjs';
 
-export const VERSION='3.14.1';
+export const VERSION='3.15.0';
 const local='127.0.0.1';
 const text='text/plain; charset=utf-8';
 function send(res,code,body='',type=text){
