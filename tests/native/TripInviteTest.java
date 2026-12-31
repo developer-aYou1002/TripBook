@@ -33,6 +33,31 @@ public final class TripInviteTest {
                 link.replace("/join","/join/../join"),link.replace("/join","/join%2F"),link.replace("/join","/"),
                 link.replace("/join","/other"),link.replace("/join","/join?fake"),custom})
             require(TripInvite.fromView(bad).isEmpty());
+        String ticket="ABCD1234EFGH5678JKMN",target=host+"/#register="+ticket;
+        String nativeLink="tripbook://register/example.invalid:8080/"+ticket;
+        TripInvite.Registration ready=TripInvite.registrationView(nativeLink);
+        require(ready!=null&&ready.origin.equals(host)&&ready.code.equals(ticket)&&ready.link().equals(target));
+        require(TripInvite.registration(ready.link()).link().equals(target));
+        require(TripInvite.configuration(target).equals(target));
+        require(TripInvite.configuration(config).equals(host));
+        require(TripInvite.configuration(custom).isEmpty());
+        require(TripInvite.setup(target).isEmpty()&&TripInvite.code(host,target).isEmpty()&&TripInvite.fromView(host,target).isEmpty());
+        require(TripInvite.registration("https://ExAmPle.invalid:443/#register="+ticket).origin.equals("https://example.invalid"));
+        require(TripInvite.registrationView("tripbook://register/127.0.0.1:8192/"+ticket).origin.equals("https://127.0.0.1:8192"));
+        for(String bad:new String[]{null,"",ticket,link,custom,config,host,host+"/?register="+ticket,
+                target+"!",target+"/",target+"\n",target+"#extra",target+"?more",target.replace("/#","//#"),
+                target.replace("https://","http://"),target.replace("example.","user@example."),
+                target.replace("example.","example.invalid/path/"),target.replace(":8080",":65536"),
+                target.replace(":8080",":0"),target.replace(":8080",":08080"),target.replace("AB","aB"),
+                target.replace("example.","other.invalid?x=example."),target.replace("/#","/%23"),nativeLink})
+            require(TripInvite.registration(bad)==null);
+        for(String bad:new String[]{null,"",ticket,target,config,custom,nativeLink+"?more",nativeLink+"#extra",
+                nativeLink.replace("register/","registerx/"),nativeLink.replace("register/","register//"),
+                nativeLink.replace("register/","user@register/"),nativeLink.replace("8080/","8080/../"),
+                nativeLink.replace("8080/","8080%2F"),nativeLink.replace("example.","example.org@evil."),
+                nativeLink.replace("8080","99999"),nativeLink+"\n",nativeLink.replace("AB"," A")})
+            require(TripInvite.registrationView(bad)==null);
+        System.out.println("OK registration: dedicated HTTPS fragment, app handoff and QR import, strict host and purpose");
         System.out.println("OK Android HTTPS invites and setup: origin, port, fragment, exact path and code");
     }
 }

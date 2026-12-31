@@ -50,12 +50,18 @@ public final class InviteDecoderTest {
         String host="https://private.example.invalid:4422",setup=host+"/#tripbook-setup";
         String invite=TripInvite.link(host,SAMPLE);
         InviteDecoder configReader=new InviteDecoder(TripInvite.ORIGIN,true);
+        String register=host+"/#register=ABCD1234EFGH5678JKLM";
+        picture(configReader,register,register,324,false);
+        picture(configReader,register,register,324,true);
+        picture(configReader,register+"?",InviteDecoder.INVALID,324,false);
+        picture(configReader,register.replace("https:","http:"),InviteDecoder.INVALID,324,false);
         picture(configReader,host,host,320,false);
         picture(configReader,setup,host,320,true);
         picture(configReader,invite,InviteDecoder.INVALID,320,false);
         picture(configReader,LINK,InviteDecoder.INVALID,320,false);
         picture(configReader,host+"/#check=test",InviteDecoder.INVALID,320,false);
         InviteDecoder travelReader=new InviteDecoder(host,false);
+        picture(travelReader,register,InviteDecoder.INVALID,324,false);
         picture(travelReader,invite,SAMPLE,320,false);
         picture(travelReader,invite.replace(":4422",":4423"),InviteDecoder.OTHER,320,false);
         picture(travelReader,LINK,InviteDecoder.OTHER,320,false);
@@ -89,6 +95,6 @@ public final class InviteDecoderTest {
         picture("not a travel invitation",InviteDecoder.INVALID,240,false);
         check("",reader.photo(new byte[640*480],640,480));
         check("",reader.photo(new byte[1000],1600,1600));
-        System.out.println("OK QR scanner: private setup and invite mode separation, port checks, rotation, row/pixel strides, screenshots, inverted QR, foreign links, malformed codes and blank images");
+        System.out.println("OK QR scanner: private setup, registration and travel invitation separation, port checks, rotation, row/pixel strides, screenshots, inverted QR, foreign links, malformed codes and blank images");
     }
 }

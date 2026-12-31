@@ -47,7 +47,7 @@ public final class ScanActivity extends Activity implements ScanCamera.Listener 
     private String pending;
     private boolean setup;
     private String origin;
-    private String guide(){return setup?"把管理员提供的服务器配置二维码放入框内":"把旅伴的邀请二维码放入框内";}
+    private String guide(){return setup?"请扫描注册链接或服务器配置二维码":"把旅伴的邀请二维码放入框内";}
     private String alternative(){return setup?"也可以选择配置截图，或手动粘贴地址":"也可以选择邀请截图，或粘贴邀请链接";}
     private boolean permitted(){return checkSelfPermission(Manifest.permission.CAMERA)==PackageManager.PERMISSION_GRANTED;}
 
@@ -195,9 +195,9 @@ public final class ScanActivity extends Activity implements ScanCamera.Listener 
         if(done)return;
         if(!active){pending=result;return;}
         if(setup){
-            String address=TripInvite.setup(result);
+            String address=TripInvite.configuration(result);
             if(!address.isEmpty())finishWith(RESULT_OK,new Intent().putExtra("address",address));
-            else warn("请使用服务器配置二维码，旅行邀请不能用来切换服务");
+            else warn("请扫描注册链接或服务器配置码，旅行邀请不能用来切换服务");
         }else if(InviteDecoder.valid(result))finishWith(RESULT_OK,new Intent().putExtra("code",result).putExtra("service",origin));
         else if(InviteDecoder.OTHER.equals(result))warn("这份邀请来自其他服务，请先核对账号服务器");
         else if(InviteDecoder.INVALID.equals(result))warn("这不是旅行手记的有效邀请，请重新扫码");

@@ -1,6 +1,6 @@
 package cn.niko.tripbook;
 
-/** Invite URLs are data only. Never use an incoming URL as the server address. */
+/** Travel invitations never select a server. Registration offers require separate confirmation. */
 final class TripInvite {
     private TripInvite() {}
     // Public HTTPS endpoint. No privileged credentials are part of an APK.
@@ -44,5 +44,37 @@ final class TripInvite {
             if(s.endsWith("/"))return "";
         }
         try{return SyncTransport.origin(s);}catch(SyncTransport.Failure invalid){return "";}
+    }
+
+    // Process memory only. Keep the one-time code out of HTTP requests until
+    // the user has confirmed the destination and actually submits the form.
+    static final class Registration {
+        final String origin,code;
+        private Registration(String origin,String code){this.origin=origin;this.code=code;}
+        String link(){return origin+"/#register="+code;}
+    }
+    private static Registration registration(String authority,String code){
+        if(!code.matches("[A-Z0-9]{20}")||authority.length()>260||
+            !authority.matches("[A-Za-z0-9.-]+(?::[1-9][0-9]{0,4})?"))return null;
+        try{return new Registration(SyncTransport.origin("https://"+authority),code);}
+        catch(SyncTransport.Failure bad){return null;}
+    }
+    static Registration registration(String link){
+        if(link==null||link.length()>512||!link.startsWith("https://"))return null;
+        String marker="/#register=";
+        int i=link.indexOf(marker,8);
+        return i<=8?null:registration(link.substring(8,i),link.substring(i+marker.length()));
+    }
+    // Explicit VIEW intents still pass through this parser even when their URI
+    // didn't match the manifest. Never decode or follow user-supplied paths.
+    static Registration registrationView(String uri){
+        String prefix="tripbook://register/";
+        if(uri==null||uri.length()>512||!uri.startsWith(prefix))return null;
+        int i=uri.indexOf('/',prefix.length());
+        return i<0?null:registration(uri.substring(prefix.length(),i),uri.substring(i+1));
+    }
+    static String configuration(String input){
+        Registration r=registration(input);
+        return r==null?setup(input):r.link();
     }
 }

@@ -45,6 +45,24 @@ final class AccountStore {
             throw new IOException();
         return "已切换账号服务器。原服务的登录和本机资料已保留。";
     }
+    // Called only after the recipient accepts the displayed origin. Probe
+    // anonymously and leave the current profile untouched on any failure.
+    String prepareRegistration(TripInvite.Registration invite)throws Exception{
+        String target=invite.origin;
+        if(!current()||active())throw new SyncTransport.Failure(0,"请先完成当前账号操作，再使用注册链接。");
+        String slot=services.getString("slot."+target,"");
+        if(TripInvite.ORIGIN.equals(target)||!slot.isEmpty()){
+            String file=TripInvite.ORIGIN.equals(target)?"account.profile":"account.profile."+slot;
+            if(!context.getSharedPreferences(file,Context.MODE_PRIVATE).getString("session","").isEmpty())
+                throw new SyncTransport.Failure(0,"这台设备已有该服务的登录记录。请先切换到该服务，核对账号后再注册。");
+        }
+        SyncTransport candidate=new SyncTransport(target);
+        candidate.health();
+        candidate.checkRegistration();
+        if(active()||!current())throw invalid();
+        if(!origin.equals(target))select(target);
+        return invite.code;
+    }
     private String permission(){return "library."+origin+"/"+identity();}
     boolean approved(){return builtIn()||"yes".equals(services.getString(permission(),""));}
     boolean approve(){return available()&&(approved()||services.edit().putString(permission(),"yes").commit());}

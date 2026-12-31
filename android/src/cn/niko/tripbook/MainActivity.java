@@ -72,6 +72,7 @@ public final class MainActivity extends Activity {
     // Delivery is transient. Never send a link, administrator key or invitation to
     // WebView, savedInstanceState, preferences or the Android activity history.
     private String incoming="";
+    private TripInvite.Registration pendingRegistration;
     private boolean inFront,changingPage,explainedWait,manualJoin;
     private long inviteReceived;
     private final Runnable invitation=this::presentInvitation;
@@ -138,12 +139,17 @@ public final class MainActivity extends Activity {
     void authenticated(){
         if(locking||isFinishing()||isDestroyed())return;
         AccountStore session=sync.account;
+        if(pendingRegistration!=null&&session.active()){
+            pendingRegistration=null;
+            toast("你已登录。请先退出当前账号，再打开注册链接。");
+        }
         if(session.available()&&!session.approved()&&!UserSpace.known(getApplicationContext(),session.identity())){
             if(!session.approve()){toast("未能保存服务器选择，请检查存储空间。");finish();return;}
         }
         if(!session.available()||!session.approved()||session.needsSetup()||UserSpace.needsChoice(getApplicationContext(),session.identity())){
             frame.removeAllViews();
-            sync.panel.gate(frame);
+            sync.panel.gate(frame,"");
+            presentRegistration();
             return;
         }
         try{space=UserSpace.open(getApplicationContext(),session.identity());}
@@ -325,6 +331,7 @@ public final class MainActivity extends Activity {
     @Override protected void onNewIntent(Intent next){
         super.onNewIntent(next);
         readInvitation(next);
+        presentRegistration();
         if(locked()&&invited())toast("已收到旅行邀请，请先登录。");
         scheduleInvite(0);
     }
@@ -334,9 +341,30 @@ public final class MainActivity extends Activity {
         in.setData(null);
         setIntent(new Intent(this,MainActivity.class).setAction(Intent.ACTION_MAIN));
         if((in.getFlags()&Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY)!=0)return;
+        TripInvite.Registration invite=TripInvite.registrationView(url);
+        if(invite!=null){pendingRegistration=invite;return;}
         String code=TripInvite.fromView(AccountStore.selected(getApplicationContext()),url);
         if(code.isEmpty()){toast("邀请链接不完整，请复制完整链接或使用邀请码。");return;}
         queueInvitation(code,false);
+    }
+    private void presentRegistration(){
+        if(pendingRegistration==null||!inFront||locking||sync==null||isFinishing()||isDestroyed())return;
+        if(locked()&&!sync.panel.showing())return; // Login bootstrap still in progress.
+        TripInvite.Registration invite=pendingRegistration;pendingRegistration=null;
+        sync.panel.offerRegistration(invite);
+    }
+    // Rebind the login gate to the selected service entirely in memory. No
+    // draft, credential or pending travel invitation is sent to another host.
+    void registerAtSelectedService(SyncManager previous,String code){
+        if(!locked()||locking||sync!=previous||isFinishing()||isDestroyed())return;
+        if(!previous.account.origin.equals(AccountStore.selected(getApplicationContext()))){
+            incoming="";manualJoin=false;
+        }
+        sync.close();
+        sync=new SyncManager(this,null);
+        frame.removeAllViews();
+        sync.panel.gate(frame,code);
+        sync.foreground(inFront);
     }
     void scanInvite(){
         if(!readyForSharing(true)||sync==null||sync.panel.showing()||pending!=0)return;
@@ -382,7 +410,7 @@ public final class MainActivity extends Activity {
         scheduleInvite(elapsed<4000?200:1000);
     }
     @Override protected void onResume(){
-        super.onResume();inFront=true;scheduleInvite(80);
+        super.onResume();inFront=true;scheduleInvite(80);presentRegistration();
         if(access!=null)access.foreground(true);
     }
     @Override protected void onPause(){
@@ -432,7 +460,7 @@ public final class MainActivity extends Activity {
         if(data!=null)data.flushOnStop();
     }
     @Override protected void onDestroy(){
-        incoming="";
+        incoming="";pendingRegistration=null;
         if(web!=null)web.removeCallbacks(invitation);
         if(sync!=null)sync.close();
         syncResults.clear();
@@ -525,7 +553,7 @@ public final class MainActivity extends Activity {
         if(request==SCAN_SETUP){
             java.util.function.Consumer<String> done=setupResult;setupResult=null;
             if(!locking&&done!=null&&result==RESULT_OK&&intent!=null){
-                String address=TripInvite.setup(intent.getStringExtra("address"));
+                String address=TripInvite.configuration(intent.getStringExtra("address"));
                 intent.removeExtra("address");
                 if(!address.isEmpty())done.accept(address);
             }

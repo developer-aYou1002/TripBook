@@ -38,6 +38,9 @@ public final class AccountTest {
         expectedMethod=method;bearer=key==null?null:"Bearer "+key;expectedStatus=status;reply=raw;
     }
     private static final class Stub extends HttpsURLConnection {
+        // Capture this response before a callback queues the next request.
+        private final String response=reply;
+        private final int status=expectedStatus;
         ByteArrayOutputStream sent=new ByteArrayOutputStream();
         Stub(URL url){super(url);}
         public void connect(){}
@@ -53,13 +56,13 @@ public final class AccountTest {
             check(java.util.Objects.equals(bearer,getRequestProperty("Authorization")));
             check(!sent.toString().contains(AUTH));
             expectedPath=null;requests++;
-            if(expectedStatus==0)throw new ConnectException("simulated shutdown");
+            if(status==0)throw new ConnectException("simulated shutdown");
             if(beforeReply!=null){Runnable fn=beforeReply;beforeReply=null;fn.run();}
-            return expectedStatus;
+            return status;
         }
-        public InputStream getErrorStream(){return new ByteArrayInputStream(reply.getBytes(java.nio.charset.StandardCharsets.UTF_8));}
+        public InputStream getErrorStream(){return new ByteArrayInputStream(response.getBytes(java.nio.charset.StandardCharsets.UTF_8));}
         public InputStream getInputStream()throws IOException{
-            return new ByteArrayInputStream(reply.getBytes("UTF-8"));
+            return new ByteArrayInputStream(response.getBytes("UTF-8"));
         }
     }
     private static final class Travel implements SyncSession.Engine {
@@ -732,6 +735,54 @@ public final class AccountTest {
         check(expectedPath==null);
     }
 
+    private static void registrationLink()throws Exception{
+        android.content.Context phone=new android.content.Context();
+        AccountStore builtIn=new AccountStore(phone,null);
+        String origin="https://team.invalid:4588",code="ABCD1234EFGH5678JKMN";
+        int start=requests;
+        TripInvite.Registration invite=TripInvite.registration(origin+"/#register="+code);
+        check(requests==start&&builtIn.builtIn());
+        String health=new JSONObject().put("service","tripbook").put("protocol",1).toString();
+        expectAt(origin,"GET","health",null,200,health);
+        beforeReply=()->{
+            check(last.sent.size()==0);
+            expectAt(origin,"POST","auth/register",null,403,"Access Denied");
+        };
+        denied("注册请求被拒绝",()->builtIn.prepareRegistration(invite));
+        check(sent().length()==1&&sent().getString("probe").equals("connection"));
+        check(AccountStore.selected(phone).equals(TripInvite.ORIGIN));
+        expectAt(origin,"GET","health",null,200,health);
+        beforeReply=()->{
+            check(last.sent.size()==0);
+            expectAt(origin,"POST","auth/register",null,200,"{\"service\":\"tripbook\",\"registration\":\"invite\"}");
+        };
+        String prefill=builtIn.prepareRegistration(invite);
+        check(prefill.equals(code)&&requests==start+4&&expectedPath==null);
+        check(sent().length()==1&&sent().getString("probe").equals("connection"));
+        check(AccountStore.selected(phone).equals(origin));
+        android.content.SharedPreferences prefs=phone.getSharedPreferences("account.services",0);
+        check(!prefs.values.toString().contains(code));
+        AccountStore connected=new AccountStore(phone,null);
+        check(!connected.active()&&connected.origin.equals(origin));
+        String user="Traveler",password="new test credential";
+        String recovery="ABCD-"+"1234-".repeat(6)+"HHHH";
+        JSONObject login=new JSONObject().put("account","enrolled").put("username",user).put("token",AUTH)
+            .put("expires",System.currentTimeMillis()+60000).put("recoveryCode",recovery);
+        expectAt(origin,"POST","auth/register",null,200,login.toString());
+        check(recovery.equals(connected.signIn(user,password,"旅伴手机",prefill)));
+        check(sent().length()==4&&sent().getString("inviteCode").equals(prefill));
+        check(!phone.getSharedPreferences("account.profile."+prefs.getString("slot."+origin,""),0).values.toString().contains(code));
+        int registered=requests;
+        rejected(0,()->connected.prepareRegistration(invite));
+        connected.select(TripInvite.ORIGIN);
+        AccountStore restored=new AccountStore(phone,null);
+        rejected(0,()->restored.prepareRegistration(invite));
+        check(requests==registered&&AccountStore.selected(phone).equals(TripInvite.ORIGIN));
+        restored.select(origin);
+        AccountStore previous=new AccountStore(phone,null);
+        check(previous.available());
+        previous.logout(true);
+    }
     public static void main(String[] args)throws Exception{
         URL.setURLStreamHandlerFactory(protocol->new URLStreamHandler(){
             protected URLConnection openConnection(URL url){return last=new Stub(url);}
@@ -754,6 +805,8 @@ public final class AccountTest {
         }
         rejected(401,()->api.account("auth/change",null,new JSONObject()));
         rejected(401,()->api.account("auth/reset",AUTH,new JSONObject()));
+        registrationLink();
+        System.out.println("OK signup link: anonymous probes, safe switching, code submitted only on demand, prior accounts intact");
         unifiedApi();
         System.out.println("OK Android API management: independent grants, per-member limits, usage, warnings, protected AMap requests and revocation");
         aiPolicy();

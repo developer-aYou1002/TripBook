@@ -63,12 +63,21 @@ final class SyncPanel {
         k.pad(footer,16,10);k.add(frame,footer);
     }
     // Full-screen native gate. No dismissable dialog or trip underneath.
-    void gate(FrameLayout target){
+    void gate(FrameLayout target,String registration){
         embedded=true;
         LinearLayout frame=k.col();frame.setBackgroundColor(BG);compose(frame);
         int width=Math.min(k.dp(540),ctx.getResources().getDisplayMetrics().widthPixels);
         target.addView(frame,new FrameLayout.LayoutParams(width,MATCH,Gravity.CENTER_HORIZONTAL));
-        new AccountPanel(this,sync,body,ctx).welcome();
+        AccountPanel page=new AccountPanel(this,sync,body,ctx);
+        if(registration.isEmpty()||sync.account.active())page.welcome();
+        else page.registerWithCode(registration);
+    }
+    void offerRegistration(TripInvite.Registration invite){
+        if(!embedded||busy||sync.account.active()){
+            Toast.makeText(ctx,"请在未登录时打开注册链接。当前账号和资料未变更。",Toast.LENGTH_LONG).show();
+            return;
+        }
+        new AccountPanel(this,sync,body,ctx).confirmRegistration(invite);
     }
     void landing(){if(embedded)bar.setVisibility(View.GONE);}
     void topAction(View action){endTool.addView(action,k.dp(48),k.dp(48));}

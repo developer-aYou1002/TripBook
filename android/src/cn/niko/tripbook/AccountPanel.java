@@ -1,5 +1,7 @@
 package cn.niko.tripbook;
 
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
@@ -166,7 +168,7 @@ final class AccountPanel {
         k.flex(row,k.text(account.origin,13,LINK,true));k.add(form,row,9);
     }
     private void registrationHelp(){
-        p.confirm("注册帮助","请向管理员索取注册码。管理员码也填在「注册邀请码」，旅行邀请不能用于注册。\n\n"
+        p.confirm("注册帮助","请向管理员索取注册链接。粘贴链接可自动配置服务器并填入邀请码。若只收到注册码，先用右上角齿轮确认双方的账号服务器一致。旅行邀请不能用于注册。\n\n"
                 +"请记住用户名，注册后保存一次性恢复码。\n\n检查连接不发送账号、密码或邀请码。","检查注册连接",this::connectionCheck);
     }
     private void connectionCheck(){
@@ -183,6 +185,32 @@ final class AccountPanel {
             return "注册服务连接正常。检查未提交表单，也没有使用邀请码。";
         },notice->p.message(notice,false));
     }
+    // Access plain text only on a deliberate tap. Never resolve clipboard URIs.
+    private void pasteRegistration(){
+        CharSequence text=null;
+        try{
+            ClipData clip=ctx.getSystemService(ClipboardManager.class).getPrimaryClip();
+            if(clip!=null&&clip.getItemCount()==1)text=clip.getItemAt(0).getText();
+        }catch(SecurityException ignored){}
+        TripInvite.Registration invite=text!=null&&text.length()<=512?
+            TripInvite.registration(AccountInput.trim(text.toString())):null;
+        if(invite==null){
+            p.message("请复制管理员发来的完整注册链接。只有 20 位注册码时，请先核对账号服务器，再填写注册码。",true);
+            return;
+        }
+        confirmRegistration(invite);
+    }
+    void confirmRegistration(TripInvite.Registration invite){
+        if(!ctx.locked()||account.active()){
+            p.message("请在未登录时打开注册链接。当前账号和资料未变更。",true);return;
+        }
+        String host=invite.origin;
+        boolean changing=!host.equals(account.origin);
+        p.confirm("使用此链接注册？",host+"\n\n请向管理员核对域名和端口。检测通过后，"+
+            (changing?"切换到此服务，清空未提交的表单并":"")+"自动填入注册码。检测不会发送账号、密码或注册码。",
+            "确认并检测",()->p.task("正在检查服务和注册接口…",()->account.prepareRegistration(invite),
+                code->ctx.registerAtSelectedService(sync,code)));
+    }
     private void serverEntry(LinearLayout c,Runnable back){
         p.option(c,"server","账号服务器","",account.builtIn()?"默认":"自定义",()->server(back));
     }
@@ -192,15 +220,18 @@ final class AccountPanel {
         LinearLayout c=card(account.builtIn()?"默认服务":"私人服务");
         k.add(c,k.text(account.origin,14,BLUE,true),7);
         LinearLayout form=group();k.pad(form,15,11);
-        EditText field=p.field(form,"服务地址或配置链接","","https://域名:端口",0,false);
+        EditText field=p.field(form,"服务地址或配置链接","","HTTPS 地址、配置链接或注册链接",0,false);
         Runnable test=()->checkService(field.getText().toString());
         AccountFields.actions(test,field);
         p.line(form,p.button("扫码导入",false,()->ctx.scanSetup(value->{
             if(!field.isAttachedToWindow())return;
+            TripInvite.Registration invite=TripInvite.registration(value);
+            if(invite!=null){confirmRegistration(invite);return;}
             field.setText(value);
             p.message("已填入地址，请核对域名和端口，再点「检测连接」。",false);
         })),p.button("检测连接",true,test));
-        p.note(form,"只填可信地址，勿填密码或邀请码。检测不发送登录凭据，切换前会再次确认。");
+        if(!account.active())k.add(form,link("粘贴注册链接",this::pasteRegistration),4);
+        p.note(form,"只填可信链接，请勿填写密码。检测不发送登录凭据。");
         String previous=account.previous();
         if(!previous.isEmpty()&&!previous.equals(account.origin)&&!previous.equals(TripInvite.ORIGIN)){
             p.option(c,"clock","检测上次使用的服务",previous,()->checkService(previous));
@@ -208,6 +239,8 @@ final class AccountPanel {
         if(!account.builtIn())k.add(c,p.button("恢复默认服务",false,()->confirmService(TripInvite.ORIGIN,false)),9);
     }
     private void checkService(String input){
+        TripInvite.Registration invite=TripInvite.registration(AccountInput.trim(input));
+        if(invite!=null){confirmRegistration(invite);return;}
         String host=TripInvite.setup(input);
         if(host.isEmpty()){
             p.message("请粘贴 HTTPS 根地址或以 /#tripbook-setup 结尾的配置链接。不能带账号、参数或其他路径。",true);
@@ -257,9 +290,13 @@ final class AccountPanel {
         View rule=new View(ctx);rule.setBackgroundColor(LINE);links.addView(rule,k.dp(1),k.dp(15));
         k.flex(links,link("忘记密码",()->reset(name.getText().toString())));
         k.add(c,links,2);
+        k.add(c,k.divider());
+        k.add(c,link("粘贴注册链接",this::pasteRegistration));
     }
     private void register(boolean setup,String initial){register(setup,initial,account.device());}
-    private void register(boolean setup,String initial,String deviceName){
+    void registerWithCode(String code){register(false,"",account.device(),code);}
+    private void register(boolean setup,String initial,String deviceName){register(setup,initial,deviceName,"");}
+    private void register(boolean setup,String initial,String deviceName,String invitedCode){
         p.section(setup?"设置登录信息":"注册账号",false);
         if(!setup){
             FrameLayout help=k.tool("help","注册帮助",null);
@@ -268,20 +305,25 @@ final class AccountPanel {
         FrameLayout settings=settings(false);p.topAction(settings);
         LinearLayout c=group();k.pad(c,15,9);
         privateAddress(c);
+        if(!setup&&invitedCode.isEmpty())k.add(c,link("粘贴注册链接",this::pasteRegistration));
         if(setup)p.note(c,"保留原账号的旅行、权限和本次登录，其他设备需重新登录。");
         EditText name=p.field(c,"用户名",initial,"3–24 个字，支持中文",0,false);
         p.back=()->{if(setup&&ctx.locked())ctx.finish();else if(setup)open("");else login(name.getText().toString());};
         EditText pass=password(c,"密码","10–128 个字符");
         EditText repeat=password(c,"确认密码","再次输入密码");
-        EditText invitation=setup?null:p.field(c,"注册邀请码","","20 位邀请码或管理员码",0,false);
+        EditText invitation=setup?null:p.field(c,"注册邀请码",invitedCode,"20 位邀请码或管理员码",0,false);
         EditText phone=setup?null:p.field(c,"设备名称",deviceName,"例如 我的手机",64,false);
         p.hit(settings,()->{
             String draft=name.getText().toString();
             String device=setup?deviceName:phone.getText().toString();
-            server(()->register(setup,draft,device));
+            server(()->register(setup,draft,device,invitedCode));
         });
         Runnable submit=()->{
             String username=AccountInput.trim(name.getText().toString()),password=pass.getText().toString();
+            if(!setup){
+                TripInvite.Registration invite=TripInvite.registration(AccountInput.trim(invitation.getText().toString()));
+                if(invite!=null){confirmRegistration(invite);return;}
+            }
             String device=setup?"":AccountInput.trim(phone.getText().toString());
             if(!validName(name,username)||!validPassword(pass,password,repeat)||(!setup&&!validDevice(phone,device)))return;
             String key=setup?"":AccountInput.invitation(invitation.getText().toString());
@@ -608,7 +650,23 @@ final class AccountPanel {
                 TextView value=k.text(formatted,16,LINK,true);k.bg(value,SKY,12);k.pad(value,8,16);
                 value.setGravity(Gravity.CENTER);k.add(card,value,12);
                 p.note(card,"仅显示一次  ·  "+date(result.optLong("expires"))+" 前可注册 "+result.optInt("remaining")+" 人");
-                k.add(card,p.button("复制注册邀请码",true,()->p.copy("注册邀请码",formatted,true)),12);
+                String url=account.origin+"/#register="+AccountInput.invitation(code);
+                p.note(card,"链接含服务器地址和注册码，仅私发给受邀人。");
+                k.add(card,k.text(account.origin,13,BLUE,true),5);
+                k.add(card,p.button("复制注册链接",true,()->p.copy("注册链接",url,true)),12);
+                k.add(card,p.button("复制注册邀请码",false,()->p.copy("注册邀请码",formatted,true)),8);
+                try{
+                    int size=Math.max(k.dp(162),320);
+                    ImageView qr=new ImageView(ctx);
+                    qr.setImageBitmap(InviteQr.bitmap(url,size));
+                    qr.setContentDescription("注册邀请二维码");
+                    qr.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                    LinearLayout.LayoutParams layout=new LinearLayout.LayoutParams(MATCH,k.dp(162));
+                    layout.topMargin=k.dp(14);card.addView(qr,layout);
+                    p.note(card,"也可在登录页右上角点齿轮，选择「扫码导入」。");
+                }catch(IllegalArgumentException unavailable){/* The link is still usable. */}
+                String id=result.optString("id","");
+                if(!id.isEmpty())p.note(card,"管理编号 "+id.substring(Math.max(0,id.length()-6)));
                 k.add(card,p.button("管理有效注册码",false,this::invitations),10);
             });
         },days,uses);
@@ -618,7 +676,7 @@ final class AccountPanel {
                 JSONObject item=list.optJSONObject(i);if(item==null)continue;
                 String id=item.optString("id"),expires=date(item.optLong("expires"));
                 String tail=id.substring(Math.max(0,id.length()-6));
-                LinearLayout row=p.details(group(),"ticket","尾号 "+tail+" · 余 "+item.optInt("remaining")+" 次",expires+" 到期");
+                LinearLayout row=p.details(group(),"ticket","编号 "+tail+" · 余 "+item.optInt("remaining")+" 次",expires+" 到期");
                 k.add(row,p.button("撤销注册码",false,()->p.confirm("撤销这个注册码？","已注册的账号不受影响。","确认撤销",
                     ()->run("正在撤销…",()->account.cancelCode(id),ok->invitations()))),8);
             }

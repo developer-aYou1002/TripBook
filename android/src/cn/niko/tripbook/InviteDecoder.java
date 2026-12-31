@@ -25,7 +25,7 @@ final class InviteDecoder {
     }
     private String check(String text){
         if(setup){
-            String address=TripInvite.setup(text);
+            String address=TripInvite.configuration(text);
             return address.isEmpty()?INVALID:address;
         }
         String code=TripInvite.code(origin,text);

@@ -242,7 +242,12 @@ final class SyncTransport {
             }
             int status=c.getResponseCode();
             if(status==204&&route.startsWith("trip?"))return null;
-            if(status!=200&&status!=201)throw error(status,route,(route.startsWith("auth/")||route.equals("join")||route.equals("ai/amap"))?reason(c):"");
+            if(status!=200&&status!=201){
+                String detail=(route.startsWith("auth/")||route.equals("join")||route.equals("ai/amap"))?reason(c):"";
+                if(status==403&&route.equals("auth/register")&&DEFAULT.equals(origin)&&!"invalid_invite_code".equals(detail))
+                    throw new Failure(403,"注册请求被拒绝（403）。当前连接默认服务。使用私人服务请粘贴管理员的注册链接，或点齿轮核对地址后再检查注册连接。");
+                throw error(status,route,detail);
+            }
             int limit=route.equals("ai/amap")?2*1024*1024:(route.equals("join")||route.startsWith("trip?")||route.equals("cloud/read")
                     ||route.equals("cloud/restore"))?MAX_WIRE:route.startsWith("ai/")?1024*1024:128*1024;
             if(c.getContentLengthLong()>limit)throw error(413,route);
