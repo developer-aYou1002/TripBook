@@ -180,6 +180,8 @@ function accountClient(){
  document.addEventListener('visibilitychange',()=>{if(document.hidden)clearPreviews()});
  window.addEventListener('pagehide',()=>{
    if(panel?.querySelector('.ts-password,.ts-rescue')){
+     const invite=panel.querySelector('input[name=registration]');
+     if(invite)invite.value='';
      scrub(panel);close();
    }
  });
@@ -239,7 +241,23 @@ function accountClient(){
    if(registered)return showRecovery(reply.recoveryCode,reply.username,'注册成功。恢复码可用一次，之后会生成新码。',finish);
    await finish();
  }
- function login(value='',next=null,register=false){
+ function registrationNote(card,readInvite){
+   const info=node('aside',card,undefined,'enroll');
+   node('strong',info,'核对服务器 · '+location.host);
+   if(/Android/i.test(navigator.userAgent)&&/^[a-z0-9.-]+(?::[0-9]+)?$/i.test(location.host)){
+     const row=group(info);
+     button(row,'打开安卓 App',()=>{
+       // Android resolves only this explicit package. Do not place the code in
+       // an external fallback URL or pass anything typed in the web form.
+       location.href='intent://register/'+location.host+'/'+readInvite()+'#Intent;scheme=tripbook;package=cn.niko.tripbook;end';
+     },'primary');
+     button(row,'复制注册链接',()=>copy(registerBase+readInvite(),'请在安卓 App 的登录页导入链接。'),'light');
+     hint(info,'打不开 App？复制链接到登录页，或在下方注册。');
+   }else if(/iPhone|iPad|iPod/i.test(navigator.userAgent)&&!navigator.standalone&&!matchMedia('(display-mode: standalone)').matches){
+     hint(info,'注册后可将本站添加到主屏幕。打开图标后用同一账号登录。');
+   }else hint(info,'已填好邀请码，请确认是管理员提供的地址。');
+ }
+ function login(value='',next=null,register=false,code=''){
    const main=layout(register?'注册':'登录',false);
    const sheet=main.closest('.ts-sheet');sheet.classList.add('ts-welcome');
    const hero=node('div',main,undefined,'scenery');
@@ -255,17 +273,34 @@ function accountClient(){
      if(!navigator.standalone&&!matchMedia('(display-mode: standalone)').matches)
        hint(notice,'iPhone 建议先用 Safari 分享到主屏幕，再从新图标登录。请保留旧图标。');
    }
+   const inviteValue=()=>invite.value.replace(/[\s-]/g,'').toUpperCase();
+   function readInvite(){
+     if(invite.value.includes('://'))checkField(invite,false,'仅接受本站注册链接。其他服务器请直接打开原链接。');
+     const token=inviteValue();
+     checkField(invite,/^[A-Z0-9]{20}$/.test(token),'请输入 20 位注册邀请码。旅行邀请链接用于登录后加入行程。');
+     return token;
+   }
+   if(register&&code)registrationNote(card,readInvite);
    const tabs=node('div',card,undefined,'switch');
    const user=nameField(card,value,register);
    for(const [title,mode] of [['登录',false],['注册',true]]){
-     const tab=button(tabs,title,()=>{if(mode!==register)login(user.value,next,mode)});
+     const tab=button(tabs,title,()=>{
+       if(mode===register)return;
+       const keep=register&&code?inviteValue():code;
+       login(user.value,next,mode,/^[A-Z0-9]{20}$/.test(keep)?keep:'');
+     });
      tab.setAttribute('aria-pressed',String(mode===register));
    }
    const password=register?null:passwordField(card,'密码','','current-password');
    const fresh=register?pair(card,'密码'):null;
-   const invite=register?field(card,'注册邀请码','text','20 位，可用管理员码',64):null;
+   const invite=register?field(card,'注册邀请码','text','20 位邀请码或本站注册链接',512):null;
    if(invite){
      invite.autocorrect='off';invite.name='registration';
+     invite.value=code;
+     invite.oninput=()=>{
+       const pasted=enrollment(invite.value.trim());
+       if(pasted)invite.value=pasted;
+     };
      decorate(invite,'ticket');
    }
    const options=node('div',card,undefined,'options');
@@ -290,9 +325,8 @@ function accountClient(){
      const username=user.value.trim(),name=device.value.trim();
      checkField(user,namePattern.test(username),username?nameGuide:'请输入用户名。');
      const secret=register?fresh.read():password.value;
-     const inviteCode=invite?.value.replace(/[\s-]/g,'').toUpperCase();
-     if(register)checkField(invite,/^[A-Z0-9]{20}$/.test(inviteCode),'请输入 20 位注册邀请码。旅行邀请链接用于登录后加入行程。');
-     else checkField(password,secret&&[...secret].length<=128,'请输入密码。');
+     const inviteCode=register?readInvite():null;
+     if(!register)checkField(password,secret&&[...secret].length<=128,'请输入密码。');
      checkField(device,name&&[...name].length<=64,'请填写设备名称。');
      ensure(!await localSetting('account'),changedUser);
      announce(register?'正在注册…':'正在登录…');
@@ -591,7 +625,13 @@ function accountClient(){
      node('small',card,'仅显示一次 · 编号 '+data.id.slice(-6));
      node('code',card,data.inviteCode);
      hint(card,'可用 '+data.remaining+' 次 · '+time(data.expires)+' 到期');
-     button(card,'复制注册邀请码',()=>copy(data.inviteCode,'已复制，请私下发送给受邀人。'),'primary');
+     if(location.protocol==='https:'){
+       const link=registerBase+data.inviteCode.replaceAll('-','');
+       node('strong',card,location.host);
+       hint(card,'链接含服务器地址和邀请码，请只私发给受邀人。');
+       button(card,'复制注册链接',()=>copy(link,'已复制注册链接，请私下发送。'),'primary');
+     }
+     button(card,'复制注册邀请码',()=>copy(data.inviteCode,'已复制，请私下发送给受邀人。'),location.protocol==='https:'?'plain':'primary');
      button(ticket,'完成',()=>manageInvites(user));
    },'primary');
    const rowTitle=node('h3',main,'有效邀请码');
@@ -950,5 +990,5 @@ function accountClient(){
    }
    announce(notice);
  }
- return {open,identity,bind,detach,request,verify,legacy,exact,profile:()=>currentProfile(),clear:eraseLogin,signOut:logout,signIn:next=>login('',next),create:(user,id,device)=>accountLink(user,{id},device)};
+ return {open,identity,bind,detach,request,verify,legacy,exact,profile:()=>currentProfile(),clear:eraseLogin,signOut:logout,signIn:(next,code='')=>login('',next,!!code,code),create:(user,id,device)=>accountLink(user,{id},device)};
 }

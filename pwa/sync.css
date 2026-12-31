@@ -240,6 +240,12 @@ html.ts-active,html.ts-active body{overflow:hidden}
 #tb-sync .ts-register .ts-scenery h2{font-size:33px}
 #tb-sync .ts-register .ts-card{gap:13px;padding:18px 28px 8px}
 #tb-sync .ts-register .ts-switch{margin-bottom:1px}
+#tb-sync .ts-enroll{
+  display:grid;gap:5px;padding:11px 13px;border-radius:15px;background:#edf4ff;
+  line-height:1.5;font-size:13px;color:#144898;
+}
+#tb-sync .ts-enroll .ts-buttons{margin:3px 0}
+#tb-sync .ts-enroll .ts-buttons button{min-height:42px;padding:7px 3px;font-size:14px;letter-spacing:0;border-radius:12px}
 #tb-sync .ts-register label{gap:6px}
 #tb-sync .ts-avatars{display:grid;grid-template-columns:repeat(3,1fr);gap:9px}
 #tb-sync .ts-avatars button{display:grid;justify-items:center;gap:6px;padding:9px 3px;font-size:13px;background:#f5f7f9;border:2px solid transparent}

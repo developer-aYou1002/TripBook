@@ -110,7 +110,7 @@ async function main(){
    await p.goto(current+'/');await ready();
    assert.equal(await p.evaluate(()=>allTrips.size),3);
    assert.equal(await p.locator('[data-a=webMove]').count(),0);
-   await go('files');await go('webSettings');await go('about');assert.match(await p.locator('#sheet').innerText(),/3\.14\.0/);
+   await go('files');await go('webSettings');await go('about');assert.match(await p.locator('#sheet').innerText(),/3\.15\.0/);
    await p.goto(current+'/join#t='+'b'.repeat(22));
    await sheet.getByText('收到同行邀请',{exact:true}).waitFor();
    assert.ok(!requests.includes('POST /v1/join'));

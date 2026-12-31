@@ -3,9 +3,22 @@
 ;(async()=>{
  /* storage */
  const seed=document.getElementById('guidePayload'),copy=!!seed?.textContent.trim();
- let invalid=false,pending='';
+ let invalid=false,pending='',registration;
+ // A registration link belongs to the origin already serving this page. Its
+ // code stays in this closure until the local account gate decides what to show.
+ const registerBase=location.origin+'/#register=';
+ function enrollment(link){
+   const code=link.slice(registerBase.length);
+   return location.protocol==='https:'&&link===registerBase+code&&/^[A-Z0-9]{20}$/.test(code)?code:'';
+ }
  if(seed&&!copy&&/^https?:$/.test(location.protocol)){
    function takeInvite(){
+     if(location.hash.startsWith('#register=')){
+       registration=enrollment(location.href);
+       history.replaceState(null,'','/');
+       window.dispatchEvent(new Event('tripregister'));
+       return;
+     }
      // The setup fragment only requests help. It never selects an API server.
      if(location.pathname==='/'&&!location.search&&location.hash==='#tripbook-setup'){
        history.replaceState(null,'','/');

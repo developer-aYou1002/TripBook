@@ -149,8 +149,27 @@ async function enterAccount(){
     button(main,'清除失效登录',async()=>cloud.clear((await localSetting('account'))?.tag),'danger');
     return entered;
   }
-  if(!user)cloud.signIn();
+  function receiveRegistration(){
+    const code=registration;
+    registration=undefined;
+    if(code===undefined)return;
+    if(user||activeLogin||!locked()){
+      // A link opened in a signed-in tab never replaces or logs out its account.
+      entered.then(()=>requestAnimationFrame(()=>{
+        if(typeof toast==='function')toast('已登录当前账号，未使用注册邀请。');
+      }));
+    }else if(!busy&&panel?.querySelector('.ts-welcome')){
+      if(!code)return announce('注册链接不完整，请重新打开管理员发来的原链接。',true);
+      if([...panel.querySelectorAll('.ts-field input')].some(input=>input.value)){
+        announce('已收到新邀请。使用后会清空已填的表单。');
+        button(panel.querySelector('[role=status]'),'使用新邀请',()=>cloud.signIn(null,code),'plain');
+      }else cloud.signIn(null,code);
+    }
+  }
+  window.addEventListener('tripregister',receiveRegistration);
+  if(!user){cloud.signIn();receiveRegistration()}
   else{
+    receiveRegistration();
     activeLogin=user;
     if(!user.scoped)await legacyAvailable(user,true);
     layout('旅行手记',false);announce('正在恢复登录…');
