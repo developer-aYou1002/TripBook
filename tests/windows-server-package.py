@@ -11,8 +11,8 @@ import tempfile
 from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
-ARCHIVE = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else ROOT / "build/TripBook-v3.14.0-Windows-x64.zip"
-PREFIX = "TripBook-Server-3140/"
+ARCHIVE = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else ROOT / "build/TripBook-v3.14.1-Windows-x64.zip"
+PREFIX = "TripBook-Server-3141/"
 WIN = os.name == "nt"
 PINS = {
     "runtime/node.exe": "48d1892809ac34d21aed7b21b3fbf6d6a4273b34a6637215e02f2d8fcefcb38e",
@@ -51,7 +51,7 @@ def extract(folder):
                  "pg/share/timezone/Asia/Shanghai", "pg/share/extension/plpgsql.control",
                  "neon/auth.sql", "neon/schema.sql", "pwa/qr.js"):
         assert (base / path).is_file(), path
-    assert {f.name for f in base.glob("*.cmd")} == {"一键启动.cmd", "停止服务.cmd", "打开管理页.cmd", "立即备份.cmd"}
+    assert {f.name for f in base.glob("*.cmd")} == {"一键启动.cmd", "一键更新.cmd", "停止服务.cmd", "打开管理页.cmd", "立即备份.cmd"}
     assert (base / "GUIDE.md").read_bytes() == (base / "deploy/windows-server/GUIDE.md").read_bytes()
     for page in ("index.html", "nanao.html"):
         assert "旅行手记 · 3.14.0" in (base / "build/pwa" / page).read_text("utf-8"), page
@@ -89,12 +89,14 @@ def check(base, temp):
             assert (data / "PG_VERSION").read_text().strip() == "17"
         finally:
             secret.unlink()
-    for name in ("server.mjs", "ai.mjs", "meter.mjs", "amap.mjs", "deepseek.mjs", "cli.mjs", "snapshot.mjs", "postgres.mjs", "panel.js"):
+    for name in ("server.mjs", "updater.mjs", "release.mjs", "service.mjs", "supervisor.mjs", "ai.mjs", "meter.mjs", "amap.mjs", "deepseek.mjs", "cli.mjs", "snapshot.mjs", "postgres.mjs", "panel.js"):
         subprocess.run([node, "--check", "deploy/windows-server/" + name], cwd=base, env=env, check=True)
     subprocess.run([node, "--input-type=module", "-e", """
         import assert from 'node:assert/strict';
         import {start, VERSION} from './deploy/windows-server/server.mjs';
-        assert.equal(VERSION, '3.14.0');
+        assert.equal(VERSION, '3.14.1');
+        import {validateProgram} from './deploy/windows-server/updater.mjs';
+        await validateProgram(process.cwd(),VERSION);
         import {createApi} from './neon/index.ts';
         import {packAssets} from './pwa/package.mjs';
         import {createSite, types} from './pwa/site.mjs';

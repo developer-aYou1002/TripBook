@@ -1,7 +1,7 @@
-"""Run the four release launchers in a disposable Windows profile with the extracted runtime."""
+"""Run the release launchers in a disposable Windows profile with the extracted runtime."""
 from pathlib import Path
 from urllib.request import Request, ProxyHandler, build_opener
-import json, os, tempfile, subprocess, time
+import json, os, tempfile, subprocess, time, shutil
 root = Path(os.environ['TRIPBOOK_PACKAGE'])
 http = build_opener(ProxyHandler({}))
 from win_test_folder import allow_test_profile
@@ -9,8 +9,8 @@ with tempfile.TemporaryDirectory() as tmp:
     allow_test_profile(tmp)
     env=dict(os.environ,LOCALAPPDATA=tmp,TRIPBOOK_NO_OPEN='1')
     state=Path(tmp)/'TripBook-Server/session.json'
-    def run(name):
-        return subprocess.Popen(['cmd.exe','/d','/c',name+'.cmd'],cwd=root,env=env,stdout=subprocess.PIPE,stderr=subprocess.STDOUT)
+    def run(name,folder=root):
+        return subprocess.Popen(['cmd.exe','/d','/c',name+'.cmd'],cwd=folder,env=env,stdout=subprocess.PIPE,stderr=subprocess.STDOUT)
     def finish(proc):
         output=proc.communicate(timeout=75)[0].decode('utf8',errors='replace')
         if proc.returncode!=0:
@@ -40,7 +40,7 @@ with tempfile.TemporaryDirectory() as tmp:
             if not i:
                 assert not get('status')['running']
                 assert get('install',bytes.fromhex(buf))['running']
-            assert get('status')['version']=='3.14.0'
+            assert get('status')['version']=='3.14.1'
             assert get('status')['running']
             finish(run('一键启动'))
             assert json.loads(state.read_bytes())['key']==key
@@ -52,4 +52,35 @@ with tempfile.TemporaryDirectory() as tmp:
             finish(run('停止服务'))
             finish(worker)
             assert not state.exists()
+    # Same current profile and data, two standalone program directories. Start an
+    # earlier version fixture, then let the new CMD request backup, stop and restart.
+    old=Path(tmp)/'earlier launch'
+    shutil.copytree(root,old)
+    script=old/'deploy/windows-server/server.mjs'
+    script.write_text(script.read_text('utf8').replace("VERSION='3.14.1'", "VERSION='3.14.0'"),encoding='utf8')
+    first=run('一键启动',old)
+    for _ in range(800):
+        if state.exists() and state.stat().st_size:break
+        if first.poll() is not None:finish(first);raise RuntimeError('fixture stopped')
+        time.sleep(0.1)
+    oldkey=json.loads(state.read_bytes())['key']
+    worker=run('一键更新')
+    try:
+        for _ in range(1500):
+            if state.exists() and state.stat().st_size:
+                key=json.loads(state.read_bytes())['key']
+                if key!=oldkey:break
+            if worker.poll() is not None:finish(worker);raise RuntimeError('upgrade stopped')
+            time.sleep(0.1)
+        assert key!=oldkey
+        finish(first)
+        finish(run('打开管理页'))
+        info=get('status')
+        assert info['running'] and info['version']=='3.14.1'
+        assert (state.parent/'settings.dpapi').read_bytes()==dp
+        assert any(f.read_bytes()==dp for f in (state.parent/'backups').glob('*.tbk.settings.dpapi'))
+    finally:
+        finish(run('停止服务'))
+        finish(worker)
+    print('OK first upgrade via CMD, encrypted settings and database retained')
     print('OK CMD launchers, profile protection, restart, backup and shutdown')

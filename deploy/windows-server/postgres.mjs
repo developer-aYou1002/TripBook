@@ -106,7 +106,8 @@ export async function openDatabase(root,config,seed,bin=clusterBin){
       await writeFile(tmp,bytes,secretOptions);
       if(openSnapshot(await readFile(tmp),config.key).digest!==s.digest)throw Error('archive');
       await rename(tmp,file);
-      return {file,created:s.created,counts:counts(s),journal:journalCounts(s)};
+      // Compare the full snapshot across a restart, without exposing it in /status.
+      return Object.defineProperty({file,created:s.created,counts:counts(s),journal:journalCounts(s)},'digest',{value:s.digest});
     }finally{c.release()}
   }
   try{

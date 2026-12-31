@@ -9,7 +9,9 @@ import {packAssets} from '../../pwa/package.mjs';
 import {load,save,openDatabase,UserError} from './postgres.mjs';
 import {openSnapshot,newKey} from './snapshot.mjs';
 
-export const VERSION='3.14.0';
+import {createUpdater,backupSettings} from './updater.mjs';
+
+export const VERSION='3.14.1';
 const local='127.0.0.1';
 const text='text/plain; charset=utf-8';
 function send(res,code,body='',type=text){
@@ -53,15 +55,43 @@ function shutdown(server){
     const wait=setTimeout(()=>server.closeAllConnections(),30000);wait.unref();
   });
 }
-export async function start({root,bin,adminPort=3001,publicPort=3000,fetchImpl}){
+export async function start({root,bin,adminPort=3001,publicPort=3000,fetchImpl,control}){
   await mkdir(root,{recursive:true,mode:0o700});
-  const key=newKey(), bundle=packAssets();
+  const key=control?.key||newKey(), bundle=packAssets();
   const settings=await load(root);
   let db, api, ai, active, last, busy=false, closing, failMessage='', resolveDone;
   const done=new Promise(resolve=>{resolveDone=resolve});
+  let paused=!!control, requests=0, live=!control;
+  const updater=control&&createUpdater({
+    root,version:VERSION,initial:control.initial,handoff:control.handoff,
+    prepare:async()=>{
+      paused=true;
+      // Draining sockets alone misses a pending transaction after a phone disconnects.
+      const until=Date.now()+60000;
+      while(requests){
+        if(Date.now()>until)throw new UserError('仍有手机请求正在处理，已取消本次更新。请稍后重试。');
+        await new Promise(resolve=>setTimeout(resolve,100));
+      }
+      last=await db.archive();
+      await backupSettings(root,last.file);
+      failMessage='';
+      return verification();
+    },
+    resume:()=>{paused=false}
+  });
+  function verification(){return active?{digest:last.digest,origin:active.origin}:null}
+  function publish(){
+    live=true;paused=false;
+    if(active)updater?.schedule();
+  }
+  function occupied(){return busy||!live||!!updater?.installing()}
   // No control routes, config files or database exports on the tunnel socket.
   const web=listener(async(req,res)=>{
-    if(!api)return send(res,503);
+    if(!api||paused||closing)return send(res,503);
+    requests++;
+    try{await handleWeb(req,res)}finally{requests--}
+  });
+  async function handleWeb(req,res){
     const origin=active.origin;
     if(req.headers.host?.toLowerCase()!==new URL(origin).host ||
        (req.headers.origin&&req.headers.origin!==origin)||
@@ -93,7 +123,7 @@ export async function start({root,bin,adminPort=3001,publicPort=3000,fetchImpl})
     const result=await api.fetch(new Request(url,init));
     res.writeHead(result.status,Object.fromEntries(result.headers));
     res.end(result.body?Buffer.from(await result.arrayBuffer()):undefined);
-  });
+  }
   async function activate(config,seed){
     let candidate;
     try{
@@ -107,7 +137,7 @@ export async function start({root,bin,adminPort=3001,publicPort=3000,fetchImpl})
       if(seed)await save(root,config);
       active=config;db=candidate;api=service;
       ai=createAi({pool:db.app,initial:config.ai,fetchImpl,save:async(next,valid,publish)=>{
-        if(busy||closing||!valid())return false;
+        if(occupied()||closing||!valid())return false;
         busy=true;
         try{
           const settings={...active,ai:next};
@@ -124,8 +154,8 @@ export async function start({root,bin,adminPort=3001,publicPort=3000,fetchImpl})
     }
   }
   function status(){
-    return {service:'tripbook-windows',version:VERSION,running:!!active,origin:active?.origin,build:bundle.build,
-      publicPort,ai:ai?.status(),backup:last,warning:failMessage,busy};
+    return {service:'tripbook-windows',version:VERSION,running:!!active&&live,update:live?updater?.status():undefined,origin:active?.origin,build:bundle.build,
+      publicPort,ai:ai?.status(),backup:last,warning:failMessage,busy:occupied()};
   }
   async function overview(){
     const summary=await ai?.summary();
@@ -140,9 +170,15 @@ export async function start({root,bin,adminPort=3001,publicPort=3000,fetchImpl})
       return send(res,200,await readFile(new URL(file,import.meta.url)),type);
     }
     if(req.headers.authorization!=='Bearer '+key)return send(res,403);
+    if(!live)return send(res,503,{error:'正在验证启动状态。'});
     if(req.method==='GET'&&req.url==='/status')return send(res,200,await overview());
     if(req.method!=='POST')return send(res,404);
-    if(busy||closing)return send(res,409,{error:'正在执行操作，请稍后重试。'});
+    if(occupied()||closing)return send(res,409,{error:'正在执行操作，请稍后重试。'});
+    if(updater&&active&&['/update/check','/update/install'].includes(req.url)){
+      const ok=req.url==='/update/check'?updater.check():updater.install(req.headers['x-tripbook-version']);
+      if(!ok)return send(res,409,{error:'更新状态已变化，请重新检查版本。'});
+      return send(res,202,{update:updater.status()});
+    }
     if(req.url==='/ai-key'&&active){
       let value;
       try{value=JSON.parse((await read(req,2048)).toString('utf8'))}catch{return send(res,400,{error:'密钥格式不正确。'})}
@@ -162,6 +198,7 @@ export async function start({root,bin,adminPort=3001,publicPort=3000,fetchImpl})
         let seed;
         try{seed=openSnapshot(data,password)}catch{throw new UserError('备份文件或解锁码不匹配，未导入。')}
         await activate({origin,key:password},seed);
+        updater?.schedule();
       }else if(req.url==='/backup'&&active){
         last=await db.archive();failMessage='';
       }else if(req.url==='/address'&&active){
@@ -176,7 +213,7 @@ export async function start({root,bin,adminPort=3001,publicPort=3000,fetchImpl})
   try{if(settings)await activate(settings)}
   catch(e){await shutdown(admin);throw e}
   const timer=setInterval(async()=>{
-    if(!db||busy||closing)return;
+    if(!db||occupied()||closing)return;
     busy=true;
     try{last=await db.archive();failMessage=''}catch{failMessage='自动备份失败，请检查磁盘剩余空间并手动重试。'}
     finally{busy=false}
@@ -185,6 +222,7 @@ export async function start({root,bin,adminPort=3001,publicPort=3000,fetchImpl})
   async function close(){
     if(closing)return closing;
     closing=(async()=>{
+      updater?.close();
       clearInterval(timer);
       await shutdown(admin);
       while(busy)await new Promise(resolve=>setTimeout(resolve,50));
@@ -193,5 +231,5 @@ export async function start({root,bin,adminPort=3001,publicPort=3000,fetchImpl})
       try{if(db)await db.close()}finally{resolveDone()}
     })();return closing;
   }
-  return {key,adminPort,done,close,status};
+  return {key,adminPort,done,close,status,publish,verification};
 }
