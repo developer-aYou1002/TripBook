@@ -85,7 +85,7 @@ test('Windows x64 package: install once, sign up, verify persistence and restore
     await server.close();
     server=await start({...options,root});
     const info=server.status();
-    assert.equal(info.version,'3.13.0');
+    assert.equal(info.version,'3.14.0');
     assert.equal(info.running,true);
     assert.equal(info.origin,origin);
     assert.deepEqual(await readFile(join(root,'settings.dpapi')),config);
