@@ -38,6 +38,17 @@ progress::-moz-progress-bar{background:var(--tint);border-radius:8px}
 #api .line{border-top:1px solid #e4edf9;padding-top:12px}
 #api .month{margin:18px 0 8px}#api #aiNote:empty{margin:0}#api #aiNote{color:#194d9f}
 #api #aiNote.error{color:#aa371c}
+#updates{padding:18px 22px;background:linear-gradient(110deg,#f5f9ff,#fff);border-color:#ccdef8;font-variant-numeric:tabular-nums}
+#updates .row{gap:10px}#updates h2{font-size:17px;margin:0}#updates small{font-size:13px}
+#updates p{font-size:14px;margin:5px 0 0;overflow-wrap:anywhere}
+#updates button{padding:8px 13px;font-size:14px}#updates button:disabled{cursor:wait}
+#updates button:enabled:hover{background:#104fa8}#updates button.secondary:enabled:hover{background:#edf4ff}
+#updates .row.update-head{justify-content:flex-start;gap:4px 10px}
+#updates .problem .badge{color:#85420d;background:#ffedd5}#updates .problem p{color:#894a1a}
+#updates .update-icon{width:40px;height:40px;flex:none;background:#e4efff;color:#1763cb;border-radius:14px;padding:8px;margin-right:4px}
+#updateInfo{flex:1;min-width:min(330px,100%)}
+#updates progress{margin-top:14px;height:6px}#updates progress[hidden]{display:none}
+@media(max-width:730px){#updates{padding:16px}#updates .update-icon{display:none}#updates #updateActions{width:100%;justify-content:flex-end}}
 @media(max-width:670px){.pair{grid-template-columns:1fr}#api .row{gap:6px}main{padding-left:12px;padding-right:12px}.api-service{padding:13px}}
 </style></head><body><main>
 <header><b>TRIPBOOK　旅行手记</b><small>Windows · <span id="version"></span>　仅限本机</small></header>
@@ -53,7 +64,20 @@ progress::-moz-progress-bar{background:var(--tint);border-radius:8px}
 <label>樱花公网地址<input type="url" id="origin" placeholder="https://你的子域名.nyat.app:远程端口"></label>
 <button id="go">导入、校验并启动</button>
 <aside>通常需要几十秒。解锁码只交给本机进程，切勿向手机或他人发送。</aside></article>
-<section id="live" hidden><article><div class="row"><div id="entry"><h2>连接手机</h2>
+<section id="live" hidden>
+<article id="updates" aria-labelledby="updateTitle" hidden>
+<div class="row">
+<svg class="update-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 10a9 9 0 1 0-2 8M21 5v5h-5M12 7v10m-4-4 4 4 4-4"/></svg>
+<div id="updateInfo" role="status">
+<div class="row update-head"><h2 id="updateTitle">服务端更新</h2><strong class="badge" id="updateState"></strong><small id="checked"></small></div>
+<p id="updateNote"></p></div>
+<div class="row" id="updateActions">
+<button class="secondary" id="updateCheck">检查更新</button>
+<button id="updateInstall" hidden>一键备份并更新</button>
+<button id="updateOpen" hidden>打开新版管理页</button>
+</div></div>
+<progress id="updateMeter" aria-label="下载和解压进度" max="100" hidden></progress></article>
+<article><div class="row"><div id="entry"><h2>连接手机</h2>
 <p>打开原樱花隧道，确认 HTTPS 生效。请核对域名和端口，再向自己的手机提供链接。</p>
 <code id="url"></code><button id="copy">复制手机链接</button>
 </div><div id="qr"></div></div>

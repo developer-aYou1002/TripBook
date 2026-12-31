@@ -63,10 +63,120 @@ function showAi(ai){
   el('limitTitle').textContent='设置共享上限与预警 · 当前 '+limits.threshold+'%';
   el('apiWarnings').textContent=ai.warnings.length?'额度预警　'+ai.warnings.join('　·　'):'';
 }
+// Updates run on the server. Poll only for status, never resubmit an installation
+// after a timeout, and keep the control token in memory across the restart.
+let update={},updateTimer,posting=false,firstVersion='',lostSince=0;
+const installing=(state=update)=>['downloading','backup','restarting','offline'].includes(state?.phase);
+const watching=()=>installing()||update.phase==='checking';
+function buttons(){
+  const busy=inProgress||posting||installing();
+  document.querySelectorAll('button').forEach(b=>b.disabled=busy||update.phase==='unknown');
+  el('updateCheck').disabled=busy||watching();
+  el('aiRefresh').disabled=busy||update.phase==='checking'||update.phase==='unknown';
+}
+function scheduleUpdate(){
+  clearTimeout(updateTimer);
+  if((watching()||update.phase==='idle')&&!el('live').hidden)
+    updateTimer=setTimeout(pollUpdate,update.phase==='idle'?4000:update.phase==='offline'?2200:1200);
+}
+function showUpdate(next){
+  clearTimeout(updateTimer);
+  update=next||{};
+  const {phase,version,progress,checkedAt}=update;
+  const labels={
+    idle:'待检查',checking:'正在检查…',current:'已是最新版',available:'可更新至 '+version,
+    downloading:'下载并校验 · '+progress+'%',backup:'备份并校验数据',restarting:'正在重启…',
+    success:'更新成功',failed:'未完成',rollback:'已回退',offline:'正在重连…',unknown:'连接中断'
+  };
+  el('updates').hidden=!Object.hasOwn(labels,phase);
+  if(el('updates').hidden){buttons();return}
+  const runningVersion=el('version').textContent;
+  const offer=phase==='available'&&!!version&&version!==runningVersion;
+  const problem=['failed','rollback','unknown'].includes(phase);
+  const changed=runningVersion!==firstVersion;
+  el('title').textContent=phase==='restarting'?'正在重启本机服务':
+    phase==='offline'?'正在连接本机服务…':phase==='unknown'?'无法确认服务状态':'本机服务已启动';
+  el('updateInfo').classList.toggle('problem',problem);
+  el('updateState').textContent=labels[phase];
+  el('checked').textContent=checkedAt&&!watching()?'检查于 '+new Date(checkedAt).toLocaleString('zh-CN',
+    {month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}):'';
+  const tips={
+    idle:'服务启动后会自动检查新版本。',checking:'正在查询 GitHub 正式版，服务照常运行。',
+    current:'每 24 小时自动检查一次，由你决定何时更新。',
+    available:'自动备份后重启，手机同步会短暂中断。新版启动失败会尝试回退。',
+    downloading:'正在准备新版程序，请保留服务窗口。',
+    backup:'正在检查加密备份，请保留服务窗口。',
+    restarting:'手机同步短暂中断，本页会自动连接新服务。',
+    success:'服务已恢复，手机可以继续同步。',rollback:'已恢复原版本，请检查更新提示后再试。'
+  };
+  el('updateNote').textContent=offer?tips.available:update.message||tips[phase]||'请稍后重试。';
+  el('updateInstall').hidden=!offer;
+  el('updateOpen').hidden=!changed||watching()||phase==='unknown';
+  el('updateCheck').hidden=(changed&&phase!=='unknown')||installing();
+  el('updateCheck').textContent=phase==='checking'?'检查中…':phase==='unknown'?'重新连接':problem?'重新检查':'检查更新';
+  el('updateMeter').hidden=phase!=='downloading';
+  if(!el('updateMeter').hidden)el('updateMeter').value=progress;
+  buttons();
+  scheduleUpdate();
+}
+async function pollUpdate(){
+  if(inProgress||posting)return;
+  const id=++requestId;
+  try{
+    const res=await fetch('/status',{headers:{Authorization:'Bearer '+token},redirect:'error',credentials:'omit',
+      cache:'no-store',signal:AbortSignal.timeout(6000)});
+    if(id!==requestId)return;
+    if(res.status===403){
+      showUpdate({phase:'unknown',message:'管理凭据已失效，请双击「打开管理页.cmd」。'});return;
+    }
+    if(!res.ok)throw Error();
+    const data=await res.json();
+    if(id!==requestId)return;
+    lostSince=0;
+    if(installing()||el('version').textContent!==data.version){
+      // A full refresh on the final poll also picks up the new backup and runtime.
+      if(!installing(data.update))return display(data);
+    }
+    showUpdate(data.update);
+  }catch{
+    if(id!==requestId)return;
+    lostSince||=Date.now();
+    if(Date.now()-lostSince>=180000){
+      showUpdate({phase:'unknown',message:'暂时无法确认更新结果。请检查服务窗口，再重新连接。'});return;
+    }
+    showUpdate({phase:'offline',message:'本机服务暂时无法连接，正在重试。请保留服务窗口。'});
+  }
+}
+async function updateAction(install){
+  if(inProgress||posting||watching()||!token)return;
+  if(update.phase==='unknown'){lostSince=0;showUpdate({phase:'offline',message:'正在重新连接本机服务。'});return}
+  if(install&&(update.phase!=='available'||!update.version))return;
+  clearTimeout(updateTimer);requestId++;
+  posting=true;buttons();
+  const headers={Authorization:'Bearer '+token};
+  if(install)headers['X-TripBook-Version']=update.version;
+  try{
+    const res=await fetch(install?'/update/install':'/update/check',{method:'POST',headers,
+      redirect:'error',credentials:'omit',signal:AbortSignal.timeout(10000)});
+    if(res.status===403)return showUpdate({phase:'unknown',message:'管理凭据已失效，请双击「打开管理页.cmd」。'});
+    const data=await res.json();
+    if(!res.ok)return showUpdate({phase:'failed',message:data.error});
+    showUpdate(data.update);
+  }catch{
+    showUpdate({phase:'offline',message:'请求结果待确认，正在重新连接。'});
+  }finally{posting=false;buttons()}
+}
+el('updateCheck').onclick=()=>updateAction(false);
+el('updateInstall').onclick=()=>updateAction(true);
+el('updateOpen').onclick=()=>{
+  if((editing()||el('next').value)&&!confirm('重新打开管理页将放弃未保存的修改，继续？'))return;
+  history.replaceState(null,'','/#control='+encodeURIComponent(token));
+  location.reload();
+};
 async function refreshAi(manual){
-  if(inProgress||document.hidden||el('live').hidden||!token)return;
-  if(editing()){
-    if(!manual||!confirm('刷新将放弃正在编辑的密钥或限额，继续？'))return;
+  if(inProgress||posting||watching()||document.hidden||el('live').hidden||!token)return;
+  if(manual&&editing()){
+    if(!confirm('刷新将放弃正在编辑的密钥或限额，继续？'))return;
     closeEditors();
   }
   const id=++requestId;
@@ -74,19 +184,30 @@ async function refreshAi(manual){
     const res=await fetch('/status',{headers:{Authorization:'Bearer '+token},redirect:'error',credentials:'omit',cache:'no-store'});
     if(!res.ok)throw Error();
     const data=await res.json();
-    if(id===requestId&&!inProgress&&!editing()){showAi(data.ai);if(manual)message('已刷新用量和授权状态。')}
+    if(id===requestId&&!inProgress){
+      // A daily release check can finish while a policy form has unsaved edits.
+      if(!editing()&&data.version!==el('version').textContent)display(data);
+      else{
+        el('version').textContent=data.version;
+        showUpdate(data.update);
+        if(!editing())showAi(data.ai);
+      }
+      if(manual)message('已刷新用量和授权状态。');
+    }
   }catch{if(manual&&id===requestId)message('刷新失败，请重新打开管理页。',true)}
 }
 el('aiRefresh').onclick=()=>refreshAi(true);
 document.addEventListener('visibilitychange',()=>refreshAi(false));
 setInterval(()=>refreshAi(false),30000);
 function display(data){
+  firstVersion||=data.version;
   el('version').textContent=data.version;
   el('title').textContent=data.running?'本机服务已启动':'开始迁移到这台电脑';
   el('live').hidden=!data.running;el('install').hidden=data.running;
   el('exit').hidden=false;
   el('notice').textContent=data.warning||'';
   if(!data.running)return;
+  showUpdate(data.update);
   showAi(data.ai);
   const url=data.origin+'/#tripbook-setup';
   el('url').textContent=url;
@@ -98,7 +219,7 @@ function display(data){
   el('path').textContent=file;
 }
 async function run(op,origin='',file,unlock='',edit=''){
-  if(inProgress)return;
+  if(inProgress||posting||installing())return;
   inProgress=true;requestId++;
   document.querySelectorAll('button').forEach(b=>b.disabled=true);
   try{
@@ -115,7 +236,7 @@ async function run(op,origin='',file,unlock='',edit=''){
     const data=await res.json();
     if(!res.ok)throw Error(data.error||'操作未完成');
     if(data.stopped){
-      closeEditors();
+      closeEditors();clearTimeout(updateTimer);
       el('install').hidden=el('live').hidden=el('exit').hidden=true;
       el('title').textContent='已请求安全停止';
       el('hint').textContent='请关闭樱花隧道并等待服务窗口退出。';
@@ -134,7 +255,7 @@ async function run(op,origin='',file,unlock='',edit=''){
     const note=e instanceof TypeError?'管理服务暂时不可用，请重新打开管理页。':e.message;
     if(edit)message(note,true);else el('notice').textContent=note;
   }
-  finally{inProgress=false;document.querySelectorAll('button').forEach(b=>b.disabled=false)}
+  finally{inProgress=false;buttons();scheduleUpdate()}
 }
 el('go').onclick=()=>run('install',el('origin').value.trim(),el('file').files[0],el('unlock').value.trim());
 el('change').onclick=()=>{if(confirm('确认已备份手机本机资料，并将入口改为所填地址？'))run('address',el('next').value.trim())};
