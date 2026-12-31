@@ -44,12 +44,12 @@ async function test(){
    assert.deepEqual(errors,[]);
    assert.equal(await p.evaluate(()=>tripSync.safe('')),true);
    await p.evaluate(()=>{
-     const t=normalize({...sample.trip,id:'first',archived:true,active:1,cover:'data:image/jpeg;base64,QUJD'});
+     const t=normalize({...sample.trip,id:'first',archived:true,active:1,lockedPlan:1,cover:'data:image/jpeg;base64,QUJD'});
      t.hidden='LOCAL_ONLY';t.plans[0].days[0].items[1].photo='data:image/jpeg;base64,REVG';
      put(t);
    });
    const base=await snapshot(p,'first');
-   assert.doesNotMatch(base,/LOCAL_ONLY|first|photo|cover|archived|base64|active/);
+   assert.doesNotMatch(base,/LOCAL_ONLY|first|photo|cover|archived|base64|active|lockedPlan/);
    assert.equal(parse(base).id,'shared');assert.equal(parse(base).modified,0);
    const {id,snapshot:second}=await join(guest,base);
    assert.notEqual(id,'first');assert.equal(second,base);
@@ -91,7 +91,7 @@ async function test(){
    assert.equal(await snapshot(p,'first'),left);
    await apply(p,'first',left,a.merged);
    const original=await saved(p,'first');
-   assert.equal(original.active,1);assert.equal(original.archived,true);
+   assert.equal(original.active,1);assert.equal(original.lockedPlan,1);assert.equal(original.archived,true);
    assert.equal(original.cover,'data:image/jpeg;base64,QUJD');
    assert.equal(original.plans[0].days[0].items[1].photo,'data:image/jpeg;base64,REVG');
    assert.equal((await plan(guest,id,right,a.merged)).status,'pull');
@@ -249,6 +249,19 @@ async function test(){
    assert.ok(await guest.evaluate(()=>[...allTrips.values()].some(t=>t.archived&&t.plans?.[0].days[0].items[0].photo)));
    console.log('OK · delete/edit, cross-day move/delete, same-field and order conflicts, archived pre-sync copy');
 
+   // A collaborator can reorder or remove plans. Keep the lock on the
+   // original title across reorder, and require reconciliation for deletion.
+   const lockedId=(await join(guest,base)).id;
+   await guest.evaluate(id=>actions.planLock(id,'1'),lockedId);
+   const reversed=changed(base,t=>t.plans.reverse());
+   assert.equal(await snapshot(guest,lockedId),base);
+   await apply(guest,lockedId,base,reversed);
+   assert.equal((await saved(guest,lockedId)).lockedPlan,0);
+   const lost=changed(reversed,t=>t.plans.shift());
+   assert.equal((await plan(guest,lockedId,reversed,lost)).status,'conflict');
+   await assert.rejects(()=>apply(guest,lockedId,reversed,lost));
+   assert.equal((await saved(guest,lockedId)).lockedPlan,0);
+   console.log('OK · plan lock is private, follows reorder and protects against remote deletion');
    const sea=await snapshot(p,'nanao');
    const partner=(await join(guest,sea)).id;
    const island=changed(sea,t=>{
@@ -260,7 +273,7 @@ async function test(){
    await assert.rejects(()=>join(guest,dirty));
    await p.evaluate(t=>{
      const model=JSON.parse(t).data;
-     model.active='A';model.A.secret='LOCAL_ONLY';
+     model.active='A';model.lockedPlan='A';model.A.secret='LOCAL_ONLY';
      model.B.schedule.custom['custom-lost']={group:'day1',title:'LOCAL_ONLY',note:'',duration:25,custom:true};
      const old=allTrips.get('nanao');
      put(normalize({...old,data:model,undo:JSON.parse(t).data}));
@@ -273,6 +286,8 @@ async function test(){
    assert.equal(await p.evaluate(()=>tripSync.safe('nanao')),true);
    assert.equal(await snapshot(p,'nanao'),sea);
    await apply(p,'nanao',sea,island);
+   assert.equal((await saved(p,'nanao')).data.lockedPlan,'A');
+   assert.equal((await saved(guest,partner)).data.lockedPlan,undefined);
    assert.equal(await p.evaluate(()=>window.advancedSchedule('island1').steps[1].title),'亲水');
    await apply(p,'nanao',island,sea);
    assert.equal(await snapshot(p,'nanao'),sea);

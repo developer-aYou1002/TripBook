@@ -72,7 +72,10 @@ const {webkit,chromium,devices}=require(process.env.PLAYWRIGHT_MODULE||'playwrig
    await p.fill('#fields [name=amount]','13.71');await p.click('#fields [type=submit]');
    await p.waitForFunction(()=>plan().entries.find(e=>e.id==='boat')?.amount===13.71);
    await query('凉茶','1','1');await subtotal(1,1230);
-   await click('overview');await click('switchPlan:1');await click('ledger');
+   await click('overview');await click('switchPlan:1');
+   assert.equal(await p.evaluate(()=>current.active),0,'switching a paid plan requires confirmation');
+   await click('close');assert.equal(await p.evaluate(()=>current.active),0);
+   await click('switchPlan:1');await click('confirm');await click('ledger');
    await p.locator('[data-a="billEdit:other"]').waitFor();assert.equal(await status.count(),0);
    await click('overview');await click('home');await click('open:nanao');
    await p.waitForURL('**/nanao.html*');await p.waitForFunction(()=>window.TripSync&&window.PWAStore);

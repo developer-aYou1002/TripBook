@@ -62,7 +62,10 @@
  // 入口参数只处理一次，导入后刷新时应尊重文件内的当前方案。
  const reload=performance.getEntriesByType('navigation')[0]?.type==='reload';
  const params=new URLSearchParams(reload?'':location.search),selected=params.get('plan'),tab=params.get('tab');
- if(['A','B'].includes(selected)&&model.active!==selected)document.querySelector('[data-select-plan="'+selected+'"]').click();
+ if(['A','B'].includes(selected)&&model.active!==selected){
+   if(model.lockedPlan)showSnack('已锁定方案 '+model.active+'，如需更换请在总览操作。');
+   else chooseIslandPlan(selected);
+ }
  if(tab==='budget')journal.go('budget');
  if(tab==='export')byId('openBackup').click();
  document.getElementById('islandLoading')?.remove();

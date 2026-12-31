@@ -44,7 +44,7 @@
  function project(trip){
    const t=normalize(trip);
    t.id='shared';t.modified=0;
-   delete t.syncCopy;delete t.archived;delete t.undo;delete t.cover;delete t.active;
+   delete t.syncCopy;delete t.archived;delete t.undo;delete t.cover;delete t.active;delete t.lockedPlan;
    if(t.kind==='nanao'){
      t.data={active:'B',A:islandPlan(t.data?.A),B:islandPlan(t.data?.B)};
    }else{
@@ -220,7 +220,7 @@
    t.id=old.id;t.cover=old.cover;t.archived=old.archived;
    if(old.syncCopy)t.syncCopy=true;
    if(t.kind==='nanao'){
-     t.data={...t.data,active:old.data?.active||'B'};
+     t.data={...t.data,active:old.data?.active||'B',...pick(old.data||{},['lockedPlan'])};
      // Retain the local "undo deletion" slot on unrelated edits, e.g. a bill.
      for(const name of ['A','B']){
        const previous=old.data?.[name],next=t.data[name];
@@ -242,7 +242,10 @@
    };
    const selected=matching(old.plans[old.active],old.active);
    t.active=selected<0?Math.min(old.active,t.plans.length-1):selected;
-   let complete=true;
+   // A removed/ambiguous selection requires explicit reconciliation and a
+   // local copy. Never transfer the lock to the same index by default.
+   let complete=old.lockedPlan===undefined||selected>=0;
+   if(old.lockedPlan!==undefined&&selected>=0&&t.plans.length>1)t.lockedPlan=selected;
    old.plans.forEach((p,i)=>{
      const next=t.plans[matching(p,i)];
      const items=new Map(next?.days.flatMap(d=>d.items.map(x=>[x.id,x])));
@@ -310,7 +313,7 @@
      }else{
        if(ctx.used.size)TravelActivity.record(candidate,'resolve',0,'逐项处理了 '+ctx.used.size+' 处冲突');
        const out=decoded(encode(candidate));
-       if(!restoreLocal(normalize(out),old)&&!ctx.used.size)throw new Conflict('同行人的修改会影响本机照片，请先保留副本');
+       if(!restoreLocal(normalize(out),old)&&!ctx.used.size)throw new Conflict('同行人的修改会影响本机照片或锁定方案，请先保留副本');
        result.status=same(local,remote)?'same':same(out,remote)?'pull':same(out,local)?'push':'merge';
        result.summary={same:'双方内容一致',pull:'同行人的更新可接收',push:'本机修改待上传',merge:'双方改动可合并'}[result.status];
        result.merged=encode(out);
@@ -360,7 +363,7 @@
      check(persisted&&same(normalize(T.parse(persisted)),normalize(old)),changed);
    }
    const next=normalize({...wire,id:join?T.unique():id,modified:Date.now()});
-   check(restoreLocal(next,old)||keepCopy===true,'行程中有未共享的照片，请先保留本机副本。');
+   check(restoreLocal(next,old)||keepCopy===true,'本机照片或锁定方案可能受影响，请先保留本机副本。');
    const saved=normalize(next),value=encode(project(saved));
    check(same(wire,T.parse(value)),bad);
    if(keepCopy===true){

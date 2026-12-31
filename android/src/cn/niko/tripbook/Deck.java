@@ -173,17 +173,23 @@ final class Deck {
         TextView name=k.one(label,compact()?12:13,INK,true);name.setGravity(Gravity.CENTER);
         k.add(l,name,6);k.tap(l,act);return l;
     }
-    private View planCard(String id,boolean a){
+    private View planCard(JSONObject trip,boolean a){
+        String plan=a?"A":"B";
+        boolean selected=PlanLock.selected(trip,plan),locked=trip.optBoolean("locked");
         LinearLayout c=k.col();k.bg(c,WHITE,18);c.setClipToOutline(true);
         int height=compact()?92:107;
         FrameLayout shot=new FrameLayout(k.ctx);ImageView photo=k.photo(a?"pic:0":"pic:3",height);
         photo.setClipToOutline(false);shot.addView(photo,MATCH,dp(height));
-        TextView tag=k.text(a?"A":"B",13,LINK,true);k.bg(tag,0xf5ffffff,13);tag.setGravity(Gravity.CENTER);
-        FrameLayout.LayoutParams pos=new FrameLayout.LayoutParams(dp(26),dp(26));pos.leftMargin=pos.topMargin=dp(9);shot.addView(tag,pos);
+        TextView tag=k.text(plan+(selected?(locked?"  已锁定":"  当前"):""),13,selected?WHITE:LINK,true);
+        k.bg(tag,selected?BLUE:0xf5ffffff,13);tag.setGravity(Gravity.CENTER);k.pad(tag,9,5);
+        FrameLayout.LayoutParams pos=new FrameLayout.LayoutParams(WRAP,WRAP);pos.leftMargin=pos.topMargin=dp(9);shot.addView(tag,pos);
         k.add(c,shot);LinearLayout label=k.col();k.pad(label,compact()?10:13,13);
         k.add(label,k.one(a?"南澳两天一夜":"汕头＋南澳",compact()?15:16,INK,true));
         k.add(label,k.one(a?"住岛上 · 看日出":"逛骑楼 · 沿海走",12,MUTED,false),5);k.add(c,label);
-        k.tap(c,"open:"+id+(a?":A":":B"));return c;
+        if(locked&&!selected){
+            PlanLock.attach(k,c,trip,false,plan);
+        }else k.tap(c,"open:"+trip.optString("id")+":"+plan);
+        return c;
     }
     private View home(JSONObject d){
         LinearLayout root=k.col();JSONArray rows=d.optJSONArray("rows");boolean archive=d.optBoolean("archive");
@@ -204,13 +210,15 @@ final class Deck {
         k.flex(quick,shortcut("export","导出","export:"+id));k.flex(quick,shortcut("import","导入","import"));
         k.add(root,quick,12);
         if(t.optBoolean("nanao")&&visible.size()==1){
-            k.add(root,h("选择方案"),21);LinearLayout two=k.row();
-            k.flex(two,planCard(id,true));k.gap(two,11);k.flex(two,planCard(id,false));k.add(root,two,10);
+            PlanLock.add(k,root,t,false);LinearLayout two=k.row();
+            k.flex(two,planCard(t,true));k.gap(two,11);k.flex(two,planCard(t,false));k.add(root,two,10);
         }else if(visible.size()==1){
             LinearLayout summary=group(root,"当前方案");
             entry(summary,"route",t.optString("plan"),t.optString("date"),"open:"+id);
             entry(summary,"wallet","已花 "+t.optString("actual"),"共 "+t.optInt("count")+" 笔实付","bills:"+id);
+            PlanLock.add(k,root,t,false);
         }else{
+            PlanLock.add(k,root,t,false);
             LinearLayout count=k.row();k.flex(count,h("其他旅行"));k.add(count,k.text((visible.size()-1)+" 趟",13,MUTED,false));k.add(root,count,19);
             for(int n=1;n<visible.size();n++){
                 JSONObject row=visible.get(n);String ref=row.optString("id"),image=cover(row);
@@ -220,7 +228,7 @@ final class Deck {
                 cell.addView(thumb,dp(58),dp(58));k.gap(cell,12);
                 LinearLayout info=k.col();k.add(info,k.one(row.optString("title"),16,INK,true));
                 k.add(info,k.one(row.optString("date"),12,MUTED,false),4);
-                k.add(info,k.one(row.optInt("days")+" 天 · "+row.optInt("plans")+" 套   "+row.optString("actual"),12,MUTED,false),2);
+                k.add(info,k.one((row.optBoolean("locked")?"已锁定 · "+row.optString("plan"):row.optInt("days")+" 天 · "+row.optInt("plans")+" 套")+"   "+row.optString("actual"),12,MUTED,false),2);
                 k.flex(cell,info);k.add(cell,k.tool("more","管理旅行","more:"+ref));k.tap(cell,"open:"+ref);k.add(root,cell,10);
             }
         }
@@ -236,18 +244,19 @@ final class Deck {
         total.setMaxLines(1);total.setAutoSizeTextTypeUniformWithConfiguration(14,32,1,android.util.TypedValue.COMPLEX_UNIT_SP);
         k.add(summary,total,9);
         k.add(summary,k.text(rows.length()+" 趟旅行    /    "+d.optInt("records")+" 笔支出",13,WHITE,false),16);k.add(root,summary);
-        k.add(root,h("按旅行查看"),19);k.add(root,k.text("计入已归档旅行，只统计各自当前方案。同步时自动保留的副本不计入。",13,MUTED,false),4);
+        k.add(root,h("按旅行查看"),19);k.add(root,k.text("每趟只计入已锁定或当前方案。包含归档旅行，排除同步副本。",13,MUTED,false),4);
         for(int i=0;i<rows.length();i++){
             JSONObject t=rows.optJSONObject(i);LinearLayout cell=k.card(),top=k.row();
             k.flex(top,k.one(t.optString("title"),16,INK,true));k.gap(top,6);
             k.add(top,k.text(t.optString("actual"),17,INK,true));k.add(cell,top);
-            LinearLayout detail=k.row();k.flex(detail,k.one(t.optString("plan")+"   ·   "+t.optInt("count")+" 笔",13,MUTED,false));
+            LinearLayout detail=k.row();k.flex(detail,k.one((t.optInt("plans")>1?"查看账本":t.optString("plan"))+"   ·   "+t.optInt("count")+" 笔",13,MUTED,false));
             k.add(detail,k.icon("next",16,MUTED));k.add(cell,detail,7);
             ProgressBar pb=new ProgressBar(k.ctx,null,android.R.attr.progressBarStyleHorizontal);pb.setMax(1000);
             pb.setProgressTintList(android.content.res.ColorStateList.valueOf(BLUE));
             pb.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(SKY));
             pb.setProgress((int)Math.round(t.optDouble("cents")*1000/Math.max(1,d.optDouble("cents"))));
-            k.add(cell,pb,10);k.tap(cell,"bills:"+t.optString("id"));k.add(root,cell,11);
+            k.add(cell,pb,10);PlanLock.add(k,cell,t,false);
+            k.tap(cell,"bills:"+t.optString("id"));k.add(root,cell,11);
         }
         if(rows.length()==0)k.add(root,k.btn("添加旅行","quick",true),14);
         return root;
@@ -357,7 +366,7 @@ final class Deck {
         setting(files,"archive","恢复整库备份","","restore");
         setting(files,"book","体验示例攻略","","example");
         if(!d.optBoolean("hasIsland"))setting(files,"sunrise","恢复内置南澳攻略","","restoreIsland");
-        setting(files,"info","关于旅行手记","3.12.0","about");
+        setting(files,"info","关于旅行手记","3.13.0","about");
         LinearLayout actions=k.row();
         k.flex(actions,sessionAction("swap","切换账号","account:switch",LINK));k.gap(actions,10);
         k.flex(actions,sessionAction("logout","退出登录","account:logout",RED));

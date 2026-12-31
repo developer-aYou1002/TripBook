@@ -91,7 +91,10 @@ final class IslandScreens {
         TextView tab=k.text(plan+"  "+label,14,active?WHITE:MUTED,true);
         tab.setGravity(Gravity.CENTER);tab.setMinHeight(dp(42));k.pad(tab,4,7);
         if (active) k.bg(tab,BLUE,13);
-        tab.setSelected(active);k.tap(tab,"is:plan:"+plan);k.flex(row,tab);
+        tab.setSelected(active);
+        if(yes("locked"))PlanLock.attach(k,tab,model,true,plan);
+        else k.tap(tab,"is:plan:"+plan);
+        k.flex(row,tab);
     }
     private void tool(LinearLayout row,String icon,String text,String action,int color) {
         LinearLayout item=k.col();item.setGravity(Gravity.CENTER);
@@ -191,6 +194,7 @@ final class IslandScreens {
               "深圳北往返   ·   2 人   ·   "+s("stay"),false);
         LinearLayout tabs=k.row();k.bg(tabs,WHITE,16);k.pad(tabs,4);
         planTab(tabs,"A","南澳两天一夜");planTab(tabs,"B","汕头＋南澳");k.add(root,tabs,10);
+        PlanLock.add(k,root,model,true);
         SharingStrip.add(k,root,model.optJSONObject("sharing"));
         notices();
         LinearLayout tools=k.row();k.bg(tools,WHITE,18);k.pad(tools,3,5);

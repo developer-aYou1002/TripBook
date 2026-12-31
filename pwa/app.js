@@ -66,6 +66,15 @@
  window.addEventListener('tripsyncchange',refresh);
  window.addEventListener('tripoffline',refresh);
  if(island){
+   let pinned=model.lockedPlan;
+   window.addEventListener('tripbookedit',async()=>{
+     if(pinned===model.lockedPlan)return;
+     const expected=pinned=model.lockedPlan;
+     try{
+       await PWAStore.flush();
+       if(expected===pinned)showSnack(expected?'已锁定 · 方案 '+expected:'已解锁，仍使用当前方案');
+     }catch{showSnack('本机未能保存方案选择，请先导出备份')}
+   });
    if(sync){
      const share=document.createElement('button');
      share.className='web-sync';share.type='button';share.onclick=()=>sync.open();
@@ -140,7 +149,7 @@
  }
  function ideas(t){
    if(t.kind!=='nanao')return quickCards(t);
-   return heading('两种走法','<small>选择方案出发</small>')+
+   return heading('两种走法')+planControl(t)+
      '<div class="web-plans">'+[['A',0,'南澳两天一夜','住青澳湾 · 海边日出'],['B',3,'老城与海岛','住小公园 · 次日进岛']].map(([key,img,name,detail])=>
        '<button type="button" data-a="open:'+t.id+':'+key+'"><span>'+photoImg(pics[img])+'<i>'+key+'</i></span><b>'+name+'</b><small>'+detail+'</small></button>').join('')+'</div>';
  }
@@ -162,7 +171,7 @@
    const controls=(allTrips.size>1?ib('webFind','search','搜索旅行','library-search'):'')+
      (archive?btn('active','返回旅行','library-tab','back'):archivedCount?btn('archived','已归档 '+archivedCount,'library-tab','archive'):'');
    const links=heading(archive?'已归档':'我的旅行','<div class="web-filters">'+controls+'</div>');
-   const html=libraryHeader()+links+featured(t)+
+   const html=libraryHeader()+links+featured(t)+(t&&list.length>1?planControl(t):'')+
     (list.length>1?heading('其他旅行','<small>'+list.length+' 次旅行</small>')+
       '<div class="web-other">'+list.filter(x=>x!==t).map(lineCard).join('')+'</div>':t?ideas(t):'');
    if(sync&&window.tripSetupRequested){
@@ -188,7 +197,7 @@
    '<div class="web-steps"><p>用 Safari 打开本页，点「分享」。</p><p>选「添加到主屏幕」，如有「作为网页 App 打开」请开启，再点「添加」。</p><p>从主屏幕图标重新打开，点「扫一扫」扫描朋友的二维码，或粘贴邀请链接。</p></div>'+
    message('Safari 和桌面图标的本机资料可能分开保存。建议先添加到主屏幕，再加入旅行或开始记账。')+
    hint('首次保持联网，等「我的」显示可离线使用。回到前台会继续同步。'));
- actions.about=()=>modal('旅行手记 · 3.12.0',hint('行程与账本按账号保存在此设备。新建旅行默认联网后自动同步，也可选择仅本机。修改记录和账目回收站随旅行同步，照片、AI 聊天和个人密钥保留在设备上。管理员提供的密钥仅保存在服务器。')+
+ actions.about=()=>modal('旅行手记 · 3.13.0',hint('行程与账本按账号保存在此设备。新建旅行默认联网后自动同步，也可选择仅本机。修改记录和账目回收站随旅行同步，照片、AI 聊天和个人密钥保留在设备上。管理员提供的密钥仅保存在服务器。')+
    message('清除网站数据会移除本机记录和设备授权。换机前请在「备份与恢复」导出旅行库并核对云端备份。')+
    hint('封面摄影 · 三囱崖灯塔 Dust Chan 塵寞賢，汕头小公园 Sgnpkd，青澳湾 燕难飞。来自 Wikimedia Commons，按 CC BY-SA 4.0 或 3.0 许可裁切。详见南澳攻略。'));
  for(const key of ['profile','codes','aipolicy','security','backups','sessions','migration','switch','logout']){
@@ -251,7 +260,7 @@
  actions.webStorage=()=>modal('备份与恢复',storageOptions()+backupTip());
  actions.webSettings=()=>modal('设置',rows('应用',
    option('install','add','添加到主屏幕',installed?'<small>已安装</small>':'')+
-   option('example','trips','体验示例攻略')+option('about','info','关于旅行手记','<small>3.12.0</small>'))+
+   option('example','trips','体验示例攻略')+option('about','info','关于旅行手记','<small>3.13.0</small>'))+
    hint('离线编辑需要有效登录。首次使用时，请联网打开旅行。'));
  filesPage=()=>sectionTop(sync?'我的':'资料与备份','home',scan()+ib('webSettings','settings','设置','web-scan'))+
    (sync?identityCard():storageOptions()+backupTip())+

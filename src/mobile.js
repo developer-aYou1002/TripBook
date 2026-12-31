@@ -12,7 +12,7 @@
      const s=stats(t),nanao=t.kind==='nanao',days=Math.round((Date.parse(t.start)-Date.parse(today))/86400000);
      const state=t.archived?'已归档':days>0?days+' 天后出发':days> -s.days?'旅行中':'已结束';
      if(!(t.archived&&t.syncCopy)){plans+=s.plans;total+=s.actual;records+=s.count;}
-     return {id:t.id,title:t.title,cover:!!t.cover,modified:t.modified,origin:t.origin,destination:t.destination,archived:t.archived,nanao,
+     return {...T.planView(t),id:t.id,title:t.title,cover:!!t.cover,modified:t.modified,origin:t.origin,destination:t.destination,archived:t.archived,nanao,
        state,people:t.people,days:s.days,plans:s.plans,date:showDate(t,s.days),actual:fmt(s.actual),cents:s.actual,count:s.count,
        plan:nanao?'方案 '+(t.data?.active||'B'):t.plans[t.active].title};
    });

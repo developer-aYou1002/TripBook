@@ -60,7 +60,7 @@
 | 所在层级 | 必填 | 可选字段与含义 |
 | --- | --- | --- |
 | 文件 | `format`、`version`、`trip` | 前两项固定为 `"tripbook-trip"` 和数字 `1` |
-| `trip` 旅行 | `title`、`start`、`plans` | `kind` 默认为 `custom`。`origin`、`destination` 为起点终点，`start` 为 1900 至 9998 年的真实日期 `YYYY-MM-DD`。`people` 为 1 至 20，默认 2。`names` 按人员顺序，称呼各不相同且最长 24 字。`budget` 是单套方案可用的全程预算，`currency` 固定为 `CNY`。`cover` 为封面，`active` 为当前方案下标，默认 0。可有 1 至 8 套方案 |
+| `trip` 旅行 | `title`、`start`、`plans` | `kind` 默认为 `custom`。`origin`、`destination` 为起点终点，`start` 为 1900 至 9998 年的真实日期 `YYYY-MM-DD`。`people` 为 1 至 20，默认 2。`names` 按人员顺序，称呼各不相同且最长 24 字。`budget` 是单套方案可用的全程预算，`currency` 固定为 `CNY`。`cover` 为封面，`active` 为当前方案下标，默认 0。可有 1 至 8 套方案。导出时可带本机的 `lockedPlan` 下标，锁定时与 `active` 一致。AI 无须生成，跨设备共享时剔除 |
 | `plans[]` 方案 | `title`、`days` | `entries` 为该方案的实付明细，最多 30,000 笔。`checks` 为清单，最多 500 条。`departure` 是最后一天的固定返程时间，空字符串关闭倒推。`station` 是出发站，`buffer` 是到站提前量，0 至 360 分钟，默认 90。每套方案 1 至 60 天 |
 | `days[]` 每天 | `items` | `start` 默认为 `09:00`。日期从旅行首日逐天递增，每天最多 100 段。`items` 按执行顺序排列 |
 | `items[]` 行程段 | `title`、`duration` | `id` 为段编号，`category` 为分类，`estimate` 为预算，`lock` 为固定开始时间，空字符串表示跟随前一段。`note` 最长 500 字，`place` 最长 160 字，`photo` 为照片，`done` 表示完成，`closed` 表示费用结清。`options` 最多 12 种交通选择，`selected` 为所选下标，默认 0 |

@@ -18,7 +18,9 @@ function returnCard(p,s){
 }
 function overviewPage(){
  const t=current,p=plan(),s=analyze(p),z=t.budget?dollar(t.budget)-s.forecast:null;
- const deck=`<div class="selector planBar">${t.plans.map((v,i)=>btn('switchPlan:'+i,v.title,i===t.active?'on':'')).join('')}${ib('newPlan','add','添加方案','')}</div>`;
+ const locked=Number.isInteger(t.lockedPlan);
+ const deck=`<div class="selector planBar">${t.plans.map((v,i)=>btn('switchPlan:'+i,v.title,i===t.active?'on':'',
+   locked&&i===t.active?'lock':'','aria-pressed="'+(i===t.active)+'"')).join('')}${ib('newPlan','add','添加方案','')}</div>`;
  const cover=t.cover?`<button class="photo-open" data-a="zoom"><img class="cover" src="${t.cover}" alt="旅行封面"></button>`:'';
  const range=showDate(t,p.days.length),note=[t.origin,t.destination].filter(Boolean).join(' → ');
  const cards=p.days.map((d,i)=>{
@@ -27,7 +29,7 @@ function overviewPage(){
  }).join('');
  return sectionTop(t.title,standalone?'standaloneInfo':'home',ib('export:'+t.id,'export','导出攻略'))+
   cover+`<div class="row"><small>${range} · ${t.people} 人</small>${btn('editTrip:'+t.id,'旅行信息','minibtn','edit')}</div>`+
-  (note?'<h2 class="journey">'+text(note)+'</h2>':'')+deck+
+  (note?'<h2 class="journey">'+text(note)+'</h2>':'')+deck+planControl(t)+
   `<section class="card summary"><div class="row"><span>${badge(s.done+' / '+s.rows.length+' 段已完成')}</span>${btn('planOptions','管理方案','minibtn','more')}</div>
   ${statsRow([['全程预算',t.budget?fmt(dollar(t.budget)):'未设'],['目前预计',fmt(s.forecast)],['实付',fmt(s.actual)]])}
   ${z!==null?'<div class="divider"></div><small>'+ (z>=0?'预计可结余 ':'预计超出预算 ')+fmt(Math.abs(z))+'</small>':''}</section>`+
@@ -63,16 +65,30 @@ function dayPage(){
  (dayIndex===p.days.length-1?'<article class="card">'+returnCard(p,s)+'</article>':btn('day:'+(dayIndex+1),'下一天','outline full','arrow'));
 }
 function editPlan(copy=false,rename=false){
- const old=plan();
+ const old=plan(),locked=Number.isInteger(current.lockedPlan);
+ const leavingBills=!rename&&!locked&&old.entries.length>0;
  if(!rename)check(current.plans.length<8,'每次旅行最多 8 套方案');
  form(rename?'修改方案名':copy?'从当前方案复制':'新建方案',txt('title','方案名称',rename?old.title:copy?old.title.slice(0,55)+' · 副本':'方案 '+(current.plans.length+1))+
- (rename?'':copy?hint('只复制路线和清单，清空消费记录、结清和完成状态。'):int('count','天数',old.days.length,1,60)),f=>{
+ (rename?'':copy?hint('副本只保留路线和清单，账本与进度从零开始。'):int('count','天数',old.days.length,1,60))+
+ (!rename&&locked?hint('添加后继续使用已锁定的「'+old.title+'」。'):leavingBills?
+   hint('保存后切换到新方案。原有 '+old.entries.length+' 笔实付仍在「'+old.title+'」，切回可查看。'):''),f=>{
+   check(plan()===old,'方案已变化，请重新打开编辑。');
    mutate((p,t)=>{
     if(rename){p.title=f.title;return}
     const fresh=copy?cleanPlan(T.parse(JSON.stringify(p))):T.emptyPlan(+f.count);
-    fresh.title=f.title;t.plans.push(fresh);t.active=t.plans.length-1;
+    fresh.title=f.title;t.plans.push(fresh);
+    if(!locked)t.active=t.plans.length-1;
    });go('overview');
- });
+   if(!rename&&locked)toast('已添加备选方案，当前方案仍锁定');
+ },leavingBills?'保存并切换':'保存');
+}
+function dropPlan(){
+ const trip=current,p=plan();
+ check(!Number.isInteger(trip.lockedPlan),'当前方案已锁定，请先解锁再删除。');
+ confirmAction('确认删除此方案？',message('会同时删除「'+p.title+'」的 '+p.entries.length+' 笔账目。其他方案保留。',true),()=>{
+  check(current===trip&&plan()===p,'方案已变化，请重新确认。');
+  mutate((_,t)=>{check(t.plans.length>1);t.plans.splice(t.active,1);t.active=0});
+ },'删除方案',true);
 }
 function moveStep(i,dest,toIndex){
  mutate(p=>{
@@ -108,7 +124,7 @@ Object.assign(actions,{
  standaloneInfo:()=>modal('独立旅行手记',hint('此副本可离线打开。修改后请再次导出，在手机 App 内导入可另存为一趟旅行。')+menu('export:'+current.id,'export','导出最新攻略')),
  overview:()=>go('overview'),day:i=>{if(i!==undefined)dayIndex=+i;go('day')},ledger:()=>go('ledger'),checks:()=>go('checks'),
  comparePlans:()=>{
-  const totals=current.plans.map(analyze),min=Math.min(...totals.map(s=>s.forecast));
+  const totals=current.plans.map(analyze),min=Math.min(...totals.map(s=>s.forecast)),locked=Number.isInteger(current.lockedPlan);
   const rows=current.plans.map((p,i)=>{
    const s=totals[i],travel=s.rows.filter(r=>['bus','rail'].includes(r.a.category)).reduce((n,r)=>n+T.duration(r.a),0);
    const extra=s.forecast-min;
@@ -116,7 +132,8 @@ Object.assign(actions,{
      const estimates=s.rows.filter(r=>r.a.category===key).reduce((n,{a})=>n+T.cost(a),0);
      return estimates?moneyline(name,fmt(estimates)):'';
    }).join('');
-   return '<section class="card">'+heading(p.title,i===current.active?badge('当前'):btn('switchPlan:'+i,'切换','minibtn'))+
+   const choice=locked?badge(i===current.active?'已锁定':'备选'):i===current.active?badge('当前'):btn('switchPlan:'+i,'切换','minibtn');
+   return '<section class="card">'+heading(p.title,choice)+
     statsRow([['交通用时',travel+' 分'],['预计',fmt(s.forecast)],['实付',fmt(s.actual)]])+
     hint(p.days.length+' 天 · '+s.rows.length+' 段 · '+(extra?'比最低多 '+fmt(extra):'预计花费最低'))+
     (p.departure&&s.days.at(-1).rows.length?moneyline(p.departure+' 发车',s.spare>=0?'可机动 '+s.spare+' 分':'晚于目标 '+(-s.spare)+' 分'):'')+
@@ -128,9 +145,11 @@ Object.assign(actions,{
   modal('比较方案',rows.join(''))
  },
  newPlan:()=>editPlan(),copyPlan:()=>editPlan(true),renamePlan:()=>editPlan(false,true),
- switchPlan:i=>{if(current.active===+i)return;mutate((p,t)=>{t.active=+i})},
- planOptions:()=>modal(plan().title,(current.plans.length>1?menu('comparePlans','list','比较各套方案','查看时间、预计费用和返程余量'):'')+menu('renamePlan','edit','修改方案名称')+menu('copyPlan','copy','复制方案','保留路线，清空进度与实付')+menu('newPlan','add','再写一套方案')+(current.plans.length>1?menu('dropPlan','trash','删除当前方案','','warn'):'')),
- dropPlan:()=>confirmAction('确认删除此方案？',message('会同时删除「'+plan().title+'」的 '+plan().entries.length+' 笔账目。其他方案保留。',true),()=>mutate((p,t)=>{check(t.plans.length>1);t.plans.splice(t.active,1);t.active=0}),'删除方案',true),
+ switchPlan:i=>{if(current.active===+i)return;requestPlanSwitch(current,+i,()=>mutate((p,t)=>{t.active=+i}))},
+ planOptions:()=>modal(plan().title,(current.plans.length>1?menu('comparePlans','list','比较各套方案','查看时间、预计费用和返程余量'):'')+
+   menu('renamePlan','edit','修改方案名称')+menu('copyPlan','copy','复制方案','保留路线，副本不含进度与实付')+menu('newPlan','add','再写一套方案')+
+   (Number.isInteger(current.lockedPlan)?hint('已锁定，解锁后才能删除当前方案。'):current.plans.length>1?menu('dropPlan','trash','删除当前方案','','warn'):'')),
+ dropPlan,
  addDay:()=>{check(plan().days.length<60,'每套方案最多 60 天');mutate(p=>p.days.push({start:'09:00',items:[]}),plan().departure?'返程提醒已移至新的一天':'已增加一天');actions.day(plan().days.length-1)},
  daySetup:()=>form('第 '+(dayIndex+1)+' 天',clockField('start','当天出发时间',day().start,true)+hint('调整出发时间后顺延所有活动，锁定的时刻会保留。')+
    (plan().days.length>1?btn('dropDay','删除这一天','minibtn warn','trash'):''),

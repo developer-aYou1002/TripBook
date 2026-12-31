@@ -25,8 +25,8 @@ final class IslandLedger {
     private final LinearLayout root;
     private final String[] dates={"01-01","01-02","pre"},payers={"both","me","other"};
 
-    static View build(Kit k,JSONObject data,JSONObject sharing){
-        return new IslandLedger(k,data).content(sharing);
+    static View build(Kit k,JSONObject model)throws JSONException{
+        return new IslandLedger(k,model.getJSONObject("detail")).content(model);
     }
     private IslandLedger(Kit k,JSONObject data){
         this.k=k;this.data=data;root=k.col();
@@ -52,7 +52,7 @@ final class IslandLedger {
         row.setMinimumHeight(k.dp(42));k.add(root,row,11);
         return row;
     }
-    private View content(JSONObject sharing){
+    private View content(JSONObject model){
         LinearLayout hero=k.card();
         hero.setBackground(k.ocean());k.pad(hero,17,17);
         int pale=0xffd4e4f4;
@@ -70,7 +70,8 @@ final class IslandLedger {
         LinearLayout buttons=k.row();
         k.flex(buttons,add("记一笔",null,true));k.gap(buttons,9);
         k.add(buttons,k.btn("账本工具","ledgerTools",false));k.add(root,buttons,12);
-        LedgerReview.add(k,root,sharing);
+        PlanLock.add(k,root,model,true);
+        LedgerReview.add(k,root,model.optJSONObject("sharing"));
         LinearLayout tabs=k.row();k.bg(tabs,0xffe7edf4,16);k.pad(tabs,4);
         String[] keys={"entries","budget","aa"},titles={"实付明细","预算对照","双人 AA"};
         for(int i=0;i<keys.length;i++){

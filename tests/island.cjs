@@ -76,11 +76,33 @@ await p.fill('#memo','元旦用餐 QA');
 await click('#submitExpense');
 log('entries', (await state()).data.B.entries);
 log('status',await p.locator('#ledgerMessage').innerText());
+// Locking or unlocking must not submit or wipe a pending expense.
+await p.fill('#amount','12.76');
+p.once('dialog',d=>d.accept());await click('#islandPlanBudget button');
+assert.equal(await p.inputValue('#amount'),'12.76');await p.fill('#amount','');
+assert.equal((await state()).data.lockedPlan,'B');
+await p.goto(url+'&plan=A');
+assert.equal((await state()).data.active,'B','a deep link cannot override a lock');
+await click('[data-select-plan=A]'); // Playwright cancels an unhandled confirmation.
+assert.equal((await state()).data.active,'B');
+const swap=await p.evaluate(()=>{
+ const view=islandScreens();
+ islandAction('islandPlanLock:A');const changed=islandScreens();
+ islandAction('islandPlanUnlock');const freed=islandScreens();
+ islandAction('islandPlanLock:B');
+ return [view.locked,changed.active,changed.locked,changed.other,freed.locked,freed.active];
+});
+assert.deepEqual(swap,[true,'A',true,'方案 B 另有 1 笔 ¥68.55，未计入',false,'A']);
+assert.equal((await state()).data.B.entries[0].amount,6855);
 await click('#openBackup');
 const download=async(sel,name)=>{const event=p.waitForEvent('download');await click(sel);const d=await event;await d.saveAs('tests/'+name);return d.suggestedFilename()};
 log(await download('#saveBackup','island-saved.json'));
 log(await download('#saveHtml','island-saved.html'));
 await click('#closeBackup');
+p.once('dialog',d=>d.accept());await click('#islandPlanHome button');
+assert.equal((await state()).data.lockedPlan,undefined);
+assert.equal((await state()).data.active,'B');
+p.once('dialog',d=>d.accept());
 await p.goto(url+'&plan=A');
 await click('#openBackup');
 for(const ext of ['json','html']){
@@ -89,11 +111,11 @@ await p.waitForSelector('#applyBackup');
 await Promise.all([p.waitForNavigation(),click('#applyBackup')]);
 let saved=await state();
 log('import',ext,saved.data.active,saved.undo?.active);
-assert.equal(saved.data.active,'B');assert.equal(saved.undo.active,'A');
+assert.equal(saved.data.active,'B');assert.equal(saved.data.lockedPlan,'B');assert.equal(saved.undo.active,'A');
 await click('#openBackup');await click('#undoBackup');
 await Promise.all([p.waitForNavigation(),click('#applyBackup')]);
 saved=await state();
-assert.equal(saved.data.active,'A'); assert.equal(saved.undo,undefined);
+assert.equal(saved.data.active,'A');assert.equal(saved.data.lockedPlan,undefined);assert.equal(saved.undo,undefined);
 await click('#openBackup');
 }
 await click('#closeBackup');
@@ -112,6 +134,12 @@ await self.goto(require('node:url').pathToFileURL(require('node:path').resolve('
 assert.equal(await self.evaluate(()=>model.B.entries[0].amount),6855);
 assert.equal(await self.evaluate(()=>typeof IslandHost),'undefined');
 await checkSplit(self,false);
+assert.equal(await self.evaluate(()=>model.lockedPlan),'B');
+self.once('dialog',d=>d.accept());await self.click('#islandPlanHome button');
+await self.reload();
+assert.equal(await self.evaluate(()=>model.lockedPlan),undefined,'the latest unlock wins over the HTML snapshot');
+self.once('dialog',d=>d.accept());await self.click('[data-select-plan=A]');
+assert.match(await self.innerText('#islandPlanHome'),/方案 B 另有 1 笔 ¥68.55，未计入/);
 assert.deepEqual(selfErrors,[]);log('HTML standalone verified');
 }finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});

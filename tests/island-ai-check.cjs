@@ -53,6 +53,11 @@ const server=http.createServer((req,res)=>{res.writeHead(200,{'Content-Type':'te
  assert(await p.locator('#na-planner .na-actions .na-main').isDisabled());
  assert.equal(await save(),saved);await close();
  await click('.dock a[href="#top"]');await click('#na-compare');await click('#na-planner .na-block button');
+ assert.equal(await p.evaluate(()=>model.active),'B','declined switch must keep the current ledger');
+ await click('#na-compare');let message='';
+ p.once('dialog',d=>{message=d.message();return d.accept()});
+ await click('#na-planner .na-block button');
+ assert.match(message,/方案 B · 1 笔 ¥107.56/);
  assert.equal(await p.evaluate(()=>model.active),'A');await click('#toDay1');await click('#island2 .na-tune');await snap('smallEdit');await choose(2);
  await p.evaluate(()=>window.response={changes:[{id:1,minutes:40}],reason:'测试清晨'});
  await send();await send();assert.equal(await p.evaluate(()=>model.A.schedule.edits['island2-0'].duration),40);

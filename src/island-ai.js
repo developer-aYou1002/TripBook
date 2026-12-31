@@ -97,7 +97,7 @@
    box.append(note((diff?'方案 '+(diff>0?'B':'A')+' 预计省 '+money(Math.abs(diff)):'两人预计费用相同')+'。按各自的交通、票面与账本计算。'));
    options.forEach((r,i)=>{
      const k=i?'B':'A',card=block('na-block'),f=r.f;
-     const choose=button(k===model.active?'查看当前方案':'切换到方案 '+k,k===model.active?'na-minor':'na-main',()=>{
+     const choose=button(k===model.active?'查看当前方案':(model.lockedPlan?'更换并锁定方案 ':'切换到方案 ')+k,k===model.active?'na-minor':'na-main',()=>{
        sheet.close();document.querySelector('[data-select-plan="'+k+'"]').click();journal.go('top');
      });
      card.append(make('b',k+(i?'　老城与南澳':'　南澳两天一夜'),'na-title'),

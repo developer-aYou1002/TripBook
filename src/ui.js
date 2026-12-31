@@ -110,15 +110,95 @@ function render(){
  if(page==='ledger')travelLedger.mount();
  for(const selected of ui.querySelectorAll('.tabs .on,.step .selector .on')){const parent=selected.parentElement;parent.scrollLeft=Math.max(0,selected.getBoundingClientRect().left-parent.getBoundingClientRect().left-8)}
 }
+function planControl(t){
+ const {locked,planChoices,other}=T.planView(t);
+ if(planChoices.length<2)return '';
+ const selected=planChoices.find(p=>p.selected);
+ return '<div class="plan-scope'+(locked?' pinned':'')+'"><button type="button" data-a="planPicker:'+t.id+'">'+
+   icon(locked?'lock':'trips')+'<span>'+text((locked?'已锁定':'当前')+' · '+selected.title)+'</span><b>'+(locked?'更换或解锁':'锁定方案')+'</b>'+icon('next')+
+   '</button>'+(other?'<small>'+text(other)+'</small>':'')+'</div>';
+}
+function saveSelection(t,key,lock){
+ check(t===allTrips.get(t.id),'旅行已更新，请重新选择');
+ const next=T.selectPlan(t,key,lock);
+ put(next);
+ if(current?.id===t.id){
+   if(next.active!==current.active){undo=[];redo=[];BillLookup.scope('')}
+   else if(lock){
+     // A deleted plan may leave another plan at the same index. Keep only
+     // consecutive edits made on this selection before the lock boundary.
+     for(const stack of [undo,redo]){
+       let first=stack.length;
+       while(first&&stack[first-1].active===next.active&&stack[first-1].plans.length===next.plans.length)first--;
+       if(first)stack.splice(0,first);
+     }
+   }
+   applyPlanEdit(next);
+ }
+ const done=()=>{
+   hide();render();
+   if(!volatile)toast(lock?'已锁定 · '+T.planView(next).planChoices.find(p=>p.selected).title:'已解锁，仍使用当前方案');
+ };
+ if(!window.PWAStore)return done();
+ // Don't signal success while IndexedDB is still writing. A reload at that
+ // point would reopen the previous selection.
+ const confirm=sheet.querySelector('[data-a="confirm"]');
+ if(confirm){
+   for(const b of sheet.querySelectorAll('button'))b.disabled=true;
+   confirm.textContent='保存中…';
+ }
+ window.PWAStore.flush().then(()=>{
+   if(!confirm||confirm.isConnected)done();else render();
+ },()=>{hide();render();toast('本机未能保存方案选择，请先导出备份')});
+}
+function planPicker(id,preferred){
+ const t=allTrips.get(id),{locked,planChoices}=T.planView(t);
+ const active=planChoices.find(p=>p.selected);
+ const chosen=planChoices.find(p=>p.key===preferred)||active;
+ const unlock=locked&&chosen.selected;
+ const label=unlock?'解锁当前方案':chosen.selected?'锁定当前方案':locked?'确认更换并锁定':'切换并锁定';
+ const explanation=chosen.selected?(unlock?'解锁后仍用当前方案，之后可自由切换。':'锁定后，行程和账本都默认打开这套方案。'):
+  '本次旅行计入总账的金额将从 '+active.actual+' 变为 '+chosen.actual+'。';
+ const body=hint('仅影响本机。总账和新消费使用选中的方案，已有账目各自保留。')+
+   '<div class="plan-picks">'+planChoices.map(p=>'<button type="button" aria-pressed="'+(p===chosen)+'" data-a="planPicker:'+id+':'+p.key+'">'+
+    icon(p===chosen?'check':'trips')+'<span>'+text(p.title)+(p.selected?'<small>'+(locked?'已锁定':'当前')+'</small>':'')+
+    '</span><b>'+text(p.count+' 笔 · '+p.actual)+'</b></button>').join('')+'</div>'+message(explanation);
+ confirmAction(locked?'更换或解锁方案':'锁定出行方案',body,()=>saveSelection(t,chosen.key,!unlock),label);
+}
+function requestPlanSwitch(t,idx,callback){
+ const {locked,planChoices}=T.planView(t);
+ const from=planChoices.find(p=>p.selected),to=planChoices.find(p=>p.key===String(idx));
+ check(to,'方案已变动，请重新选择');
+ if(to.selected)return callback();
+ if(locked)return planPicker(t.id,to.key);
+ if(!from.count)return callback();
+ confirmAction('切换出行方案？',moneyline(from.title,from.count+' 笔 · '+from.actual)+moneyline(to.title,to.count+' 笔 · '+to.actual)+
+   message('总账将只统计「'+to.title+'」。原有账目仍在「'+from.title+'」，切回即可查看。'),()=>{
+     check(t===allTrips.get(t.id),'旅行已更新，请重新选择');
+     hide();callback();
+   },'确认切换');
+}
+Object.assign(actions,{
+ planPicker,
+ planLock:(id,key)=>saveSelection(allTrips.get(id),key,true),
+ planUnlock:id=>{
+   const t=allTrips.get(id),{locked,planChoices}=T.planView(t);
+   if(locked)saveSelection(t,planChoices.find(p=>p.selected).key,false);
+ }
+});
 function goTrip(id,idx){
  const t=allTrips.get(id);check(t,'未找到这次旅行');
- if(t.kind==='nanao'){
-   location.replace('nanao.html?id='+t.id+(idx===undefined?'':'&plan='+idx));return;
- }
- current=t;undo=[];redo=[];BillLookup.scope('');
- if(idx!==undefined&&t.active!==+idx){current={...t,active:+idx};put(current)}
- dayIndex=T.todayIndex(current);
- go('overview');
+ const open=()=>{
+   const selected=idx===undefined||T.planView(t).planChoices.some(p=>p.selected&&p.key===String(idx))?t:T.selectPlan(t,idx);
+   if(t!==selected)put(selected);
+   if(t.kind==='nanao'){
+     location.replace('nanao.html?id='+t.id+(idx===undefined?'':'&plan='+idx));return;
+   }
+   current=selected;undo=[];redo=[];BillLookup.scope('');
+   dayIndex=T.todayIndex(current);go('overview');
+ };
+ if(idx===undefined)return open();
+ requestPlanSwitch(t,idx,open);
 }
 function libraryHeader(){
  return `<header class="top">${mark}${btn('files',N?.backupFailed?.()?'备份失败':'本机备份',N?.backupFailed?.()?'pill warn':'pill','folder')}</header>`;
@@ -133,9 +213,9 @@ function lineCard(t){
  return `<div class="linecard">${t.cover||t.kind==='nanao'?photoImg(t.cover||pics[2],'thumb'):'<div class="thumb design">'+icon('trips')+'</div>'}<button class="grow" data-a="open:${t.id}">${text(t.title)}<small>${showDate(t,s.days)}</small><small>${s.days} 天 · ${s.plans} 套方案 · ${t.people} 人</small></button>${ib('more:'+t.id,'more','管理旅行')}</div>`;
 }
 function quickCards(t){
- if(t.kind==='nanao')return heading('两种走法','<small>点开方案查看详情</small>')+`<div class="two"><button class="tile" data-a="open:${t.id}:A">${photoImg(pics[0])}<i class="alphabet">A</i><b>南澳两天一夜</b><small>住青澳湾 · 清晨等日出</small></button><button class="tile" data-a="open:${t.id}:B">${photoImg(pics[3])}<i class="alphabet">B</i><b>老城与海岛</b><small>住小公园 · 次日进岛</small></button></div>`;
+ if(t.kind==='nanao')return planControl(t)+heading('两种走法','<small>点开方案查看详情</small>')+`<div class="two"><button class="tile" data-a="open:${t.id}:A">${photoImg(pics[0])}<i class="alphabet">A</i><b>南澳两天一夜</b><small>住青澳湾 · 清晨等日出</small></button><button class="tile" data-a="open:${t.id}:B">${photoImg(pics[3])}<i class="alphabet">B</i><b>老城与海岛</b><small>住小公园 · 次日进岛</small></button></div>`;
  const p=t.plans[t.active],summary=analyze(p);
- return heading('行程速览',badge(p.title))+`<div class="card">${statsRow([['完成行程',summary.done+'/'+summary.rows.length],['全程预计',fmt(summary.forecast)],['实际花费',fmt(summary.actual)]])}${btn('open:'+t.id,summary.issues.length?'检查 '+summary.issues.length+' 处提醒':'查看行程','secondary full','arrow')}</div>`;
+ return planControl(t)+heading('行程速览',badge(p.title))+`<div class="card">${statsRow([['完成行程',summary.done+'/'+summary.rows.length],['全程预计',fmt(summary.forecast)],['实际花费',fmt(summary.actual)]])}${btn('open:'+t.id,summary.issues.length?'检查 '+summary.issues.length+' 处提醒':'查看行程','secondary full','arrow')}</div>`;
 }
 function homePage(){
  const list=split(),t=list[0],retired=portfolio().filter(x=>x.archived);
@@ -151,8 +231,8 @@ function sectionTop(title,act='home',side=''){
 }
 function totalsPage(){
  const rows=portfolio().filter(t=>!(t.archived&&t.syncCopy)),entries=rows.map(t=>stats(t));
- return sectionTop('旅行总账')+`<section class="card summary"><small>全部旅行 · 累计实付</small><div class="amount">${fmt(entries.reduce((n,s)=>n+s.actual,0))}</div><div class="divider"></div>每次旅行只统计当前方案，已归档的同步副本不计入。</section>`+heading('按旅行查看')+
- rows.map((t,i)=>`<div class="card"><div class="row"><h3>${text(t.title)}</h3>${badge(entries[i].count+' 笔')}</div><div class="moneyline"><span>${text(t.kind==='nanao'?'方案 '+(t.data?.active||'B'):t.plans[t.active].title)}</span><strong>${fmt(entries[i].actual)}</strong></div>${btn('bills:'+t.id,'查看账本','secondary full','wallet')}</div>`).join('');
+ return sectionTop('旅行总账')+`<section class="card summary"><small>全部旅行 · 累计实付</small><div class="amount">${fmt(entries.reduce((n,s)=>n+s.actual,0))}</div><div class="divider"></div>每趟只计锁定或当前方案，不含已归档的同步副本。</section>`+heading('按旅行查看')+
+ rows.map((t,i)=>`<div class="card"><div class="row"><h3>${text(t.title)}</h3>${badge(entries[i].count+' 笔')}</div><div class="moneyline"><span>${text(t.kind==='nanao'?'方案 '+(t.data?.active||'B'):t.plans[t.active].title)}</span><strong>${fmt(entries[i].actual)}</strong></div>${planControl(t)}${btn('bills:'+t.id,'查看账本','secondary full','wallet')}</div>`).join('');
 }
 Object.assign(actions,{open:goTrip,home:()=>{if(standalone)return go('overview');current=null;go('home')},active:()=>{archive=false;go('home')},archived:()=>{archive=true;go('home')},totals:()=>go('totals'),files:()=>go('files'),bills:id=>{if(allTrips.get(id).kind==='nanao')return location.replace('nanao.html?id='+id+'&tab=budget');goTrip(id);go('ledger')}});
 

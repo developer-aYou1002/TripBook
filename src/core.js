@@ -77,6 +77,8 @@ const T=(()=>{
    return plan;
   });
   t.active=num(x.active??0,0,t.plans.length-1);
+  if(t.plans.length>1&&Number.isInteger(x.lockedPlan)&&t.plans[x.lockedPlan])
+    t.active=t.lockedPlan=x.lockedPlan;
   check(JSON.stringify(t).length<18000000,'这份旅行过大，请减少图片后再保存');
   return t;
  }
@@ -118,6 +120,38 @@ const T=(()=>{
    if(target!==null&&(!last.rows.length||spare<0))issues.push({day:p.days.length-1,message:!last.rows.length?'请补充去车站或机场的行程':'比到站目标晚 '+(-spare)+' 分钟'});
    return {days,rows,issues,spare,target,done:rows.filter(r=>r.a.done).length,...totals(p)};
  }
+ // 方案选择属于本机偏好。统一用字符串 key 与原生交互，金额在边界内一律用分。
+ function planView(t){
+  const sea=t.kind==='nanao',state=sea?(t.data||{}):t;
+  const keys=sea?['A','B']:t.plans.map((_,i)=>String(i));
+  const active=String(state.active??'B');
+  let excluded=0;
+  const planChoices=keys.map(key=>{
+   const p=sea?state[key]:t.plans[+key],entries=p?.entries||[];
+   const amount=entries.reduce((sum,e)=>sum+(sea?e.amount:dollar(e.amount)),0);
+   if(key!==active)excluded+=amount;
+   let title=sea?'方案 '+key:p.title;
+   if(!sea&&t.plans.filter(x=>x.title===title).length>1)title+='（第 '+(+key+1)+' 套）';
+   return {key,title,actual:fmt(amount),count:entries.length,selected:key===active};
+  });
+  const others=planChoices.filter(p=>!p.selected&&p.count);
+  const other=others.length===1?others[0].title+' 另有 '+others[0].count+' 笔 '+others[0].actual+'，未计入':
+    others.length?others.length+' 套其他方案另有 '+others.reduce((n,p)=>n+p.count,0)+' 笔 '+fmt(excluded)+'，未计入':'';
+  return {locked:state.lockedPlan!==undefined,planChoices,other};
+ }
+ function selectPlan(t,key,lock){
+  const {planChoices,locked}=planView(t);
+  const target=planChoices.find(p=>p.key===String(key));
+  check(target&&planChoices.length>1,'方案已变化，请重新选择');
+  if(locked&&lock!==true)check(target.selected,'请先解锁当前方案');
+  const next={...t};
+  const fresh=()=>({entries:[],closed:[],estimates:{},steps:[],checks:[],train:'19:00'});
+  const sea=t.kind==='nanao',state=sea?(next.data=t.data?{...t.data}:{A:fresh(),B:fresh()}):next;
+  state.active=sea?target.key:+target.key;
+  if(lock===true)state.lockedPlan=state.active;
+  if(lock===false)delete state.lockedPlan;
+  return normalize(next);
+ }
  function stats(t){
   if(t.kind==='nanao'){
     const data=t.data?.[t.data.active],actual=data?.entries?.reduce((a,e)=>a+e.amount,0)||0;
@@ -144,6 +178,6 @@ const T=(()=>{
  const planner=Object.freeze({version:1,get available(){return typeof DS!=='undefined'&&DS.hasKey()},
   generate(request){return PlannerEngine.generate(request)},
   revise(trip,day,instruction,ids){return PlannerEngine.revise(trip,day,instruction,ids)},
-  preview(obj){const t=fromPackage(obj);check(t.kind==='custom');delete t.journal;delete t.syncCopy;t.archived=false;t.id=unique();t.cover='';t.names=Array.from({length:t.people},(_,i)=>'旅客'+(i+1));t.plans.forEach(p=>{p.entries=[];p.checks.forEach(a=>a.done=false);p.days.forEach(d=>d.items.forEach(a=>{a.done=false;a.closed=false;a.photo=''}))});return {trip:t,reports:t.plans.map(analyze)}}});
- return {category,fmt,dollar,unique,iso,plus,dayName,todayIndex,minutes,time,check,parse,normalize,island,emptyPlan,cost,duration,schedule,analyze,totals,stats,parseImport,envelope,planner};
+  preview(obj){const t=fromPackage(obj);check(t.kind==='custom');delete t.journal;delete t.syncCopy;delete t.lockedPlan;t.archived=false;t.id=unique();t.cover='';t.names=Array.from({length:t.people},(_,i)=>'旅客'+(i+1));t.plans.forEach(p=>{p.entries=[];p.checks.forEach(a=>a.done=false);p.days.forEach(d=>d.items.forEach(a=>{a.done=false;a.closed=false;a.photo=''}))});return {trip:t,reports:t.plans.map(analyze)}}});
+ return {category,fmt,dollar,unique,iso,plus,dayName,todayIndex,minutes,time,check,parse,normalize,island,emptyPlan,cost,duration,schedule,analyze,totals,stats,planView,selectPlan,parseImport,envelope,planner};
 })();

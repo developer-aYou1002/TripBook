@@ -183,6 +183,7 @@ final class TripScreens {
         LinearLayout tabs=k.row();
         for(int i=0;i<plans.length();i++){
             TextView b=k.pill(plans.optString(i),i==num("active"),"switchPlan:"+i);
+            if(yes("locked"))PlanLock.attach(k,b,d,false,String.valueOf(i));
             b.setMaxWidth(dp(196));b.setMinimumHeight(dp(40));
             k.add(tabs,clip(b,1));k.gap(tabs,7);
         }
@@ -191,6 +192,7 @@ final class TripScreens {
         LinearLayout viewport=k.col();strip(viewport,tabs,num("active")*2,0);
         k.flex(planRow,viewport);
         k.add(planRow,iconButton("more","管理方案","planOptions",22,INK));k.add(root,planRow,12);
+        PlanLock.add(k,root,d,false);
         LinearLayout money=k.card(),stats=k.row();
         stat(stats,str("budget"),"总预算",false);
         stat(stats,str("forecast"),"预计花费",false);
@@ -452,6 +454,7 @@ final class TripScreens {
         if(pct>=0)progress(hero,pct,yes("over")?0xFFFFAE85:0xFF6EE8CD,0x44FFFFFF,9);
         k.add(hero,label(str("balance"),13,yes("over")?0xFFFFCEBA:WHITE,true),9);
         k.add(root,hero);k.add(root,k.btn("记一笔","bill",true),11);
+        PlanLock.add(k,root,d,false);
         LedgerReview.add(k,root,d);
         LinearLayout tabs=k.row();k.pad(tabs,4);k.bg(tabs,0xFFE7EDF4,16);
         String[] keys={"entries","budget","aa"},names={"实付明细","预算对照","AA 分摊"};

@@ -72,7 +72,7 @@
       sharing:typeof IslandHost!=='undefined'&&IslandHost.record?{
         id:IslandHost.record.id,title:IslandHost.record.title,date:IslandHost.record.start,archived:!!IslandHost.record.archived
       }:null,
-      page, web, current, compact, day, active:model.active, title:plan().title, stay:plan().stay,
+      ...islandPlanView(), page, web, current, compact, day, active:model.active, title:plan().title, stay:plan().stay,
       notice:byId('localNotice').hidden ? '' : label('localNotice'),
       issue:problems.length ? label('travelStatus') : '', danger:levelOf(problems) === 'danger',
       ai:!!byId('na-edit'), checked:state().checks.length, photos:photos.length, pic:picture(byId('scenic')),
@@ -134,6 +134,8 @@
       return;
     }
     switch (verb) {
+      case 'islandPlanLock': chooseIslandPlan(key,'lock',true); break;
+      case 'islandPlanUnlock': chooseIslandPlan(model.active,'unlock',true); break;
       case 'plan':
         if ((key === 'A' || key === 'B') && model.active !== key)
           document.querySelector('[data-select-plan="'+key+'"]').click();

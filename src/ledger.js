@@ -19,12 +19,12 @@ const travelLedger=(()=>{
   const balance=budget?(delta<0?'预计超支 '+fmt(-delta):'预计结余 '+fmt(delta)):'尚未设置总预算';
   const tabs=Object.entries(modes).map(([k,v])=>btn('billTab:'+k,v,k===view?'on':'','',`aria-pressed="${k===view}" style="flex:1;padding-inline:7px"`)).join('');
   return sectionTop('旅行账本','overview',btn('billCSV','导出 CSV','pill','export',p.entries.length?'':'disabled'))+
-   `<section class="card summary"><div class="row"><small class="grow">${text(p.title)} · 实付 ${p.entries.length} 笔</small>${btn('billBudget','改预算','minibtn','edit')}</div>
+   `<section class="card summary"><div class="row"><small class="grow">${Number.isInteger(current.lockedPlan)?'已锁定 · ':''}${text(p.title)} · 实付 ${p.entries.length} 笔</small>${btn('billBudget','改预算','minibtn','edit')}</div>
     <div class="amount">${fmt(s.actual)}</div><small>${current.people} 人 · 人均约 ${fmt(Math.round(s.actual/current.people))}</small>
     <div class="divider"></div><div class="row"><span>预计 ${fmt(s.forecast)}</span><span>预算 ${budget?fmt(budget):'—'}</span></div>
     ${budget?bar(s.forecast,budget,delta<0?'#f4a579':'#87caff'):''}
     <div class="row" style="margin-top:8px"><small>预计还需 ${fmt(s.forecast-s.actual)}</small><b style="font-size:14px;color:${budget&&delta<0?'#ffca9f':'#dfedff'}">${balance}</b></div></section>`+
-    btn('bill','记一笔','primary full','add')+`<div class="selector" style="margin-top:12px">${tabs}</div>`+
+    planControl(current)+btn('bill','记一笔','primary full','add')+`<div class="selector" style="margin-top:12px">${tabs}</div>`+
     (view==='aa'?aaPage(p,s):view==='budget'?budgetPage(p,s,rows):entryPage(p,s,rows));
  }
  function entryPage(p,s,rows){

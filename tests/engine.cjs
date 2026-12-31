@@ -20,6 +20,31 @@ test('custom trips open on the local day within the active plan, otherwise day o
  t.active=1;
  assert.equal(T.todayIndex(t,at(1,0)),0);
 });
+test('locked multi-plan ledgers stay independent, including the zero index and duplicate names',()=>{
+ const plans=[12.3,0.01,20].map((amount,i)=>({...T.emptyPlan(1,'路线'),entries:[{id:'cost'+i,title:'打车',category:'bus',amount}]}));
+ const old=T.normalize({title:'周末',start:'2027-01-01',plans,active:1});
+ assert.equal(T.planView(old).locked,false);
+ const locked=T.selectPlan(old,'0',true);
+ assert.equal(locked.active,0);
+ assert.equal(T.stats(locked).actual,1230);
+ const choices=T.planView(locked);
+ assert.equal(new Set(choices.planChoices.map(p=>p.title)).size,3);
+ assert.match(choices.other,/2 笔 .*20\.01/);
+ assert.throws(()=>T.selectPlan(locked,'2'),/解锁/);
+ assert.throws(()=>T.selectPlan(locked,'7',true),/变化/);
+ const imported=T.parseImport(encode(T.envelope({...locked,active:1})));
+ assert.equal(imported.active,0);
+ assert.equal(imported.lockedPlan,0);
+ const next=T.selectPlan(imported,'1',true);
+ assert.equal(T.stats(next).actual,1);
+ assert.equal(next.lockedPlan,1);
+ const unlocked=T.selectPlan(next,'1',false);
+ assert.equal(unlocked.active,1);
+ assert.equal(T.planView(unlocked).locked,false);
+ assert.deepEqual(T.selectPlan(unlocked,'2').plans,old.plans);
+ assert.equal(T.normalize({...locked,lockedPlan:88}).lockedPlan,undefined);
+ assert.equal(T.normalize({...locked,plans:[locked.plans[0]]}).lockedPlan,undefined);
+});
 const sampleRequest={
  origin:'深圳北',destination:'汕头',start:'2027-01-01',dayCount:2,people:3,budget:2200,planCount:2,
  preferences:['少换乘','少走路'],station:'汕头站',departure:'19:00',buffer:90,

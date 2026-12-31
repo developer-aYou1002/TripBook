@@ -31,6 +31,7 @@ const QA=async(w=375)=>{
  await click('checks');await click('ckAdd');await set('title','充电宝');await save();
  await click('overview');await click('train');await set('departure','17:30');await save();await click('planOptions');await click('copyPlan');await save();
  await check('current.plans.map(p=>p.entries.length)');await click('switchPlan:0');
+ assert.equal(await p.evaluate(()=>current.active),0);
  const trip=await p.evaluate(()=>current.id);
  await click('export:'+trip);const down=p.waitForEvent('download');await click('saveHtml:'+trip);const file=await down;await file.saveAs('build/offline.html');
  await p.reload();await click('open:'+trip);await check('plan().entries.at(-1).amount');
