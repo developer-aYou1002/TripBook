@@ -82,6 +82,7 @@ final class Kit {
         if(action==null||action.isEmpty())return;
         touch(v);v.setOnClickListener(x->act(action));
     }
+    void guardLocalEditor(View body){if(app!=null)app.guardLocalEditor(body);}
     void act(String action){send(action,null);}
     void send(String action,JSONObject payload){app.command(action,payload);}
     TextView btn(String label,String action,boolean primary){

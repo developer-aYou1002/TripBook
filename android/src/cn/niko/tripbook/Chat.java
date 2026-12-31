@@ -21,7 +21,9 @@ final class Chat {
     private final DeepSeekVault vault;
     private final AiAccess access;
     private TextView source,keyButton;
-    private LinearLayout screen,feed,footer;
+    private volatile LinearLayout screen;
+    private volatile boolean opening;
+    private LinearLayout feed,footer;
     private ScrollView scroll;
     private EditText editor;
     private AiModes modes;
@@ -127,13 +129,13 @@ final class Chat {
     }
     private void toast(String message){Toast.makeText(ctx,message,Toast.LENGTH_SHORT).show();}
     void open(String draft){
-        if(screen!=null)return;
-        generation++;
+        if(visible())return;
+        opening=true;generation++;
         port("read","{}",data->{
             scope=data.getString("scope");label=data.getString("label");model=data.getString("model");
             ArrayList<String[]> threads=db.threads(scope);
             thread=threads.isEmpty()?0:Long.parseLong(threads.get(0)[0]);
-            build();
+            build();opening=false;
             if(!draft.isEmpty()){editor.setText(draft);editor.setSelection(editor.length());}
         });
     }
@@ -425,6 +427,7 @@ final class Chat {
         applying=confirming=false;append("note",message);bubble("note",message);bottom();
     }
     private void fail(String message){
+        opening=false;
         if(screen==null){toast(message);return;}
         busy(false);finishNote(message);
     }
@@ -432,7 +435,7 @@ final class Chat {
         generation++;if(request!=null){request.cancel();request=null;}
         busy(false);finishNote("已停止生成，未执行任何修改。");
     }
-    boolean visible(){return screen!=null;}
+    boolean visible(){return opening||screen!=null;}
     boolean back(){
         if(screen==null)return false;
         if(applying)return true;
@@ -440,7 +443,7 @@ final class Chat {
         else close();return true;
     }
     void close(){
-        generation++;
+        opening=false;generation++;
         if(request!=null){request.cancel();request=null;}
         if(screen!=null){
             ((InputMethodManager)ctx.getSystemService(Activity.INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(screen.getWindowToken(),0);

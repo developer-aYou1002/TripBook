@@ -57,6 +57,7 @@ final class NativePanels {
         p.scroll.addView(body,MATCH,WRAP);
         if(actions!=null)k.add(p.footer,actions);
         else p.footer.setVisibility(View.GONE);
+        k.guardLocalEditor(body);
         p.dialog.show();p.size();return p.dialog;
     }
     private void create(){

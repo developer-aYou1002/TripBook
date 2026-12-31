@@ -76,10 +76,25 @@ final class SyncManager {
     }
     private volatile boolean active,closed;
     SyncPanel panel;
-    private Runnable watchDetail;
-    void watch(Runnable listener){watchDetail=listener;}
-    void unwatch(Runnable listener){if(watchDetail==listener)watchDetail=null;}
-    void detailChanged(){if(active&&!closed&&watchDetail!=null)watchDetail.run();}
+    // The plan selector and existing ledger/share strip can be visible together.
+    private final Set<Runnable> details=new LinkedHashSet<>();
+    void watch(Runnable listener){details.add(listener);}
+    void unwatch(Runnable listener){details.remove(listener);}
+    void detailChanged(){if(active&&!closed)for(Runnable listener:new ArrayList<>(details))listener.run();}
+    String planAccess(String id){
+        if(closed||links==null||!account.available()||id==null||!id.matches("[a-zA-Z0-9_-]{1,64}"))return "viewer";
+        try{
+            JSONObject link=links.planLink(id);
+            return ShareTarget.planAccess(link,link!=null&&(!account.eligible(link)||account.foreign(link)||account.unbound(link)));
+        }catch(Exception unavailable){return "viewer";}
+    }
+    void planChanged(){
+        // An earlier regular poll still respects manual mode, an open editor,
+        // revocation, conflicts and offline operation.
+        if(active&&!closed&&links!=null){
+            main.removeCallbacks(poll);main.postDelayed(poll,450);
+        }
+    }
     private final Runnable poll=new Runnable(){
         @Override public void run(){
             if(closed||!active||links==null||expired())return;

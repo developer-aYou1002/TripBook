@@ -49,6 +49,11 @@ final class ShareTarget {
         }
         return report.put("linked",link!=null).put("status",text).put("attention",attention).put("viewer",viewer);
     }
+    static String planAccess(JSONObject link,boolean detached){
+        if(link==null)return "local";
+        if(detached||link.optBoolean("revoked")||"viewer".equals(link.optString("role")))return "viewer";
+        return "shared";
+    }
     static Action action(JSONObject link){
         if(link==null)return Action.CREATE;
         if(TripInvite.ORIGIN.equals(link.optString("origin"))&&!link.has("session"))return Action.MANAGE;

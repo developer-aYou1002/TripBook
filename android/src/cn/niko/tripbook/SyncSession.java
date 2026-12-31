@@ -200,9 +200,10 @@ final class SyncSession {
     }
     void resolve(Conflict c,boolean useLocal)throws Exception{
         recheck(c);
-        if(useLocal&&(new JSONObject(c.local).has("journal")||new JSONObject(c.remote).has("journal"))){
-            // A restored 3.6 snapshot can be missing the peer's newer activity.
-            // Keep local business fields while carrying both journals forward.
+        JSONObject local=new JSONObject(c.local),remote=new JSONObject(c.remote);
+        if(useLocal&&(local.has("journal")||remote.has("journal")||local.has("planLock")||remote.has("planLock"))){
+            // An older snapshot can be missing the peer's newer journal or
+            // shared choice. Resolve through the engine before sending it.
             decide(c,new JSONObject().put("whole","local"),false);
         }else if(useLocal){
             // Keep the displaced server version as an independent travel before publishing.

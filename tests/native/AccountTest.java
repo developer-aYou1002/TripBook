@@ -360,8 +360,10 @@ public final class AccountTest {
                             JSONObject picks=new JSONObject((String)args[3]);
                             if("local".equals(picks.optString("whole"))){
                                 expect("PUT","trip",DEVICE,200,"{\"revision\":8}");
-                                String merged=new JSONObject(local).put("journal",new JSONObject((String)args[2]).get("journal")).toString();
-                                plan.put("status","push").put("merged",merged);
+                                JSONObject peer=new JSONObject((String)args[2]),merged=new JSONObject(local);
+                                if(peer.has("journal"))merged.put("journal",peer.get("journal"));
+                                if(peer.has("planLock"))merged.put("planLock",peer.get("planLock"));
+                                plan.put("status","push").put("merged",merged.toString());
                             }else{
                                 AccountTest.check("local".equals(picks.getString("title"))&&"remote".equals(picks.getString("time")));
                                 expect("PUT","trip",DEVICE,200,"{\"revision\":6}");
@@ -433,6 +435,23 @@ public final class AccountTest {
         check(combined.getString("title").equals("本机")&&combined.has("journal"));
         check(state.getString("base").equals(bills.local)&&new JSONObject(bills.local).has("journal"));
         check(state.getLong("revision")==8&&bills.myCopy.isEmpty()&&bills.peerCopy.contains("journal"));
+
+        // Even without a journal, a newer shared plan choice must go through
+        // the engine when a 3.13 trip is selected as the local winner.
+        bills=new Bills();
+        state=new JSONObject().put("base",bills.base).put("id","trip1").put("revision",6)
+            .put("origin",TripInvite.ORIGIN).put("owner",true);
+        upgraded=new SyncSession(state,DEVICE,bills);
+        incoming.put("trip",new JSONObject(bills.upload).put("planLock","1"));
+        expect("GET","trip?since=6",DEVICE,200,incoming.toString());
+        try{upgraded.sync();throw new AssertionError();}
+        catch(SyncSession.Conflict c){
+            expect("GET","trip?since=7",DEVICE,204,"");
+            upgraded.resolve(c,true);
+        }
+        check("1".equals(sent().getJSONObject("trip").getString("planLock")));
+        check(state.getString("base").equals(bills.local)&&"1".equals(new JSONObject(bills.local).getString("planLock")));
+        check(state.getLong("revision")==8&&"1".equals(new JSONObject(bills.peerCopy).getString("planLock")));
     }
     private static void migrateService()throws Exception{
         String host="https://private.example.invalid:4422",anotherPort=host.replace(":4422",":4423");

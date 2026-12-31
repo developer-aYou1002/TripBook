@@ -135,6 +135,15 @@ final class SyncLinks {
             }finally{db.endTransaction();}
         }
     }
+    // Read only the role metadata. Do not load a multi-megabyte snapshot while
+    // checking a plan choice on the WebView bridge.
+    JSONObject planLink(String local)throws Exception{
+        synchronized(store){
+            try(Cursor c=db().rawQuery("SELECT meta,auto FROM sync_links WHERE local=? AND valid=1 ORDER BY rowid DESC LIMIT 1",new String[]{local})){
+                return c.moveToFirst()?new JSONObject(c.getString(0)).put("valid",true).put("revoked",c.getInt(1)==4):null;
+            }
+        }
+    }
     List<JSONObject> list()throws Exception{
         List<JSONObject> links=new ArrayList<>();
         synchronized(store){

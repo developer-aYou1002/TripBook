@@ -16,11 +16,17 @@ public final class ShareTargetTest {
         check(ShareTarget.action(target.match(Arrays.asList(invalid,other)))==CREATE);
         JSONObject mine=new JSONObject().put("id",target.id).put("valid",true).put("owner",false);
         check(ShareTarget.action(target.match(Arrays.asList(other,invalid,mine)))==MANAGE);
+        check(ShareTarget.planAccess(null,false).equals("local"));
+        check(ShareTarget.planAccess(mine,false).equals("shared"));
+        check(ShareTarget.planAccess(other,false).equals("shared"));
+        check(ShareTarget.planAccess(mine,true).equals("viewer"));
         check(ShareTarget.action(mine.put("role","viewer"))==VIEWER);
+        check(ShareTarget.planAccess(mine,false).equals("viewer"));
         check(ShareTarget.action(mine.put("role","editor"))==MANAGE);
         check(ShareTarget.action(mine.put("owner",true))==INVITE);
         check(ShareTarget.action(mine.put("conflict",true))==CONFLICT);
         check(ShareTarget.action(mine.put("revoked",true))==REVOKED);
+        check(ShareTarget.planAccess(mine,false).equals("viewer"));
         check(ShareTarget.action(other)==INVITE);
         try{new ShareTarget(new JSONObject());throw new AssertionError();}catch(IllegalArgumentException expected){}
         JSONObject report=new JSONObject().put("pending",2).put("dirty",true);

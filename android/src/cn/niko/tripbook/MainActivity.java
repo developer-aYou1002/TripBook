@@ -65,8 +65,8 @@ public final class MainActivity extends Activity {
         if(web!=null)web.evaluateJavascript("window.dispatchEvent(new Event('tripbook-ai-source'))",null);
     }
     private WebView web;
-    private Pocket pocket;
-    private SyncManager sync;
+    private volatile Pocket pocket;
+    private volatile SyncManager sync;
     private final ConcurrentHashMap<Integer,String> syncResults=new ConcurrentHashMap<>();
     private TextView loading;
     // Delivery is transient. Never send a link, administrator key or invitation to
@@ -417,6 +417,7 @@ public final class MainActivity extends Activity {
         boolean archive=method.equals("apply")&&args.length==4&&"".equals(args[0])&&Boolean.TRUE.equals(args[3]);
         String js="(()=>{try{const s=window.tripSync;if(!s)return;let a=[];for(let i=0;i<"+payload.length()+
             ";i+=131072)a.push(Native.part("+token+",i));const args=JSON.parse(a.join(''));if(!s.safe("+(archive?"undefined":"args[0]")+"))return;"+
+            (method.equals("apply")?"if(!Native.canApplySync())return;":"")+
             "Native.syncResult("+token+",s."+method+"(...args));}catch(e){Native.syncResult("+token+
             ",'!'+String(e.message||'无法应用共享数据').slice(0,110))}})()";
         web.evaluateJavascript(js,result->{inbox.remove(token);callback.accept(syncResults.remove(token));});
@@ -608,6 +609,16 @@ public final class MainActivity extends Activity {
             onPlannerPage(()->planner.request(id,"","","",0,true));
         }
         @JavascriptInterface public void aiCancel(String id){onPlannerPage(()->planner.cancel(id));}
+        // A local editor may have opened since the network response queued
+        // the WebView evaluation. Read only volatile flags on this thread.
+        @JavascriptInterface public boolean canApplySync(){
+            Pocket current=pocket;
+            return current!=null&&current.syncReady();
+        }
+        @JavascriptInterface public String planAccess(String id){
+            SyncManager current=sync;
+            return current==null?"viewer":current.planAccess(id);
+        }
         @JavascriptInterface public String author(){
             SyncManager current=sync;
             if(current!=null&&current.account.available()){

@@ -24,16 +24,25 @@ final class Pocket {
     private final LinearLayout bar,nav;
     private final HashMap<String,Integer> positions=new HashMap<>();
     private String lastKey="",lastData="";
-    private boolean modal,dead;
+    private volatile boolean modal,dead;
+    private volatile int localEditors;
     private final NativePanels panels;
-    private Chat chat;
+    private volatile Chat chat;
     boolean ledgerOpen(String id){
         if(state==null||!syncReady())return false;
         if(lastKey.startsWith("ledger/"))return id.equals(state.optString("id"));
         JSONObject island=state.optJSONObject("sharing");
         return lastKey.startsWith("islandBudget/")&&island!=null&&id.equals(island.optString("id"));
     }
-    boolean syncReady(){return !dead&&!modal&&(chat==null||!chat.visible());}
+    boolean syncReady(){return !dead&&!modal&&localEditors==0&&(chat==null||!chat.visible());}
+    // Local sheets (including Nan'ao expenses and plan choices) do not open
+    // WebView dialogs. Guard them explicitly during a foreground sync.
+    void guardLocalEditor(View body){
+        body.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener(){
+            public void onViewAttachedToWindow(View v){localEditors++;}
+            public void onViewDetachedFromWindow(View v){localEditors--;}
+        });
+    }
     JSONArray inviteRows(){
         if(state==null||!(lastKey.equals("home")||lastKey.startsWith("home/")||
                 lastKey.equals("files")||lastKey.equals("totals")))return null;
@@ -73,7 +82,11 @@ final class Pocket {
             deck.menu(action,state);return;
         }
         String payload=quote(data!=null?data.toString():"{}");
-        web.evaluateJavascript("window.mobileAction && window.mobileAction("+quote(action)+",JSON.parse("+payload+"))",null);
+        boolean planChoice=action.startsWith("planLock:")||action.startsWith("planUnlock:")||
+                action.startsWith("islandPlanLock:")||action.equals("islandPlanUnlock");
+        web.evaluateJavascript("window.mobileAction && window.mobileAction("+quote(action)+",JSON.parse("+payload+"))",result->{
+            if(!dead&&planChoice)((MainActivity)ctx).sharing().planChanged();
+        });
     }
     void aiSourceChanged(){
         if(dead)return;
