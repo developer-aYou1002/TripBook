@@ -2,19 +2,27 @@
 
 一款本地优先的旅行规划应用，支持 Android 原生版和 iPhone 主屏幕网页版。Android 版支持多趟旅行、每日行程编排、费用记录、AA 分摊、返程时间保护和文件夹备份。内置汕头与南澳岛两套旅行方案。安卓和 iPhone 支持个人与管理员提供的 DeepSeek 和高德 Web 服务，两种授权可分别配置。联网搜索可单独查询天气和公告。修改前需确认。
 
-**[下载 Android v3.12.0](https://github.com/developer-aYou1002/TripBook/releases/download/v3.12.0/TripBook-v3.12.0.apk)** · [原 Neon 网页版](https://br-spring-resonance-br6asvmx-tripbook.compute.c-6.ap-southeast-1.aws.neon.tech/) · [Windows 与 iPhone 迁移](deploy/windows-server/GUIDE.md) · [升级与账号说明](docs/V3.6账号与个人中心.md) · [扫一扫](docs/V3.3扫一扫.md) · [Linux 服务器安装包](https://github.com/developer-aYou1002/TripBook/releases/tag/v3.6.1) · [智能规划](docs/V2.5智能规划.md) · [换机与备份](docs/V2.4使用指南.md) · [构建说明](docs/构建与维护.md)
+**[下载 Android v3.13.0](https://github.com/developer-aYou1002/TripBook/releases/download/v3.13.0/TripBook-v3.13.0.apk)** · [原 Neon 网页版](https://br-spring-resonance-br6asvmx-tripbook.compute.c-6.ap-southeast-1.aws.neon.tech/) · [Windows 与 iPhone 迁移](deploy/windows-server/GUIDE.md) · [升级与账号说明](docs/V3.6账号与个人中心.md) · [扫一扫](docs/V3.3扫一扫.md) · [Linux 服务器安装包](https://github.com/developer-aYou1002/TripBook/releases/tag/v3.6.1) · [智能规划](docs/V2.5智能规划.md) · [换机与备份](docs/V2.4使用指南.md) · [构建说明](docs/构建与维护.md)
 
-## 3.12.0 · API 统一管理
+## 3.13.0 · 锁定出行方案
 
-[八张界面示例与升级步骤](docs/V3.12.0界面更新.md) · [离线图文指南](https://github.com/developer-aYou1002/TripBook/releases/download/v3.12.0/TripBook-3.12.0-Guide.html) · [Windows 更新包，内含 iPhone PWA](https://github.com/developer-aYou1002/TripBook/releases/download/v3.12.0/TripBook-v3.12.0-Windows-x64.zip)
+[八张界面示例与升级步骤](docs/V3.13.0界面更新.md) · [离线图文指南](https://github.com/developer-aYou1002/TripBook/releases/download/v3.13.0/TripBook-3.13.0-Guide.html) · [Windows 更新包，内含 iPhone PWA](https://github.com/developer-aYou1002/TripBook/releases/download/v3.13.0/TripBook-v3.13.0-Windows-x64.zip)
+
+**已经在方案 B 付过款？** 进入「总账」，点这趟旅行的「锁定方案」，选中 B 并确认。误点 A 时总账不会直接改变。点「更换或解锁」可预览两套方案的消费笔数和金额，再确认更换，或保留 B 并解锁。
 
 <p>
-<img src="docs/screenshots/v3.12.0/android-daily.png" width="29%" alt="安卓按用户分配两种来源与日限">
-<img src="docs/screenshots/v3.12.0/iphone-admin.png" width="29%" alt="iPhone 全站统计和预警">
-<img src="docs/screenshots/v3.12.0/iphone-chat.png" width="29%" alt="iPhone 高德已开启">
+<img src="docs/screenshots/v3.13.0/android-lock.png" width="29%" alt="安卓总账锁定 B">
+<img src="docs/screenshots/v3.13.0/android-other.png" width="29%" alt="计入 A 的同时提醒 B 另有一笔">
+<img src="docs/screenshots/v3.13.0/iphone-switch.png" width="29%" alt="iPhone 更换方案前预览实付变化">
 </p>
 
-**先更新 Windows 服务，再升级安卓和 iPhone。** 原 Windows 账号下的 DeepSeek 授权、旅行与账本保留。管理员在本机管理页配置两种密钥和全站限额，登录任一手机的「我的 → API 授权管理」，按账号指定来源和个人每日上限。可只共享其中一项，也可两项都用个人密钥。高德多人使用请先确认[相应授权](https://lbs.amap.com/pages/terms/)。管理员 Key 不下发手机。
+每趟仅计入锁定或当前方案。锁定跟随本机账号，同行人独立选择。消费仍按原方案分别保存和同步。之前的旅行保留原选择，无需迁移账目。
+
+安卓可直接覆盖安装。iPhone 需要先更新提供网页的 Windows 服务，继续使用原地址。详见[升级与回退](deploy/windows-server/GUIDE.md)。
+
+### [API 统一管理](docs/V3.12.0界面更新.md)
+
+原 Windows 账号下的 DeepSeek 授权、旅行与账本保留。管理员在本机管理页配置两种密钥和全站限额，登录任一手机的「我的 → API 授权管理」，按账号指定来源和个人每日上限。可只共享其中一项，也可两项都用个人密钥。高德多人使用请先确认[相应授权](https://lbs.amap.com/pages/terms/)。管理员 Key 不下发手机。
 
 按北京时间统计当前 Windows 服务转发的共享请求。可查看每日及本月次数、模型回传的 Token、高德天气、地点搜索和基础服务用量。默认 80% 预警，到达有效上限暂停该类共享调用。个人密钥直连不计入共享统计。
 
@@ -26,11 +34,11 @@
 
 ### 离线记账与逐项同步
 
-[两台手机如何升级和核账](docs/V3.7精细化同步.md) · [Windows x64 正式包，含 iPhone 网页版](https://github.com/developer-aYou1002/TripBook/releases/download/v3.12.0/TripBook-v3.12.0-Windows-x64.zip) · [发布与校验](https://github.com/developer-aYou1002/TripBook/releases/tag/v3.12.0)
+[两台手机如何升级和核账](docs/V3.7精细化同步.md) · [Windows x64 正式包，含 iPhone 网页版](https://github.com/developer-aYou1002/TripBook/releases/download/v3.13.0/TripBook-v3.13.0-Windows-x64.zip) · [发布与校验](https://github.com/developer-aYou1002/TripBook/releases/tag/v3.13.0)
 
 两人把出发时间改成不同值时，各自新增的账目能先合并。冲突逐项确认，重复消费仅提醒。账本展示待上传笔数、最近 120 条修改和可恢复的已删账目。自动归档的新版冲突副本不计入总账。
 
-**双端升级顺序**　两端各自备份，Windows 备份并停旧服务，用原账号从新目录启动，再安装安卓更新和刷新原 iPhone 主屏幕应用。从 3.6.2 升级时，等双方都更新再编辑。3.7.0 至 3.12.0 共用同步协议。
+**双端升级顺序**　两端各自备份，Windows 备份并停旧服务，用原账号从新目录启动，再安装安卓更新和刷新原 iPhone 主屏幕应用。从 3.6.2 升级时，等双方都更新再编辑。3.7.0 至 3.13.0 共用同步协议。
 
 ## 技术架构与离线使用
 
@@ -47,7 +55,7 @@
 
 ## Windows 私人服务器与首次配置
 
-[Windows x64 正式包](https://github.com/developer-aYou1002/TripBook/releases/download/v3.12.0/TripBook-v3.12.0-Windows-x64.zip) · [迁移与回退指南](deploy/windows-server/GUIDE.md) · [发布文件与校验](https://github.com/developer-aYou1002/TripBook/releases/tag/v3.12.0) · [Windows 验收](https://github.com/developer-aYou1002/TripBook/actions/runs/52767335246)
+[Windows x64 正式包](https://github.com/developer-aYou1002/TripBook/releases/download/v3.13.0/TripBook-v3.13.0-Windows-x64.zip) · [迁移与回退指南](deploy/windows-server/GUIDE.md) · [发布文件与校验](https://github.com/developer-aYou1002/TripBook/releases/tag/v3.13.0) · [Windows 验收](https://github.com/developer-aYou1002/TripBook/actions/runs/52883725745)
 
 Windows 在本机运行 PostgreSQL、API 和 iPhone 网页版。公开安装包不含私人地址、数据库内容、备份解锁码或管理员注册码。首次启动需要另行准备加密的 TripBook 迁移包和解锁码。自有数据仅从本机管理页导入，只将 3000 端口映射为 HTTPS。切换期间暂停在旧站写入。原服务保留切换前的内容，两端不会自动互相复制。
 
@@ -130,6 +138,7 @@ bash tests/run.sh
 
 | 标签 | 主要内容 |
 | --- | --- |
+| [v3.13.0](https://github.com/developer-aYou1002/TripBook/tree/v3.13.0) | 本机锁定、解锁和更换出行方案，总账提示其他方案支出，换锁前预览 |
 | [v3.12.0](https://github.com/developer-aYou1002/TripBook/tree/v3.12.0) | 两种 API 按账号独立授权，共享用量、限额与预警，高德联查默认开启 |
 | [v3.11.1](https://github.com/developer-aYou1002/TripBook/tree/v3.11.1) | 联网搜索独立查询天气和公告，修正对话与攻略的资料判断，iPhone 可单独停用高德联查 |
 | [v3.11.0](https://github.com/developer-aYou1002/TripBook/tree/v3.11.0) | 对话框、生成攻略与调整行程的深度思考和联网搜索双开关，支持个人及共享授权 |
