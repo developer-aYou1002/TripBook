@@ -1011,7 +1011,19 @@
  const cloud=typeof accountClient==='function'?accountClient():null;
  /* gate */
  if(launch){await enterAccount();await refresh()}
+ // A lock change should not create a cloud trip, bypass a pause or force
+ // a conflict choice. Run the normal poll once the local write is durable.
+ let lockPoll;
+ function planChanged(id){
+   const link=links.get(id);
+   if(!link||!link.auto||link.revoked||readOnly(link))return;
+   clearTimeout(lockPoll);lockPoll=setTimeout(poll,350);
+ }
  window.TripSync=Object.freeze({
+   planChanged,planAccess:id=>{
+     const m=links.get(id);
+     return m?(m.revoked||readOnly(m)?'viewer':'shared'):'local';
+   },
    activity:id=>reviewBadge(id),
    review:(id,tab)=>open('','',false,false,{id,tab}),
    author:()=>activeLogin?.nickname&&activeLogin.nickname!==activeLogin.username?activeLogin.nickname:'网页用户',

@@ -57,6 +57,12 @@ const TravelActivity=(()=>{
    // Undo and redo restore business content, never an earlier history.
    if(old.journal)t.journal=old.journal;
    const prev=slots(old),next=slots(t);
+   const a=old.kind==='nanao'?old.data:old,b=t.kind==='nanao'?t.data:t;
+   if(b?.planChosen&&(!a?.planChosen||a?.lockedPlan!==b.lockedPlan)){
+     const selected=b.lockedPlan??a?.lockedPlan;
+     const slot=t.kind==='nanao'?Number(selected==='B'):selected??0;
+     record(t,'change',slot,(b.lockedPlan===undefined?'解除方案锁定':'锁定出行方案 · '+planName(t,slot)));
+   }
    const title=changes(old,t);
    if(title)record(t,'change',0,'修改旅行 · '+title);
    if(prev.length!==next.length){record(t,'change',0,'方案数量 '+prev.length+' → '+next.length);return}

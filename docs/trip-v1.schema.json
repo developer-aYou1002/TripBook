@@ -48,7 +48,8 @@
         "cover": { "$ref": "#/$defs/image" },
         "names": { "type": "array", "maxItems": 20, "uniqueItems": true, "items": { "type": "string", "maxLength": 24 } },
         "active": { "type": "integer", "minimum": 0, "maximum": 7 },
-        "lockedPlan": { "type": "integer", "minimum": 0, "maximum": 7, "readOnly": true, "description": "本机锁定的方案下标。未锁定时省略。" },
+        "lockedPlan": { "type": "integer", "minimum": 0, "maximum": 7, "readOnly": true, "description": "锁定的方案下标。未锁定时省略。" },
+        "planChosen": { "const": true, "readOnly": true, "description": "新版已明确选择或解锁，与旧版本机锁区分。" },
         "plans": { "type": "array", "minItems": 1, "maxItems": 8, "items": { "$ref": "#/$defs/plan" } }
       }
     },

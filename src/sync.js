@@ -41,9 +41,26 @@
      steps:(p?.steps||[]).filter(included).sort(),estimates:mapFields(p?.estimates,n=>n)
    };
  }
+ // The wire contains only the explicit group choice, never a browsing tab
+ // or a 3.13 device-only lock. 'none' is an intentional shared unlock.
+ function expand(wire){
+   if(!Object.hasOwn(wire,'planLock'))return normalize(wire);
+   const key=wire.planLock,sea=wire.kind==='nanao';
+   check(key==='none'||(sea?key==='A'||key==='B':
+     typeof key==='string'&&/^[0-7]$/.test(key)&&wire.plans?.length>1&&wire.plans[+key]),bad);
+   const t={...wire};
+   delete t.planLock;
+   const state=sea?(t.data={...wire.data}):t;
+   state.planChosen=true;
+   if(key!=='none')state.lockedPlan=sea?key:+key;
+   return normalize(t);
+ }
  function project(trip){
    const t=normalize(trip);
    t.id='shared';t.modified=0;
+   const state=t.kind==='nanao'?t.data:t;
+   if(state?.planChosen)t.planLock=String(state.lockedPlan??'none');
+   delete t.planChosen;
    delete t.syncCopy;delete t.archived;delete t.undo;delete t.cover;delete t.active;delete t.lockedPlan;
    if(t.kind==='nanao'){
      t.data={active:'B',A:islandPlan(t.data?.A),B:islandPlan(t.data?.B)};
@@ -62,7 +79,7 @@
  function decoded(s){
    try{
      check(typeof s==='string'&&s.length<=5*1024*1024);
-     const raw=T.parse(s),t=project(raw);
+     const raw=T.parse(s),t=project(expand(raw));
      // No defaults, extra keys, dropped bill references, injected local fields,
      // or silently clamped amounts are accepted from another device.
      check(same(raw,t)&&validStrings(t));
@@ -70,7 +87,7 @@
    }catch{throw Error(bad)}
  }
  const safe=id=>!window.libraryError&&!document.querySelector('dialog[open]')&&
-   (sea?ready&&!lockedSave&&(id===undefined||IslandHost.record?.id===id)&&!document.querySelector('.dragging')
+   (sea?ready&&!lockedSave&&!editable&&!document.getElementById('amount').value&&!document.getElementById('memo').value.trim()&&(id===undefined||IslandHost.record?.id===id)&&!document.querySelector('.dragging')
        :page!=='ai'&&!drag&&!sheet.open);
  function read(id){
    const t=sea?IslandHost.record:allTrips.get(id);
@@ -86,7 +103,7 @@
 
  // A field edited on just one side wins. A delete against an edit or two
  // different values of one field require an explicit user choice.
- const labels={data:'双方案',doneLabel:'完成状态',station:'车站',place:'地点',category:'类型',estimate:'预估费用',origin:'出发地',destination:'目的地',title:'名称',people:'人数',names:'同行人',start:'开始时间',departure:'发车时间',buffer:'预留时间',
+ const labels={planLock:'出行方案',data:'双方案',doneLabel:'完成状态',station:'车站',place:'地点',category:'类型',estimate:'预估费用',origin:'出发地',destination:'目的地',title:'名称',people:'人数',names:'同行人',start:'开始时间',departure:'发车时间',buffer:'预留时间',
    budget:'预算',amount:'实付金额',payer:'付款人',memo:'消费备注',entries:'账本',closed:'结清状态',day:'消费日期',
    order:'行程顺序',items:'行程顺序',checks:'清单',steps:'完成状态',plans:'方案',days:'日程',train:'返程车次',
    lock:'锁定时间',duration:'用时',done:'完成状态',note:'行程备注',selected:'交通方式',options:'交通方案',
@@ -97,6 +114,12 @@
  let comparison;
  const compact=x=>Array.from(String(x).replace(/[\s\u202a-\u202e\u2066-\u2069]+/g,' ')).slice(0,100).join('')||'空白';
  function show(x,path){
+   if(path[0]==='planLock'){
+     if(x===undefined)return '尚未共享选择';
+     if(x==='none')return '解除锁定';
+     if(x==='A'||x==='B')return '锁定方案 '+x;
+     return '锁定第 '+(+x+1)+' 套 · '+compact(comparison?.titles?.[+x]||'');
+   }
    if(x===undefined)return '已删除';
    if(path.at(-1)==='amount')return '¥'+(path[0]==='data'?x/100:x).toFixed(2);
    if(typeof x==='boolean')return x?'是':'否';
@@ -220,7 +243,9 @@
    t.id=old.id;t.cover=old.cover;t.archived=old.archived;
    if(old.syncCopy)t.syncCopy=true;
    if(t.kind==='nanao'){
-     t.data={...t.data,active:old.data?.active||'B',...pick(old.data||{},['lockedPlan'])};
+     const synced=t.data.planChosen;
+     t.data={...t.data,active:t.data.lockedPlan||old.data?.active||'B',
+       ...(synced?{}:pick(old.data||{},['lockedPlan']))};
      // Retain the local "undo deletion" slot on unrelated edits, e.g. a bill.
      for(const name of ['A','B']){
        const previous=old.data?.[name],next=t.data[name];
@@ -241,11 +266,11 @@
      return -1;
    };
    const selected=matching(old.plans[old.active],old.active);
-   t.active=selected<0?Math.min(old.active,t.plans.length-1):selected;
+   t.active=t.lockedPlan??(selected<0?Math.min(old.active,t.plans.length-1):selected);
    // A removed/ambiguous selection requires explicit reconciliation and a
    // local copy. Never transfer the lock to the same index by default.
-   let complete=old.lockedPlan===undefined||selected>=0;
-   if(old.lockedPlan!==undefined&&selected>=0&&t.plans.length>1)t.lockedPlan=selected;
+   let complete=t.planChosen||old.lockedPlan===undefined||selected>=0;
+   if(!t.planChosen&&old.lockedPlan!==undefined&&selected>=0&&t.plans.length>1)t.lockedPlan=selected;
    old.plans.forEach((p,i)=>{
      const next=t.plans[matching(p,i)];
      const items=new Map(next?.days.flatMap(d=>d.items.map(x=>[x.id,x])));
@@ -268,6 +293,13 @@
    // is no stable plan key in legacy trips, so do not guess its destination.
    if(B.length!==L.length||B.length!==R.length)return;
    const moved=(list,i)=>list[i].title!==B[i].title&&B.some(p=>p.title===list[i].title);
+   // Unrelated itinerary conflicts need not leave users on the wrong
+   // ledger. With stable slots we can advance an uncontested lock too.
+   if(!B.some((_,i)=>moved(L,i)||moved(R,i))){
+     const [b,l,r]=source.map(t=>t.planLock);
+     const agreedLock=l===r||b===r?l:b===l?r:undefined;
+     if(agreedLock!==undefined)for(const t of out)t.planLock=agreedLock;
+   }
    for(let i=0;i<B.length;i++){
      if(moved(L,i)||moved(R,i))continue;
      const slots=[B[i],L[i],R[i]],maps=slots.map(p=>index(p.entries));
@@ -297,13 +329,32 @@
    const result={status:'conflict',local:encode(local),merged:'',summary:'',conflicts:[]};
    if(answers.whole==='local'){
      const chosen=T.parse(result.local);
+     if(remote.planLock!==undefined&&chosen.planLock===undefined){
+       chosen.planLock=remote.planLock;
+       if(remote.kind==='custom'&&remote.planLock!=='none'){
+         const title=remote.plans[+remote.planLock].title;
+         const hits=chosen.plans.map((p,i)=>p.title===title?i:-1).filter(i=>i>=0);
+         chosen.planLock=hits.length===1&&chosen.plans.length>1&&remote.plans.filter(p=>p.title===title).length===1?String(hits[0]):'none';
+       }
+     }
      chosen.journal=TravelActivity.union(local.journal?.events||[],remote.journal?.events||[]);
      TravelActivity.record(chosen,'resolve',0,'整趟采用本机版本，保留双方修改记录');
      return encode({...result,status:'push',merged:encode(decoded(encode(chosen))),summary:'已保留双方修改记录'});
    }
-   const ctx={rows:[],answers,used:new Set(),name:''};
+   const ctx={rows:[],answers,used:new Set(),name:'',titles:local.plans?.map(p=>p.title)};
    try{
      comparison=ctx;
+     // Plans in v1 have no IDs. A concurrent deletion/reorder must not
+     // move a new lock to a different plan which happens to use that index.
+     if(base.kind==='custom'){
+       for(const [a,b] of [[local,remote],[remote,local]]){
+         if(a.planLock===base.planLock||a.planLock===b.planLock||a.planLock==='none'||a.planLock===undefined)continue;
+         const i=+a.planLock;
+         if(!same(b.plans,base.plans)&&!same(a.plans,b.plans)&&
+            (!b.plans[i]||!base.plans[i]||b.plans[i].title!==base.plans[i].title&&
+              (b.plans.length!==base.plans.length||b.plans.some(p=>p.title===base.plans[i].title))))conflict(['plans']);
+       }
+     }
      const candidate=merge(base,local,remote);
      check(Object.keys(answers).length===ctx.used.size,'冲突内容已变化，请重新比较。');
      if(ctx.rows.length){
@@ -313,7 +364,7 @@
      }else{
        if(ctx.used.size)TravelActivity.record(candidate,'resolve',0,'逐项处理了 '+ctx.used.size+' 处冲突');
        const out=decoded(encode(candidate));
-       if(!restoreLocal(normalize(out),old)&&!ctx.used.size)throw new Conflict('同行人的修改会影响本机照片或锁定方案，请先保留副本');
+       if(!restoreLocal(expand(out),old)&&!ctx.used.size)throw new Conflict('同行人的修改会影响本机照片或锁定方案，请先保留副本');
        result.status=same(local,remote)?'same':same(out,remote)?'pull':same(out,local)?'push':'merge';
        result.summary={same:'双方内容一致',pull:'同行人的更新可接收',push:'本机修改待上传',merge:'双方改动可合并'}[result.status];
        result.merged=encode(out);
@@ -330,7 +381,12 @@
    if(sea)StoragePort.write('tb_'+t.id,encode(t));
    else put(t);
  }
- function display(t){
+ function display(t,old){
+   const choice=x=>(x?.kind==='nanao'?x.data:x);
+   const before=choice(old),after=choice(t);
+   const changed=old&&after?.planChosen&&(!before?.planChosen||before.lockedPlan!==after.lockedPlan);
+   const notice=changed?(after.lockedPlan===undefined?'已同步 · 解除方案锁定':
+     '已同步锁定 · '+T.planView(t).planChoices.find(p=>p.selected).title):'';
    if(sea){
      for(const key of ['A','B']){
        if(model[key].train!==t.data[key].train||!same(model[key].schedule,t.data[key].schedule)){
@@ -341,14 +397,18 @@
      if(!t.journal)delete IslandHost.record.journal;
      Object.assign(IslandHost.record,t);
      // Avoid aliasing the stored snapshot. IslandHost uses it for dirty checks.
+     if(model.active!==t.data.active)resetConfirmation();
+     delete model.lockedPlan;delete model.planChosen;
      Object.assign(model,T.parse(encode(t.data)));
-     showPlan();window.syncApp?.();
+     showPlan();window.syncApp?.();if(notice)showSnack(notice);
    }else{
      if(current?.id===t.id){
+       if(current.active!==t.active)BillLookup.scope('');
        current=t;undo=[];redo=[];
        dayIndex=Math.min(dayIndex,t.plans[t.active].days.length-1);
      }
      render();
+     if(notice&&(current?.id===t.id||page==='home'||page==='totals'))toast(t.title+' · '+notice);
    }
  }
  function apply(id,expectedLocalText,mergedText,keepCopy=false){
@@ -362,7 +422,7 @@
      const persisted=StoragePort.read('tb_'+id);
      check(persisted&&same(normalize(T.parse(persisted)),normalize(old)),changed);
    }
-   const next=normalize({...wire,id:join?T.unique():id,modified:Date.now()});
+   const next=expand({...wire,id:join?T.unique():id,modified:Date.now()});
    check(restoreLocal(next,old)||keepCopy===true,'本机照片或锁定方案可能受影响，请先保留本机副本。');
    const saved=normalize(next),value=encode(project(saved));
    check(same(wire,T.parse(value)),bad);
@@ -376,7 +436,11 @@
        return encode({id:saved.id,snapshot:encode(project(saved))});
      }
    }
-   store(saved);display(saved);
+   if(sea){
+     window.applyingPlanSync=true;
+     try{store(saved);display(saved,old)}
+     finally{queueMicrotask(()=>{window.applyingPlanSync=false})}
+   }else{store(saved);display(saved,old)}
    return encode({id:saved.id,snapshot:value});
  }
  function review(id,baseText=''){

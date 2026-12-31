@@ -110,18 +110,31 @@ function render(){
  if(page==='ledger')travelLedger.mount();
  for(const selected of ui.querySelectorAll('.tabs .on,.step .selector .on')){const parent=selected.parentElement;parent.scrollLeft=Math.max(0,selected.getBoundingClientRect().left-parent.getBoundingClientRect().left-8)}
 }
+function planAccess(id){
+ if(standalone)return 'local';
+ if(N?.planAccess)return N.planAccess(id);
+ return window.TripSync?.planAccess?.(id)||'local';
+}
 function planControl(t){
  const {locked,planChoices,other}=T.planView(t);
  if(planChoices.length<2)return '';
  const selected=planChoices.find(p=>p.selected);
- return '<div class="plan-scope'+(locked?' pinned':'')+'"><button type="button" data-a="planPicker:'+t.id+'">'+
-   icon(locked?'lock':'trips')+'<span>'+text((locked?'已锁定':'当前')+' · '+selected.title)+'</span><b>'+(locked?'更换或解锁':'锁定方案')+'</b>'+icon('next')+
+ const access=planAccess(t.id),shared=(t.kind==='nanao'?t.data:t)?.planChosen;
+ const state=locked?(access==='local'?'已锁定':shared?'同行锁定':'本机锁定'):'当前';
+ const label=access==='viewer'&&(!locked||shared)?'只读':!locked?'锁定方案':
+   access==='shared'&&!shared?'同步当前锁定':'更换或解锁';
+ return '<div data-plan-id="'+t.id+'" data-access="'+access+'" class="plan-scope'+(locked?' pinned':'')+'"><button type="button" data-a="planPicker:'+t.id+'">'+
+   icon(locked?'lock':'trips')+'<span>'+text(state+' · '+selected.title)+'</span><b>'+label+'</b>'+icon('next')+
    '</button>'+(other?'<small>'+text(other)+'</small>':'')+'</div>';
 }
 function saveSelection(t,key,lock){
  check(t===allTrips.get(t.id),'旅行已更新，请重新选择');
+ const access=planAccess(t.id),previous=T.planView(t);
+ check(access!=='viewer'||(!lock&&previous.locked&&!previous.sharedChoice),'只读成员不能更改共享方案');
  const next=T.selectPlan(t,key,lock);
- put(next);
+ const publish=lock||previous.sharedChoice;
+ if(publish)next.modified=Date.now();
+ put(next,publish);
  if(current?.id===t.id){
    if(next.active!==current.active){undo=[];redo=[];BillLookup.scope('')}
    else if(lock){
@@ -137,7 +150,9 @@ function saveSelection(t,key,lock){
  }
  const done=()=>{
    hide();render();
-   if(!volatile)toast(lock?'已锁定 · '+T.planView(next).planChoices.find(p=>p.selected).title:'已解锁，仍使用当前方案');
+   const sharing=access==='shared'&&publish;
+   if(!volatile)toast((lock?'已锁定 · '+T.planView(next).planChoices.find(p=>p.selected).title:'已解锁')+(sharing?'，同步后同行人会跟随':lock?'':'，仍使用当前方案'));
+   if(sharing)window.TripSync?.planChanged?.(t.id);
  };
  if(!window.PWAStore)return done();
  // Don't signal success while IndexedDB is still writing. A reload at that
@@ -152,17 +167,24 @@ function saveSelection(t,key,lock){
  },()=>{hide();render();toast('本机未能保存方案选择，请先导出备份')});
 }
 function planPicker(id,preferred){
- const t=allTrips.get(id),{locked,planChoices}=T.planView(t);
+ const t=allTrips.get(id),{locked,planChoices,sharedChoice}=T.planView(t);
+ const access=planAccess(id),privateLock=locked&&!sharedChoice;
+ if(access==='viewer'&&!privateLock)return toast('只读成员跟随同行人锁定的方案');
  const active=planChoices.find(p=>p.selected);
- const chosen=planChoices.find(p=>p.key===preferred)||active;
- const unlock=locked&&chosen.selected;
- const label=unlock?'解锁当前方案':chosen.selected?'锁定当前方案':locked?'确认更换并锁定':'切换并锁定';
+ const chosen=access==='viewer'?active:planChoices.find(p=>p.key===preferred)||active;
+ const promote=privateLock&&access==='shared'&&chosen.selected;
+ const unlock=locked&&chosen.selected&&!promote;
+ const label=promote?'同步当前锁定':unlock?'解锁当前方案':chosen.selected?'锁定当前方案':locked?'确认更换并锁定':'切换并锁定';
  const explanation=chosen.selected?(unlock?'解锁后仍用当前方案，之后可自由切换。':'锁定后，行程和账本都默认打开这套方案。'):
   '本次旅行计入总账的金额将从 '+active.actual+' 变为 '+chosen.actual+'。';
- const body=hint('仅影响本机。总账和新消费使用选中的方案，已有账目各自保留。')+
+ const sharing=access==='shared'&&(!unlock||sharedChoice);
+ const desc=sharing?'同步后，同行人的行程和总账会跟随锁定或解锁。已有消费仍在原方案。':
+    privateLock&&unlock?'仅解除这台设备的旧锁定，同行人的选择不变。':'这趟旅行未共享。总账和新支出按所选方案计算，已有账目各自保留。';
+ const body=hint(desc)+
    '<div class="plan-picks">'+planChoices.map(p=>'<button type="button" aria-pressed="'+(p===chosen)+'" data-a="planPicker:'+id+':'+p.key+'">'+
     icon(p===chosen?'check':'trips')+'<span>'+text(p.title)+(p.selected?'<small>'+(locked?'已锁定':'当前')+'</small>':'')+
-    '</span><b>'+text(p.count+' 笔 · '+p.actual)+'</b></button>').join('')+'</div>'+message(explanation);
+    '</span><b>'+text(p.count+' 笔 · '+p.actual)+'</b></button>').join('')+'</div>'+message(explanation)+
+   (promote?btn('privateUnlock:'+id,'仅解除旧的本机锁定','minibtn plain full'):'');
  confirmAction(locked?'更换或解锁方案':'锁定出行方案',body,()=>saveSelection(t,chosen.key,!unlock),label);
 }
 function requestPlanSwitch(t,idx,callback){
@@ -180,6 +202,11 @@ function requestPlanSwitch(t,idx,callback){
 }
 Object.assign(actions,{
  planPicker,
+ privateUnlock:id=>{
+   const t=allTrips.get(id),state=T.planView(t);
+   check(state.locked&&!state.sharedChoice,'方案已变化，请重新选择');
+   confirmAction('解除本机锁定？',hint('不改变同行人的选择。'),()=>saveSelection(t,state.planChoices.find(p=>p.selected).key,false),'解锁');
+ },
  planLock:(id,key)=>saveSelection(allTrips.get(id),key,true),
  planUnlock:id=>{
    const t=allTrips.get(id),{locked,planChoices}=T.planView(t);

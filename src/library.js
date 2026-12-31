@@ -32,7 +32,8 @@ function replayStep(src,dst){
  if(!src.length)return;
  // 撤销只处理内容编辑，不能顺带解锁，也不能让旧快照重新加锁。
  const next={...src.at(-1),modified:Date.now()};
- delete next.lockedPlan;
+ delete next.lockedPlan;delete next.planChosen;
+ if(current.planChosen)next.planChosen=true;
  if(current.lockedPlan!==undefined){
    check(next.active===current.lockedPlan&&next.plans.length>1,'这一步会改变出行方案，请先解锁');
    next.lockedPlan=current.lockedPlan;
@@ -122,7 +123,7 @@ function filesPage(){
  `<article class="card summary"><span class="tag">本机存储</span><h2 style="margin:14px 0 6px">${allTrips.size} 次旅行 · ${portfolio().reduce((a,t)=>a+stats(t).plans,0)} 套方案</h2>${hint('行程与账本保存在本机。整库备份含 AI 聊天记录。卸载或清除数据前请把备份存到独立文件夹。')}</article>`+
  (AI.enabled()?'<article class="card menu">'+menu('aiSetup','spark','DeepSeek 设置',DS.hasKey()?(DS.shared()?'管理员提供 · ':'个人密钥 · ')+DS.choices[DS.model()]:'添加 API Key、选择模型和测试连接')+'</article>':'')+heading('文件夹备份')+`<article class="card"><div id="folderState">${folderText()}</div><div class="actions">${btn('folder',N?.folder()?'更换文件夹':'授权文件夹','secondary','folder')}${btn('backup','立即备份','primary','export')}</div>${hint('授权后，修改会自动写入文件夹，保留最近 3 份自动副本。手动备份单独保留。')}${N?.folder()?btn('unlink','解除文件夹授权','minibtn plain'):''}</article>`+
  `<article class="card menu">${menu('restore','archive','从备份恢复','先核对旅行清单，再替换本机记录')}${menu('import','import','导入单次攻略','支持旅行手记 JSON、ZIP、带数据的 HTML 和旧版南澳备份')}${menu('example','copy','体验示例攻略','两天一夜 · 晴天与雨天路线，地点为虚构')}${!allTrips.has('nanao')?menu('restoreIsland','trips','恢复内置南澳攻略'):''}</article>`+
- `<article class="card menu">${menu('about','info','旅行手记　3.13.0','使用说明与图片来源')}</article>`;
+ `<article class="card menu">${menu('about','info','旅行手记　3.14.0','使用说明与图片来源')}</article>`;
 }
 function getFile(restore=false){
  if(N)return restore?N.restore():N.importFile();
@@ -146,7 +147,8 @@ Object.assign(actions,{
  },'确认删除',true),
  cloneTrip:id=>{
   const t=T.parse(JSON.stringify(allTrips.get(id)));t.id=unique();t.title=t.title.slice(0,54)+' · 副本';t.modified=Date.now();t.archived=false;delete t.undo;delete t.journal;delete t.syncCopy;
-  delete t.lockedPlan;if(t.data)delete t.data.lockedPlan;
+  delete t.lockedPlan;delete t.planChosen;
+  if(t.data){delete t.data.lockedPlan;delete t.data.planChosen}
   if(t.plans)t.plans.forEach(cleanPlan);
   if(t.data)for(const name of ['A','B'])Object.assign(t.data[name],{entries:[],steps:[],closed:[],checks:[]});
   put(t);archive=false;go('home');toast('已生成副本')
@@ -157,7 +159,7 @@ Object.assign(actions,{
  folder:()=>N?N.chooseFolder():toast('请在安卓应用中选择文件夹'),
  backup:()=>{if(N?.folder())N.backup();else actions.folder()},
  unlink:()=>confirmAction('解除备份授权',message('停止自动备份，手机里已有的文件会保留。'),()=>{hide();N.clearFolder();render()},'解除'),
- about:()=>modal('旅行手记 · 3.13.0',hint('默认本机保存。在「账号与云端」用用户名和密码登录，可同步、备份和恢复旅行。请单独保管恢复码，忘记密码时可用它重置。无需登录也能接受邀请。在旅行总览发起共享、邀请同行人，从旅行库「扫一扫」加入。DeepSeek 可选。新建、复制或导入攻略，支持多方案、锁时、分段交通与 AA。攻略中的时间和预算为出发前估算。离线时地图跳转和实时查询不可用。')+message('本机数据库和备份文件未另行加密，含行程、消费明细和聊天记录。请不要将私人文件交给不信任的人。独立备份保存在同一手机，换机前请另行复制。')+
+ about:()=>modal('旅行手记 · 3.14.0',hint('默认本机保存。在「账号与云端」用用户名和密码登录，可同步、备份和恢复旅行。请单独保管恢复码，忘记密码时可用它重置。无需登录也能接受邀请。在旅行总览发起共享、邀请同行人，从旅行库「扫一扫」加入。DeepSeek 可选。新建、复制或导入攻略，支持多方案、锁时、分段交通与 AA。攻略中的时间和预算为出发前估算。离线时地图跳转和实时查询不可用。')+message('本机数据库和备份文件未另行加密，含行程、消费明细和聊天记录。请不要将私人文件交给不信任的人。独立备份保存在同一手机，换机前请另行复制。')+
  hint('文件限额：单旅行建议小于 18 MB，整库备份不超过 64 MB。照片如需长期保留，请另存原件。')+
  '<hr><p>封面摄影</p><p class="hint">三囱崖灯塔 · Dust Chan 塵寞賢<br>汕头小公园 · Sgnpkd<br>青澳湾 · 燕难飞</p><p class="hint">图片来自 Wikimedia Commons，按 CC BY-SA 4.0 或 3.0 许可裁切。完整来源与授权链接见南澳攻略首页。</p>'),
  undo:()=>replayStep(undo,redo),redo:()=>replayStep(redo,undo)

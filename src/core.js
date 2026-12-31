@@ -77,6 +77,9 @@ const T=(()=>{
    return plan;
   });
   t.active=num(x.active??0,0,t.plans.length-1);
+  // Before 3.14, a lock was private. Never publish an old device preference
+  // until the user explicitly chooses to share it. Keep the marker on unlock.
+  if(x.planChosen===true)t.planChosen=true;
   if(t.plans.length>1&&Number.isInteger(x.lockedPlan)&&t.plans[x.lockedPlan])
     t.active=t.lockedPlan=x.lockedPlan;
   check(JSON.stringify(t).length<18000000,'这份旅行过大，请减少图片后再保存');
@@ -137,7 +140,7 @@ const T=(()=>{
   const others=planChoices.filter(p=>!p.selected&&p.count);
   const other=others.length===1?others[0].title+' 另有 '+others[0].count+' 笔 '+others[0].actual+'，未计入':
     others.length?others.length+' 套其他方案另有 '+others.reduce((n,p)=>n+p.count,0)+' 笔 '+fmt(excluded)+'，未计入':'';
-  return {locked:state.lockedPlan!==undefined,planChoices,other};
+  return {locked:state.lockedPlan!==undefined,sharedChoice:state.planChosen===true,planChoices,other};
  }
  function selectPlan(t,key,lock){
   const {planChoices,locked}=planView(t);
@@ -148,7 +151,7 @@ const T=(()=>{
   const fresh=()=>({entries:[],closed:[],estimates:{},steps:[],checks:[],train:'19:00'});
   const sea=t.kind==='nanao',state=sea?(next.data=t.data?{...t.data}:{A:fresh(),B:fresh()}):next;
   state.active=sea?target.key:+target.key;
-  if(lock===true)state.lockedPlan=state.active;
+  if(lock===true){state.lockedPlan=state.active;state.planChosen=true}
   if(lock===false)delete state.lockedPlan;
   return normalize(next);
  }
@@ -178,6 +181,6 @@ const T=(()=>{
  const planner=Object.freeze({version:1,get available(){return typeof DS!=='undefined'&&DS.hasKey()},
   generate(request){return PlannerEngine.generate(request)},
   revise(trip,day,instruction,ids){return PlannerEngine.revise(trip,day,instruction,ids)},
-  preview(obj){const t=fromPackage(obj);check(t.kind==='custom');delete t.journal;delete t.syncCopy;delete t.lockedPlan;t.archived=false;t.id=unique();t.cover='';t.names=Array.from({length:t.people},(_,i)=>'旅客'+(i+1));t.plans.forEach(p=>{p.entries=[];p.checks.forEach(a=>a.done=false);p.days.forEach(d=>d.items.forEach(a=>{a.done=false;a.closed=false;a.photo=''}))});return {trip:t,reports:t.plans.map(analyze)}}});
+  preview(obj){const t=fromPackage(obj);check(t.kind==='custom');delete t.journal;delete t.syncCopy;delete t.lockedPlan;delete t.planChosen;t.archived=false;t.id=unique();t.cover='';t.names=Array.from({length:t.people},(_,i)=>'旅客'+(i+1));t.plans.forEach(p=>{p.entries=[];p.checks.forEach(a=>a.done=false);p.days.forEach(d=>d.items.forEach(a=>{a.done=false;a.closed=false;a.photo=''}))});return {trip:t,reports:t.plans.map(analyze)}}});
  return {category,fmt,dollar,unique,iso,plus,dayName,todayIndex,minutes,time,check,parse,normalize,island,emptyPlan,cost,duration,schedule,analyze,totals,stats,planView,selectPlan,parseImport,envelope,planner};
 })();

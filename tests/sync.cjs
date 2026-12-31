@@ -252,7 +252,7 @@ async function test(){
    // A collaborator can reorder or remove plans. Keep the lock on the
    // original title across reorder, and require reconciliation for deletion.
    const lockedId=(await join(guest,base)).id;
-   await guest.evaluate(id=>actions.planLock(id,'1'),lockedId);
+   await guest.evaluate(id=>put(normalize({...allTrips.get(id),active:1,lockedPlan:1})),lockedId);
    const reversed=changed(base,t=>t.plans.reverse());
    assert.equal(await snapshot(guest,lockedId),base);
    await apply(guest,lockedId,base,reversed);
@@ -261,7 +261,41 @@ async function test(){
    assert.equal((await plan(guest,lockedId,reversed,lost)).status,'conflict');
    await assert.rejects(()=>apply(guest,lockedId,reversed,lost));
    assert.equal((await saved(guest,lockedId)).lockedPlan,0);
-   console.log('OK · plan lock is private, follows reorder and protects against remote deletion');
+   console.log('OK · legacy device lock is private, follows reorder and protects against remote deletion');
+   // Legacy locks are never published automatically, even after an upgrade.
+   // A shared decision overrides a different device's private selection.
+   const otherId=(await join(guest,base)).id;
+   await guest.evaluate(id=>put(normalize({...allTrips.get(id),active:0,lockedPlan:0})),otherId);
+   const sharedB=changed(base,t=>t.planLock='1');
+   assert.equal((await plan(guest,otherId,base,sharedB)).status,'pull');
+   await apply(guest,otherId,base,sharedB);
+   assert.equal((await saved(guest,otherId)).lockedPlan,1);
+   assert.equal((await saved(guest,otherId)).active,1);
+   assert.equal(await snapshot(guest,otherId),sharedB);
+   const unlocked=changed(sharedB,t=>t.planLock='none');
+   await apply(guest,otherId,sharedB,unlocked);
+   assert.equal((await saved(guest,otherId)).lockedPlan,undefined);
+   assert.equal((await saved(guest,otherId)).active,1);
+   await update(guest,otherId,{active:0});
+   assert.equal(await snapshot(guest,otherId),unlocked);
+   for(const invalid of ['2','A','',-1,null,true,'00'])
+     await assert.rejects(()=>join(guest,changed(base,t=>t.planLock=invalid)));
+   // A different conflict should not block an unambiguous plan lock.
+   const thirdId=(await join(guest,base)).id;
+   await update(guest,thirdId,{title:'第一天'});
+   const blockedTitle=await plan(guest,thirdId,base,changed(sharedB,t=>t.title='周末'));
+   assert.equal(blockedTitle.status,'conflict');
+   assert.equal(parse(blockedTitle.partial.download).planLock,'1');
+   assert.equal(parse(blockedTitle.partial.base).planLock,'1');
+   assert.equal(blockedTitle.partial.upload,'');
+   // A concurrent resize must never silently repoint a lock by index.
+   const fourthId=(await join(guest,base)).id;
+   await guest.evaluate(id=>actions.planLock(id,'0'),fourthId);
+   const removedFirst=changed(base,t=>t.plans.shift());
+   assert.equal((await plan(guest,fourthId,base,removedFirst)).status,'conflict');
+   const wholeSelection=await plan(guest,otherId,unlocked,changed(sharedB,t=>t.plans.reverse()),json({whole:'local'}));
+   assert.equal(parse(wholeSelection.merged).planLock,'none');
+   console.log('OK · explicit lock and unlock, private browsing, invalid keys, unrelated conflicts and deletion');
    const sea=await snapshot(p,'nanao');
    const partner=(await join(guest,sea)).id;
    const island=changed(sea,t=>{

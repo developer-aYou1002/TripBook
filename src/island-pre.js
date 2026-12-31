@@ -38,3 +38,6 @@ const IslandHost=(()=>{
  return {exit,record,store:{getItem:read,setItem:save,removeItem:k=>save(k,null)}};
 })();
 const localStorage=IslandHost.store;
+
+window.islandPlanAccess=()=>window.Native?.planAccess?.(IslandHost.record.id)||
+  window.TripSync?.planAccess?.(IslandHost.record.id)||'local';
