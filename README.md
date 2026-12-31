@@ -2,21 +2,35 @@
 
 一款本地优先的旅行规划应用，支持 Android 原生版和 iPhone 主屏幕网页版。Android 版支持多趟旅行、每日行程编排、费用记录、AA 分摊、返程时间保护和文件夹备份。内置汕头与南澳岛两套旅行方案。安卓和 iPhone 支持个人与管理员提供的 DeepSeek 和高德 Web 服务，两种授权可分别配置。联网搜索可单独查询天气和公告。修改前需确认。
 
-**[下载 Android v3.14.0](https://github.com/developer-aYou1002/TripBook/releases/download/v3.14.0/TripBook-v3.14.0.apk)** · [原 Neon 网页版](https://br-spring-resonance-br6asvmx-tripbook.compute.c-6.ap-southeast-1.aws.neon.tech/) · [Windows 与 iPhone 迁移](deploy/windows-server/GUIDE.md) · [升级与账号说明](docs/V3.6账号与个人中心.md) · [扫一扫](docs/V3.3扫一扫.md) · [Linux 服务器安装包](https://github.com/developer-aYou1002/TripBook/releases/tag/v3.6.1) · [智能规划](docs/V2.5智能规划.md) · [换机与备份](docs/V2.4使用指南.md) · [构建说明](docs/构建与维护.md)
+**[下载 Android v3.15.0](https://github.com/developer-aYou1002/TripBook/releases/download/v3.15.0/TripBook-v3.15.0.apk)** · [原 Neon 网页版](https://br-spring-resonance-br6asvmx-tripbook.compute.c-6.ap-southeast-1.aws.neon.tech/) · [Windows 与 iPhone 迁移](deploy/windows-server/GUIDE.md) · [升级与账号说明](docs/V3.6账号与个人中心.md) · [扫一扫](docs/V3.3扫一扫.md) · [Linux 服务器安装包](https://github.com/developer-aYou1002/TripBook/releases/tag/v3.6.1) · [智能规划](docs/V2.5智能规划.md) · [换机与备份](docs/V2.4使用指南.md) · [构建说明](docs/构建与维护.md)
 
-## Windows 3.14.1 · 一键备份并更新
+## 3.15.0 · 私发注册链接
 
-[下载 Windows 更新包](https://github.com/developer-aYou1002/TripBook/releases/download/v3.14.1/TripBook-v3.14.1-Windows-x64.zip) · [四张操作图解](docs/Windows一键更新.md) · [备份、安装与回退](deploy/windows-server/GUIDE.md)
+[注册图解](docs/V3.15.0注册邀请.md) · [下载离线指南](https://github.com/developer-aYou1002/TripBook/releases/download/v3.15.0/TripBook-3.15.0-Guide.html) · [发布与校验](https://github.com/developer-aYou1002/TripBook/releases/tag/v3.15.0)
 
-**从 3.14.0 升级**时，先同步手机上的记录，暂停隧道，让原服务继续运行。用原 Windows 账号将新包解压到新目录，双击新版「一键更新.cmd」。确认管理页版本与数据后，恢复隧道。手机应用和内置 PWA 仍为 3.14.0。
+管理员在「我的 → 注册邀请码」生成后点「复制注册链接」，只私发给受邀人。安卓在登录页粘贴链接，或从浏览器点「打开安卓 App」，核对地址后点「确认并检测」。iPhone 直接用 Safari 打开。自动填好注册码后自行设置用户名和密码。受邀人共用管理员的服务器，不需要另搭一台。
 
-**后续更新**在启动时及每 24 小时检查一次。管理页点「一键备份并更新」，程序下载、校验并短暂停止同步，备份后重启。新版无法启动或数据核对失败时，自动尝试启动原版。下图为模拟更新提示。
+<p>
+<img src="docs/screenshots/v3.15.0/android-login.png" width="29%" alt="登录页粘贴注册链接">
+<img src="docs/screenshots/v3.15.0/android-consent.png" width="29%" alt="确认服务和端口">
+<img src="docs/screenshots/v3.15.0/iphone-register.png" width="24%" alt="iPhone 的注册码已经自动填好">
+</p>
+
+**注册检查也返回 403？** 检测不使用邀请码。先看「账号服务器」是否仍为旧的默认服务。私人服务器地址没有内置在公开 APK 中，注册码本身不带地址。已加入私人服务的账号继续用原入口。
+
+## Windows · 一键备份并更新
+
+[下载 Windows 更新包](https://github.com/developer-aYou1002/TripBook/releases/download/v3.15.0/TripBook-v3.15.0-Windows-x64.zip) · [四张操作图解](docs/Windows一键更新.md) · [备份、安装与回退](deploy/windows-server/GUIDE.md)
+
+**从 3.14.0 升级**时，先同步手机上的记录，暂停隧道，让原服务继续运行。用原 Windows 账号将新包解压到新目录，双击新版「一键更新.cmd」。确认管理页版本与数据后，恢复隧道。
+
+**已安装 3.14.1 的用户**可在管理页检查更新。程序在启动时及每 24 小时检查一次。管理页点「一键备份并更新」，程序下载、校验并短暂停止同步，备份后重启。新版无法启动或数据核对失败时，自动尝试启动原版。下图为模拟更新提示。
 
 ![Windows 管理页一键更新入口](docs/screenshots/v3.14.1/panel-available.png)
 
 ## 3.14.0 · 同行人一起锁定出行方案
 
-[八张界面示例与升级步骤](docs/V3.14.0界面更新.md) · [离线图文指南](https://github.com/developer-aYou1002/TripBook/releases/download/v3.14.0/TripBook-3.14.0-Guide.html) · [Windows 更新包，内含 iPhone PWA](https://github.com/developer-aYou1002/TripBook/releases/download/v3.14.1/TripBook-v3.14.1-Windows-x64.zip)
+[八张界面示例与升级步骤](docs/V3.14.0界面更新.md) · [离线图文指南](https://github.com/developer-aYou1002/TripBook/releases/download/v3.14.0/TripBook-3.14.0-Guide.html) · [Windows 更新包，内含 iPhone PWA](https://github.com/developer-aYou1002/TripBook/releases/download/v3.15.0/TripBook-v3.15.0-Windows-x64.zip)
 
 **两个人一起用方案 B。** 进入共享旅行，在「总账 → 锁定方案」选 B 并确认。上版已经锁了 B，点「同步当前锁定」确认一次。双方在前台完成同步后，都能看到「同行锁定 · 方案 B」。后加入和只读成员也会跟随。未锁定时各自浏览。
 
@@ -42,11 +56,11 @@
 
 ### 离线记账与逐项同步
 
-[两台手机如何升级和核账](docs/V3.7精细化同步.md) · [Windows x64 正式包，含 iPhone 网页版](https://github.com/developer-aYou1002/TripBook/releases/download/v3.14.1/TripBook-v3.14.1-Windows-x64.zip) · [发布与校验](https://github.com/developer-aYou1002/TripBook/releases/tag/v3.14.1)
+[两台手机如何升级和核账](docs/V3.7精细化同步.md) · [Windows x64 正式包，含 iPhone 网页版](https://github.com/developer-aYou1002/TripBook/releases/download/v3.15.0/TripBook-v3.15.0-Windows-x64.zip) · [发布与校验](https://github.com/developer-aYou1002/TripBook/releases/tag/v3.15.0)
 
 两人把出发时间改成不同值时，各自新增的账目能先合并。冲突逐项确认，重复消费仅提醒。账本展示待上传笔数、最近 120 条修改和可恢复的已删账目。自动归档的新版冲突副本不计入总账。
 
-**双端升级顺序**　两端各自备份，Windows 备份并停旧服务，用原账号从新目录启动，再安装安卓更新和刷新原 iPhone 主屏幕应用。从 3.6.2 升级时，等双方都更新再编辑。所有成员先升级至 3.14.0 再用同行锁定。已同步过锁定的旅行会拒绝旧版覆盖，即使后来已解锁。
+**双端升级顺序**　两端各自备份，先更新 Windows，再安装安卓更新和刷新原 iPhone 主屏幕应用。从 3.6.2 升级时，等双方都更新再编辑。所有成员先升级至 3.14.0 再用同行锁定。已同步过锁定的旅行会拒绝旧版覆盖，即使后来已解锁。
 
 ## 技术架构与离线使用
 
@@ -63,7 +77,7 @@
 
 ## Windows 私人服务器与首次配置
 
-[Windows x64 正式包](https://github.com/developer-aYou1002/TripBook/releases/download/v3.14.1/TripBook-v3.14.1-Windows-x64.zip) · [迁移与回退指南](deploy/windows-server/GUIDE.md) · [发布文件与校验](https://github.com/developer-aYou1002/TripBook/releases/tag/v3.14.1) · [Windows 验收](https://github.com/developer-aYou1002/TripBook/actions/runs/52888595685)
+[Windows x64 正式包](https://github.com/developer-aYou1002/TripBook/releases/download/v3.15.0/TripBook-v3.15.0-Windows-x64.zip) · [迁移与回退指南](deploy/windows-server/GUIDE.md) · [发布文件与校验](https://github.com/developer-aYou1002/TripBook/releases/tag/v3.15.0) · [Windows 验收](https://github.com/developer-aYou1002/TripBook/actions/runs/52952361629)
 
 Windows 在本机运行 PostgreSQL、API 和 iPhone 网页版。公开安装包不含私人地址、数据库内容、备份解锁码或管理员注册码。首次启动需要另行准备加密的 TripBook 迁移包和解锁码。自有数据仅从本机管理页导入，只将 3000 端口映射为 HTTPS。切换期间暂停在旧站写入。原服务保留切换前的内容，两端不会自动互相复制。
 
@@ -146,6 +160,7 @@ bash tests/run.sh
 
 | 标签 | 主要内容 |
 | --- | --- |
+| [v3.15.0](https://github.com/developer-aYou1002/TripBook/tree/v3.15.0) | 管理员分享注册链接，安卓确认服务器并预填邀请码，iPhone 同源注册，保留手动输入和扫码 |
 | [v3.14.1](https://github.com/developer-aYou1002/TripBook/tree/v3.14.1) | Windows 启动及定时检查、管理页一键备份更新、启动核对、失败回退。客户端沿用 3.14.0 |
 | [v3.14.0](https://github.com/developer-aYou1002/TripBook/tree/v3.14.0) | 同行同步锁定、换锁与解锁，旧锁可手动共享，离线分歧逐项确认 |
 | [v3.13.0](https://github.com/developer-aYou1002/TripBook/tree/v3.13.0) | 本机锁定、解锁和更换出行方案，总账提示其他方案支出，换锁前预览 |
