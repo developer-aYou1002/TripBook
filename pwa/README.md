@@ -4,17 +4,17 @@
 
 一套 HTTPS 入口同时提供应用与 /v1/ 接口。公开页面只带内置示例，不含私人旅行、部署地址、数据库凭据或共享密钥。安卓与 PWA 共用协议 1、排程引擎、南澳校验和冲突合并规则。Android 继续使用本机 SQLite。网页按来源使用 IndexedDB，公开文件由 Service Worker 缓存，接口禁用缓存。
 
-## 锁定出行方案
+## 同行锁定出行方案
 
-在总账、旅行总览和账本选择本机要用的方案。更换前可核对旧账和新账的笔数、金额。个人选择保存在当前账号的 IndexedDB，同行人可以独立选择。见[图文指南](../docs/V3.13.0界面更新.md)。
+在总账、旅行总览和账本选定共享旅行的方案。管理员或可编辑成员确认锁定、更换或解锁，其他成员在下次前台同步后自动跟随。旧版的本机锁定需点一次「同步当前锁定」。原账目和离线修改仍保存在当前账号的 IndexedDB。见[图文指南](../docs/V3.14.0界面更新.md)。
 
-先执行 `node pwa/build.mjs`，再运行 `node tests/pwa-plan-lock.cjs` 和 `node tests/pwa-plan-lock.cjs --chromium`。脚本仅在回环地址启动临时账号和测试数据，覆盖锁定、取消、重新打开、换锁、解锁和南澳账本导航。
+先执行 `node pwa/build.mjs`，再分别运行 `node tests/pwa-plan-lock.cjs` 和 `node tests/pwa-shared-lock.cjs`。两条命令都可加 `--chromium`。测试仅在回环地址使用临时账号，覆盖本机锁定、三人共享、只读成员、记账中换锁、离线冲突与内置双方案。
 
 ## iPhone AI 入口与验证
 
 「联网搜索」可单独查询天气和景点公告。高德联查默认开启，明确关闭过的设备保留原选择。管理员在「我的 → API 授权管理」给每名用户分别设置 DeepSeek 和高德的来源与每日上限。普通用户可在「API 用量与授权」查看本人的共享用量。可在「我的 → DeepSeek 设置」独立停用联查，保留本机密钥。
 
-Windows 3.13.0 包提供完整入口。账号打开后才加载 AI，单份 HTML 导出和本地预览模式不启用。服务端提供授权、共享转发和撤销能力。个人密钥仅在本机加密保存。普通旅行和内置双方案复用规划和修改逻辑。行程同步排除聊天，PWA 显式导出整库时可选择包含聊天，导入时要单独勾选。详见[使用指南](../docs/V3.12.0界面更新.md)。
+Windows 3.14.0 包提供完整入口。账号打开后才加载 AI，单份 HTML 导出和本地预览模式不启用。服务端提供授权、共享转发和撤销能力。个人密钥仅在本机加密保存。普通旅行和内置双方案复用规划和修改逻辑。行程同步排除聊天，PWA 显式导出整库时可选择包含聊天，导入时要单独勾选。详见[使用指南](../docs/V3.12.0界面更新.md)。
 
 执行 `node pwa/build.mjs` 后用 `node tests/pwa-ai-tools.cjs` 验证高德工具。依次运行 `node tests/pwa-ai-client.cjs`、`node tests/pwa-ai-policy.cjs`、`node tests/pwa-ai-management.cjs`、`node tests/pwa-ai-modes.cjs`、`node tests/pwa-ai-search.cjs`、`node tests/pwa-ai-chat.cjs`、`node tests/pwa-ai-planner.cjs`、`node tests/pwa-ai-backup.cjs`，再加 `--chromium` 重跑浏览器测试。测试使用临时账号和替代上游，不需要真实密钥。共享的对话与规划请求经过实际 Windows 转发模块校验。构建后请等待离线资源测试结束再重新构建，避免同一次安装读取到不同的资源版本。
 
